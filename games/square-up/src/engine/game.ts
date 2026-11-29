@@ -8,7 +8,7 @@ import type { SaveStore } from '@arcade/save';
 import { type GameContext, type GameHandle, renderPixelRatio } from '@arcade/shell';
 import Phaser from 'phaser';
 import type { SaveData } from '../logic/save.ts';
-import { createAudio } from './audio/index.ts';
+import { type AudioSettings, createAudio } from './audio/index.ts';
 import { debugState, debugSummary } from './debug.ts';
 import type { Viewport } from './layout.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
@@ -30,6 +30,9 @@ class BootScene extends Phaser.Scene {
   }
 }
 
+/** What the audio port is built with: its effect gate open, since the runtime gates events by the saved setting. */
+const ALWAYS_SOUND: AudioSettings = { track: 'a', sound: true };
+
 /** Starts the game inside `ctx.container` and returns the handle the shell drives. */
 export async function startPhaser(ctx: GameContext, saves: SaveStore<SaveData>): Promise<GameHandle> {
   const [save] = await Promise.all([loadSave(ctx, saves), loadFonts()]);
@@ -40,8 +43,9 @@ export async function startPhaser(ctx: GameContext, saves: SaveStore<SaveData>):
     ctx,
     saves,
     save,
-    audio: createAudio(ctx, save?.settings ?? { track: 'a', sound: true }),
+    audio: createAudio(ctx, ALWAYS_SOUND),
     search: window.location.search,
+    restyle: (settings) => applyTouchSkin(paletteFor(settings.highContrast)),
     startScene: (scene) => {
       if (game) switchScene(game, scene);
     },
@@ -138,7 +142,11 @@ function createHandle(rt: Runtime, game: Phaser.Game, saves: SaveStore<SaveData>
       }
       rt.loadSave(imported.data);
     },
-    pause: () => game.loop.sleep(),
+    // The shell pauses when the tab is hidden; a run in play comes back to the pause panel.
+    pause: () => {
+      rt.suspend();
+      game.loop.sleep();
+    },
     resume: () => game.loop.wake(),
   };
 }

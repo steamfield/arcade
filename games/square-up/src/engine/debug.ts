@@ -12,12 +12,17 @@ function seatSummary(pf: Playfield) {
   return { phase: pf.phase, trianglesLeft: pf.trianglesLeft, score: pf.score, pieces: pf.pieceIndex };
 }
 
-/** The small summary scenarios assert on: scene, save status, and the match's status and seats. */
+/**
+ * The small summary scenarios assert on: scene, save status, the panel's id and selected item id
+ * (null when no panel is up), and the match's status and seats.
+ */
 export function debugSummary(rt: Runtime, saveStatus: string): Record<string, unknown> {
-  const { match } = rt;
+  const { match, panel } = rt;
   return {
     scene: rt.scene,
     save: saveStatus,
+    panel: panel?.id ?? null,
+    selected: panel?.items[panel.cursor]?.id ?? null,
     ...(match
       ? {
           status: match.status,
@@ -29,13 +34,14 @@ export function debugSummary(rt: Runtime, saveStatus: string): Record<string, un
   };
 }
 
-/** The full state: scene, save, stage, and per seat its summary, board, falling pair and hash. */
+/** The full state: scene, save, stage, the panel, and per seat its summary, board, falling pair and hash. */
 export function debugState(rt: Runtime): Record<string, unknown> {
   const { match } = rt;
   return {
     scene: rt.scene,
     save: rt.save,
     stage: rt.stage,
+    panel: rt.panel,
     match: match && {
       status: match.status,
       game: match.game,
