@@ -89,14 +89,15 @@ function portraitSolo(viewport: Viewport): Layout {
 function landscapeSolo(viewport: Viewport): Layout {
   const cell = Math.max(4, Math.floor((viewport.height * LANDSCAPE_BOARD_HEIGHT) / ROWS));
   const rect = board((viewport.width - cell * COLS) / 2, (viewport.height - cell * ROWS) / 2, cell);
-  const panelX = rect.x + rect.width + cell * 1.5;
-  const panelWidth = cell * 7;
+  // The mock's proportions at a 48px cell: a 214 by 266 stats card just right of the board, with the
+  // 120 by 96 next card above it.
+  const right = rect.x + rect.width;
   return {
     viewport,
     portrait: false,
     boards: [rect],
-    huds: [{ x: panelX, y: rect.y + cell * 4, width: panelWidth, height: cell * 8 }],
-    nexts: [{ x: panelX, y: rect.y, width: panelWidth, height: cell * 3 }],
+    huds: [{ x: right + cell * 0.46, y: rect.y + cell * 2.3, width: cell * 4.46, height: cell * 5.54 }],
+    nexts: [{ x: right + cell * 0.58, y: rect.y - cell * 0.17, width: cell * 2.5, height: cell * 2 }],
   };
 }
 
