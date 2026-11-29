@@ -269,12 +269,103 @@ Depends on: phase 1
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/debug.ts, games/square-up/scenarios/ | | | opus | pending | | |
-| b | M | games/square-up/src/engine/scenes/title.ts, games/square-up/src/engine/scenes/menu.ts, games/square-up/src/engine/view/panel.ts, games/square-up/src/engine/view/results.ts | | | sonnet | pending | | |
-| c | M | games/square-up/src/logic/bot.ts, games/square-up/src/logic/bot-regressions.test.ts, games/square-up/src/logic/tutorial.ts | | | sonnet | pending | | |
-| d | S | games/square-up/src/logic/save.ts, games/square-up/src/engine/menus.ts, games/square-up/tests/save.test.ts | | | sonnet | pending | | |
+| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/runtime.test.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/debug.ts, games/square-up/src/engine/game.ts, games/square-up/scenarios/, games/square-up/tests/smoke.spec.ts | src/engine/panels.ts, src/logic/tutorial.ts | src/engine/runtime.test.ts | opus | pending | | flow tests and scenarios pass |
+| b | M | games/square-up/src/engine/scenes/menu.ts, games/square-up/src/engine/scenes/play.ts, games/square-up/src/engine/view/panel-view.ts, games/square-up/src/engine/view/pause-button.ts | src/engine/panels.ts, design/ | | sonnet | pending | | panel stage captures match the kit's sticker style |
+| c | M | games/square-up/src/logic/bot.ts, games/square-up/src/logic/bot.test.ts, games/square-up/src/logic/tutorial.ts, games/square-up/src/logic/tutorial.test.ts | src/logic/ | src/logic/bot.test.ts, src/logic/tutorial.test.ts | sonnet | pending | | bot and tutorial tests pass |
+| d | S | games/square-up/src/engine/panels.ts, games/square-up/src/engine/panels.test.ts, games/square-up/src/logic/best.ts, games/square-up/src/logic/best.test.ts | src/logic/save.ts, src/logic/difficulty.ts | src/engine/panels.test.ts, src/logic/best.test.ts | sonnet | pending | | panel and best-score tests pass |
 
-(Test cases and briefs written during phase 1.)
+Phase 2 contracts (in the phase 2 scaffold commit, which I write when phase 1 tags):
+
+    // src/engine/panels.ts: pure data for every menu and overlay; no Phaser, no runtime
+    type PanelId = 'title' | 'difficulty' | 'settings' | 'pause' | 'levelClear' | 'gameOver' | 'tutorial'
+    interface PanelItem { id: string; label: string; value?: string; hint?: string }
+    interface PanelStat { label: string; value: string }
+    interface Panel { id: PanelId; title: string; stats: PanelStat[]; items: PanelItem[]; cursor: number; note?: string }
+    type PanelAction =
+      | { type: 'open'; panel: 'title' | 'difficulty' | 'settings' }
+      | { type: 'play'; difficulty: DifficultyId } | { type: 'tutorial' }
+      | { type: 'settings'; settings: Settings }
+      | { type: 'resume' } | { type: 'next' } | { type: 'retry' } | { type: 'quit' } | { type: 'none' }
+    titlePanel(): Panel
+    difficultyPanel(save: SaveData): Panel                  // six items, value = level and speed, hint = best score; cursor on save.settings.difficulty
+    settingsPanel(settings: Settings): Panel                // pace, ghost, music, sound, reduced motion, high contrast, show tutorial, back
+    pausePanel(): Panel                                     // resume, retry, quit
+    levelClearPanel(result: RunResult): Panel               // stats, then next level
+    gameOverPanel(result: RunResult, best: Best | null, isBest: boolean): Panel   // stats, then retry, change difficulty, title
+    tutorialPanel(step: TutorialStep): Panel                // title = the step's prompt, one item: skip
+    moveCursor(panel: Panel, delta: -1 | 1): Panel          // wraps
+    activate(panel: Panel, settings: Settings, direction: -1 | 0 | 1): PanelAction   // 0 is confirm; -1 and 1 cycle a settings value
+
+    // src/logic/best.ts
+    interface RunResult { difficulty: DifficultyId; level: number; score: number; triangles: number; bestChain: number; ticks: number }
+    recordBest(save: SaveData, result: RunResult): { save: SaveData; isBest: boolean }   // keeps the higher score and the higher level separately
+
+    // src/logic/tutorial.ts
+    type TutorialStepId = 'move' | 'line' | 'chain' | 'done'
+    interface TutorialStep { id: TutorialStepId; prompt: string }
+    interface Tutorial { match: Match; step: TutorialStep }
+    createTutorial(events: EventSink<GameEvent>): Tutorial
+    stepTutorial(tutorial: Tutorial, intent: Intent): void      // steps the match and moves to the next step when its goal is met
+
+    // src/logic/bot.ts
+    interface BotSkill { reactionTicks: number; mistakeRate: number; lookahead: 0 | 1 }
+    BOT_SKILLS: readonly BotSkill[]                             // five, weakest first
+    interface Bot { skill: BotSkill; rng: Rng; target: Placement | null; wait: number }
+    createBot(skill: BotSkill, seed: number): Bot
+    botIntent(bot: Bot, pf: Playfield): Intent                  // reads pf, never writes it
+    bestPlacement(pf: Playfield, lookahead: 0 | 1): Placement   // searches on grid copies with settleLock
+
+    // runtime (lane a)
+    runtime.panel: Panel | null                                 // the menu on the 'menu' scene, or the overlay on 'play'
+    runtime.press(index: number): void                          // a pointer tap on an item: moves the cursor there and confirms
+    runtime.togglePause(): void
+    SceneKey = 'boot' | 'menu' | 'play'
+    stages added: title, difficulty, settings, paused, levelClear, gameOver (literal panels, frozen)
+
+Test cases:
+
+- runtime.test.ts: boot with no save lands on the title; confirm on Solo with `tutorialSeen` false starts the tutorial and with it true opens difficulty; picking a difficulty starts a match at that level and speed and saves the pick; pause freezes the match tick count and resume continues it; pause is refused during a staged match; clearing a level shows the level-clear panel and confirm starts the next level with the score kept; a top-out shows game over, writes the best score once and marks it as a new best only when it beats the saved one; retry gets a different board seed; changing a setting persists it and applies it (track change calls `setTrack`, sound off stops `onEvents`, reduced motion and high contrast are readable by the scenes); finishing or skipping the tutorial sets `tutorialSeen` and opens difficulty; a failed save write leaves play running.
+- panels.test.ts: every panel's items in order; `moveCursor` wraps both ways; `activate` on each title item returns its action; cycling pace, music and each toggle returns the changed settings and nothing else changes; the difficulty panel shows a best score only where one is saved; the game-over panel says "new best" only when `isBest`.
+- best.test.ts: a first result is a best; a lower score with a higher level raises only the level; a tie is not a new best; other difficulties are untouched; the input save is not mutated.
+- tutorial.test.ts: the steps run move, line, chain, done in order; moving and rotating once each ends `move`; a scripted drop that makes a line ends `line`; a scripted drop that sets off a two-step chain ends `chain`; the tutorial cannot top out (a board that fills resets the step); the same intents give the same hashes.
+- bot.test.ts: `bestPlacement` takes an open line of four when one is available; it never returns a placement that does not fit; `botIntent` steers the active pair to its target and reaches it within the piece's fall time at every speed; the same seed gives the same game; over 20 seeds skill 5 clears a Chill board more often than skill 1 and tops out less; `botIntent` leaves the playfield's hash unchanged.
+- scenarios: `title-to-play` (title, solo, pick Chill, a pair is falling), `pause-resume`, `level-clear` (a staged one-triangle board, drop the pair, panel, next level), `game-over-best` (a staged near-full board, top out, best saved), `settings-persist`. Smoke pins the world hash of a scripted 300-tick run across browsers and walks title to play on the phone.
+
+#### Lane a brief (phase 2)
+
+- Goal: the whole solo flow in the runtime: title, difficulty, tutorial, play, pause, level results, game over, settings, best scores.
+- Interface: `runtime.panel`, `press`, `togglePause` and the stage names above; panels come only from `panels.ts`, bests only from `recordBest`, the tutorial only from `tutorial.ts`. Scenes read `runtime.panel`, `runtime.match` and `runtime.settings` and never change them.
+- Behavior: menus take up, down, left, right and confirm (a rotate button also confirms, pause or escape goes back); the cursor moves on the press, with the logic-style 16 then 6 tick repeat while held. In play, pause opens the pause panel and stops match ticks, audio events and the run clock; the tab losing focus pauses too. Run stats (triangles cleared, best chain, ticks) are counted from events into `flow/run-stats.ts`. On level clear the panel shows after the board's burst (40 ticks) and confirm calls `nextGame`. On top-out the game-over panel shows after the grey-out (60 ticks), the result goes through `recordBest` and one save write. Settings changes save at once; a palette or motion change restarts the current scene so views rebuild. The tutorial runs on the play scene with the tutorial panel as a strip that never covers the board. Music: the saved track plays in play, stops on the title, and ducks under panels by `setMuted` only when sound and music are both off.
+- Decisions already made: one `panel` at a time, no stack; back from difficulty or settings goes to the title. Flow state lives in `flow/` as plain functions over a small state object so `runtime.ts` stays under 300 lines. No Phaser import in any file this lane owns except `game.ts`.
+- Out of scope: versus, the CPU in play, an attract demo, online, key remapping, any view file.
+- Done when: `pnpm arcade test square-up src/engine/runtime.test.ts src/engine/flow` and the five scenarios pass (`pnpm arcade test square-up scenarios` is not a Vitest path: run them with `pnpm exec playwright test` as `tests/scenarios.spec.ts` does), and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane b brief (phase 2)
+
+- Goal: draw panels and menus in the mock's sticker style and make them work by touch.
+- Interface: `PanelView { constructor(scene); layout(layout: Layout, mode: 'screen' | 'overlay' | 'strip'); show(panel: Panel | null): void; destroy() }`, a `menu` scene that shows `runtime.panel` over the kit with the Square Up logo on the title, and the play scene showing `runtime.panel` as an overlay (or a strip under the HUD for the tutorial). Item taps call `runtime.press(index)`; a small round paper pause button at the top-left on touch layouts calls `runtime.togglePause()`.
+- Behavior: a panel is an off-white sticker with a 3px ink border and a hard ink shadow, on a sprinkle-pattern backing that covers the board for pause (hiding it). The title is Dela Gothic One with the outline and hard shadow from `pop-text.ts`; items are sticker buttons in lower-case Archivo, the selected one filled yellow and nudged up-left off its shadow; values sit right-aligned in pink; stats are outlined numbers over lower-case labels like the HUD. The logo is "square up" stacked in two lines with a pink square and a yellow triangle beside it. Motion: a panel drops in with a 120 ms ease and a 2-frame squash; the selected item hops 2px when the cursor lands; a new best stamps in with a starburst. All of it is skipped under `runtime.settings.reducedMotion`. Text never clips at 390 by 844 or 1440 by 900; items are at least 44 CSS px tall on touch.
+- Decisions already made: one `PanelView` class for every panel; flat vector only; colours from `paletteFor(runtime.settings.highContrast)`; no DOM elements.
+- Out of scope: the flow (what a panel's items do), the HUD, the kit, the board view.
+- Done when: captures of `--query stage=title`, `stage=difficulty`, `stage=settings`, `stage=paused`, `stage=levelClear` and `stage=gameOver`, each with `--mobile` and at `--viewport 1440x900`, read from the run folder, show panels in the kit's style with nothing clipped, and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane c brief (phase 2)
+
+- Goal: the CPU player and the first-board tutorial, as logic.
+- Interface: `bot.ts` and `tutorial.ts` as in the contracts. Both import only logic files.
+- Behavior, bot: `bestPlacement` lists every placement the active pair can reach by sliding and rotating at its current row and dropping (each column, four orientations, filtered with `fits` at the drop row), copies the playfield's grid for each, resolves it with the same functions `settleLock` uses, and scores the result: triangles cleared weigh most, then lines, then a low stack, few holes above triangles, and same-colour neighbours next to triangles; with `lookahead` 1 it adds the best score for the next pair. `botIntent` waits `reactionTicks` after a spawn, picks a target (with probability `mistakeRate` a random legal one instead), then rotates and slides toward it one input at a time and holds down once aligned. Five skills from slow and error-prone to fast with lookahead. Tutorial: three steps on fixed small boards with scripted pair colours (the tutorial sets the playfield's grid and next pair at each step start); prompts are short and lower case ("move with the arrows, turn with z and x", "line up four of a colour", "clear one line so another falls into place").
+- Decisions already made: the bot reads a playfield and returns an intent, so it plays by the same rules and timing as a person and works on a replica or a local board alike. No randomness outside the bot's own rng. No tuning harness yet; phase 3 tunes skills against the handicap table.
+- Out of scope: any engine file, match changes, the handicap simulation.
+- Done when: `pnpm arcade test square-up src/logic/bot.test.ts src/logic/tutorial.test.ts` passes and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane d brief (phase 2)
+
+- Goal: the panel data for every menu and overlay, and best-score recording.
+- Interface: `panels.ts` and `best.ts` as in the contracts.
+- Behavior: the test-case list is the specification. Labels are lower case and short ("solo", "settings", "pace", "music", "ghost", "sound", "reduced motion", "high contrast", "show tutorial", "back", "resume", "retry", "quit", "next level", "change difficulty"). Values read "classic"/"modern", "track a"/"track b"/"off", "on"/"off". A difficulty item's value is its level and speed ("level 7, medium") and its hint is the saved best ("best 12,450") or nothing. Scores are formatted with thousands separators; time as m:ss from ticks.
+- Decisions already made: panels are plain objects built fresh each time; no classes, no i18n layer, no validation beyond types.
+- Out of scope: drawing, input handling, saving.
+- Done when: `pnpm arcade test square-up src/engine/panels.test.ts src/logic/best.test.ts` passes and `pnpm arcade check square-up --skip-tests` is clean.
 
 ### Phase 3: Versus CPU and versus on one device
 
