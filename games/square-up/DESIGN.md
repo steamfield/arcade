@@ -1,38 +1,43 @@
 # Square Up
 
-Template platformer. Copy it with `pnpm arcade new <slug> --template phaser-2d`, then replace the gameplay.
+A falling-pair colour-matching puzzle drawn as 1990s flat shapes. The board starts seeded with triangles; you steer pairs of joined squares so that four of one colour line up, and a level ends when every triangle is gone. The product spec is `plans/square-up.md`; the approved look is in `design/`.
 
 ## Core loop
 
-Run right, jump the gaps and walls, collect coins, touch the flag. Coins autosave as they're collected.
+Steer and turn the falling pair, lock it, and lines of four or more of one colour (triangles and squares alike) clear. Squares left unsupported fall, which can clear more lines: a chain. Clear every triangle to finish the level; the next level has more. The run ends when a new pair has no room to appear.
+
+## Rules
+
+The exact values (board 8 by 16, speeds, lock timing, clear and fall delays, scoring, junk, board generation, seeds) are in "Rules, settled" in `plans/sprint-square-up.md` and pinned by the tests in `src/logic/`. Two paces: Classic locks on the gravity tick; Modern adds hard drop and a 15-tick lock delay capped at 30 grounded ticks.
 
 ## Controls
 
-| Action            | Keyboard          | Touch    |
-| ----------------- | ----------------- | -------- |
-| left / right      | Arrow keys, A / D | d-pad    |
-| up / down (menus) | Arrow keys, W / S | d-pad    |
-| jump / confirm    | Space, Z, Enter   | A button |
-
-Jump height depends on how long jump is held (released early = lower jump).
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| move | Left / Right, A / D | d-pad |
+| fall faster | Down, S | d-pad down |
+| hard drop (Modern) | Up, W | d-pad up |
+| turn right / left | X or K / Z or J | pink / yellow button |
+| confirm | Enter, Space, or a turn button | a turn button |
+| pause | Escape, P | |
 
 ## Scenes and launch parameters
 
-- `title`: menu with Continue (only when a save has progress) and New game.
-- `play`: the level. `?scene=play` skips the title (continues the save if there is one).
-- `?debug=1` draws the player hitbox plus tick and tile in the HUD.
-- `?stage=<name>` (only with `?debug=1` or in test mode) puts the world in a known state right after it is built, for captures: `near-goal` stands the player two tiles left of the flag. A staged run is never saved. Add stages in `src/engine/capture-stages.ts`.
+- `play`: the board, the background kit and the HUD. Today the game boots straight into a solo run at the saved difficulty; confirm starts the next level after a clear and a new run after a top-out.
+- `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen board for captures: `kit` (a mid-level board) and `clearing` (a line clearing on chain 2). Stages live in `src/engine/capture-stages.ts` and are never stepped or saved.
 
 ## Structure
 
-- `src/logic/level.ts`: ASCII level format (`#` solid, `o` coin, `P` spawn, `G` goal) and `LEVEL_1`.
-- `src/logic/world.ts`: tile physics, coins, goal; `toAscii()` for tests and `arcade see --ascii`.
-- `src/logic/hash.ts`: `hashWorld`, the `worldHash` in `debugState()` and `debugSummary()`. Smoke pins one hash across every browser project.
-- `src/engine/runtime.ts`: scene flow, the title menu, the save write queue and the per-tick logic step, with no Phaser import. `Runtime.tick()` is the only place logic advances; `runtime.test.ts` drives it in Vitest.
-- `src/engine/game.ts`: Phaser scenes that render runtime state, and the `GameHandle` the shell drives.
-- `src/engine/debug.ts`: what `debugSummary()` and `debugState()` report.
-- Placeholder textures are drawn at boot in `src/engine/textures.ts`.
+- `src/logic/`: the rules. `playfield.ts` is one player's board and its per-tick phases, `active.ts` steers the falling pair, `settle.ts` runs what follows a lock (clear, fall, chain, junk), `replica.ts` advances a board from move records for online play, `match.ts` holds the seats and results. `hash.ts` gives the hash that smoke and replicas compare.
+- `src/engine/runtime.ts`: scene flow, the save queue and the only place logic ticks. No Phaser import.
+- `src/engine/layout.ts`: board, HUD and next-pair rectangles for a viewport; pure.
+- `src/engine/view/`: `playfield-view.ts` draws a board from its state and animates it from events (`cell-motion.ts` holds the slide and squash state, `fx.ts` and `particles.ts` the callout, pops, confetti and shake); `kit-view.ts` and `kit-shapes.ts` draw the background, `hud.ts` the numbers, next pair and key legend; `touch-skin.ts` restyles the shared touch controls.
+- `src/engine/audio/`: effects and two music tracks synthesized with WebAudio; no audio files.
+
+## Look and motion
+
+Flat vector only: ink outlines, hard shadows, no gradients or glows. Colours come from `view/palette.ts` (with a high-contrast variant) and lettering from `view/pop-text.ts`. All motion is visual: the view never writes to the playfield, snaps to the state when a frame covers more than two ticks, and is skipped under reduced motion. The background changes every 8 levels.
 
 ## Scenarios
 
-`collect-first-coin`, `complete-level`, `restore-save`, `near-goal-stage`. `scenarios/kit.ts` holds the shared presets: `TITLE_TO_PLAY` and `TWO_COINS_SAVE`, built from the current `SAVE_VERSION`.
+`kit-stage` (the staged board renders and reports its state). `scenarios/kit.ts` holds shared presets.
