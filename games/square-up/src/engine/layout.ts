@@ -43,8 +43,8 @@ export interface Layout {
   nexts: Rect[];
 }
 
-/** CSS pixels the touch overlay covers at the bottom of the screen. */
-const TOUCH_RESERVE = 212;
+/** CSS pixels the touch overlay covers at the bottom of the screen, at the scale `touch-skin.ts` gives it. */
+const TOUCH_RESERVE = 172;
 /** CSS pixels kept clear at the top in portrait for the HUD and the shell's back link. */
 const PORTRAIT_HUD = 96;
 /** CSS pixels of margin around the play area. */

@@ -353,5 +353,6 @@ Depends on: phase 4
 
 ## Log
 
+- Riley (2026-11-29, on the first scaffold capture): the game must match the design mocks. Every phase landing compares `arcade see` captures side by side with `games/square-up/design/*.jpg` before it tags, and differences are fixed or listed. Touch controls are skinned and shrunk in `view/touch-skin.ts` so the portrait board gets the mock's 36px cells.
 - Plan critique (devil's advocate, opus, 8 findings, all applied): finish record and `applyFinish` for ends with no lock; hash test compares after `move.settled`; Classic and Modern lock timing pinned; junk timing, scoring ladder and line order pinned; stages built from literals; template leftovers deleted in the scaffold; phone captures run with `touch=1` and the canvas setup is stated; seat is the global seat number and the CPU works on grid copies. Kept against its suggestion: the versus half of `match.ts` stays in phase 1, so later phases add no playfield or match logic.
 - Grill (2026-11-29): title Square Up, slug `square-up`; build all v1 Musts; land on main; sonnet lanes wherever the contract and tests are settled.
