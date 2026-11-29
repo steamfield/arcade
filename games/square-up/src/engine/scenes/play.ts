@@ -9,6 +9,8 @@ import { gameEvents, type Runtime } from '../runtime.ts';
 import { HudView } from '../view/hud.ts';
 import { KitView } from '../view/kit-view.ts';
 import { paletteFor } from '../view/palette.ts';
+import { PanelView } from '../view/panel-view.ts';
+import { PauseButton } from '../view/pause-button.ts';
 import { PlayfieldView } from '../view/playfield-view.ts';
 import { ensureCellTextures } from '../view/textures.ts';
 
@@ -22,9 +24,11 @@ export class PlayScene extends Phaser.Scene {
   private boards: PlayfieldView[] = [];
   private huds: HudView[] = [];
   private kit: KitView | null = null;
+  private panelView: PanelView | null = null;
+  private pauseButton: PauseButton | null = null;
   /** The match the views were built for; a new match (a retry) rebuilds them. */
   private built: Match | null = null;
-  private laidOut: { width: number; height: number; level: number } | null = null;
+  private laidOut: { width: number; height: number; level: number; strip: boolean } | null = null;
   private eventCursor = 0;
 
   constructor(rt: Runtime, viewport: ViewportSource) {
@@ -44,6 +48,7 @@ export class PlayScene extends Phaser.Scene {
     if (!match) return;
     if (match !== this.built) this.build();
     this.relayout(match);
+    this.panelView?.show(this.rt.panel);
     const drained = this.rt.events.drain(this.eventCursor);
     this.eventCursor = drained.cursor;
     const events = gameEvents(drained.events);
@@ -69,6 +74,8 @@ export class PlayScene extends Phaser.Scene {
       (_, seat) => new PlayfieldView(this, { seat, palette, ghost: settings.ghost, reducedMotion }),
     );
     this.huds = match.seats.map((_, seat) => new HudView(this, { seat, palette, reducedMotion }));
+    this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
+    this.pauseButton = new PauseButton(this, { palette, onPress: () => this.rt.togglePause() });
     this.built = match;
     this.laidOut = null;
     this.eventCursor = this.rt.events.drain(0).cursor;
@@ -79,8 +86,16 @@ export class PlayScene extends Phaser.Scene {
   private relayout(match: Match): void {
     const viewport = this.viewport();
     const level = match.handicaps[0]?.level ?? 0;
+    const strip = this.rt.panel?.id === 'tutorial';
     const last = this.laidOut;
-    if (last && last.width === viewport.width && last.height === viewport.height && last.level === level) return;
+    if (
+      last?.width === viewport.width &&
+      last.height === viewport.height &&
+      last.level === level &&
+      last.strip === strip
+    ) {
+      return;
+    }
     const layout: Layout = computeLayout(viewport, match.seats.length === 2 ? 2 : 1);
     const cell = layout.boards[0]?.cell ?? 0;
     ensureCellTextures(this, cell, paletteFor(this.rt.settings.highContrast));
@@ -89,11 +104,17 @@ export class PlayScene extends Phaser.Scene {
       this.boards[seat]?.layout(rect);
     });
     for (const hud of this.huds) hud.layout(layout);
-    this.laidOut = { width: viewport.width, height: viewport.height, level };
+    this.panelView?.layout(layout, strip ? 'strip' : 'overlay');
+    this.pauseButton?.layout(layout);
+    this.laidOut = { width: viewport.width, height: viewport.height, level, strip };
   }
 
   private teardown(): void {
     this.kit?.destroy();
+    this.panelView?.destroy();
+    this.pauseButton?.destroy();
+    this.panelView = null;
+    this.pauseButton = null;
     for (const view of [...this.boards, ...this.huds]) view.destroy();
     this.kit = null;
     this.boards = [];
