@@ -3,10 +3,11 @@
  * "games" are levels. The match steps its seats, carries junk between them and decides who won.
  */
 import type { EventSink } from '@arcade/core';
-import type { Handicap } from './difficulty.ts';
+import { type Handicap, stepUp } from './difficulty.ts';
 import type { GameEvent } from './events.ts';
-import type { Playfield } from './playfield.ts';
-import type { Intent, Pace } from './types.ts';
+import { createPlayfield, type Playfield, stepPlayfield } from './playfield.ts';
+import { streamSeeds } from './seeds.ts';
+import { type Intent, NO_INTENT, type Pace } from './types.ts';
 
 /** What a match is built from. */
 export interface MatchConfig {
@@ -44,27 +45,137 @@ export interface Match {
   tick: number;
 }
 
+const SEATS_FOR_MODE: Record<MatchConfig['mode'], number> = { solo: 1, versus: 2 };
+
+/** Builds every seat's playfield for the current game and emits `level.started` for each. */
+function startGame(match: Match, carriedScores: readonly number[]): void {
+  match.seats = match.handicaps.map((handicap, seat) => {
+    match.events.emit({ type: 'level.started', seat, level: handicap.level });
+    const seeds = streamSeeds(match.config.seed, match.game, seat, handicap.level);
+    return createPlayfield(
+      { seat, ...handicap, pace: match.config.pace, ...seeds, score: carriedScores[seat] ?? 0 },
+      match.events,
+    );
+  });
+  match.status = 'playing';
+}
+
 /**
  * A match on its first game, every seat's playfield built and `level.started` emitted per seat.
  *
  * @throws {Error} When the seat count does not fit the mode (one for solo, two for versus).
  */
-export function createMatch(_config: MatchConfig, _events: EventSink<GameEvent>): Match {
-  throw new Error('createMatch: not implemented');
+export function createMatch(config: MatchConfig, events: EventSink<GameEvent>): Match {
+  const expected = SEATS_FOR_MODE[config.mode];
+  if (config.seats.length !== expected) {
+    throw new Error(`createMatch: ${config.mode} needs ${expected} seat(s), got ${config.seats.length}`);
+  }
+  const match: Match = {
+    config,
+    events,
+    seats: [],
+    handicaps: config.seats.map((handicap) => ({ ...handicap })),
+    game: 0,
+    wins: config.seats.map(() => 0),
+    status: 'playing',
+    lastWinner: null,
+    winner: null,
+    tick: 0,
+  };
+  startGame(match, []);
+  return match;
+}
+
+/** Hands every outbox to the other seat's inbox in versus; solo has nobody to send to. */
+function routeJunk(match: Match): void {
+  match.seats.forEach((sender, seat) => {
+    const batches = sender.outbox.splice(0);
+    if (match.config.mode === 'solo') return;
+    const receiverSeat = 1 - seat;
+    const receiver = match.seats[receiverSeat] as Playfield;
+    for (const batch of batches) {
+      receiver.inbox.push(batch);
+      match.events.emit({ type: 'junk.queued', seat: receiverSeat, colours: batch.colours });
+    }
+  });
+}
+
+/** Solo: a cleared board waits for the next level, a top-out ends the run. */
+function endSoloLevel(match: Match, seat: Playfield): void {
+  match.lastWinner = null;
+  if (seat.phase === 'cleared') {
+    match.status = 'between';
+    return;
+  }
+  match.status = 'over';
+  match.events.emit({ type: 'match.ended', seat: 0, winner: null });
+}
+
+/**
+ * Versus: the game goes to the seat that cleared, or to the other seat when one topped out. Both
+ * finishing on one tick is a draw.
+ */
+function gameWinner(finished: readonly Playfield[]): number | null {
+  if (finished.length !== 1) return null;
+  const [seat] = finished as [Playfield];
+  return seat.phase === 'cleared' ? seat.config.seat : 1 - seat.config.seat;
+}
+
+function endVersusGame(match: Match, finished: readonly Playfield[]): void {
+  const winner = gameWinner(finished);
+  match.lastWinner = winner;
+  // `game.ended` names the winning seat, or seat 0 for a draw.
+  match.events.emit({ type: 'game.ended', seat: winner ?? 0, winner });
+  if (winner === null) {
+    match.status = 'between';
+    return;
+  }
+  match.wins[winner] = (match.wins[winner] ?? 0) + 1;
+  if ((match.wins[winner] ?? 0) < match.config.winsNeeded) {
+    match.status = 'between';
+    return;
+  }
+  match.status = 'over';
+  match.winner = winner;
+  match.events.emit({ type: 'match.ended', seat: winner, winner });
 }
 
 /**
  * Advances every seat one tick with its intent, moves junk from each outbox to the other seat's
  * inbox, and ends the game when a seat clears its board or tops out. Does nothing unless `playing`.
  */
-export function stepMatch(_match: Match, _intents: readonly Intent[]): void {
-  throw new Error('stepMatch: not implemented');
+export function stepMatch(match: Match, intents: readonly Intent[]): void {
+  if (match.status !== 'playing') return;
+  match.tick += 1;
+  match.seats.forEach((seat, index) => {
+    stepPlayfield(seat, intents[index] ?? NO_INTENT);
+  });
+  routeJunk(match);
+  const finished = match.seats.filter((seat) => seat.phase === 'cleared' || seat.phase === 'toppedOut');
+  if (finished.length === 0) return;
+  if (match.config.mode === 'solo') endSoloLevel(match, finished[0] as Playfield);
+  else endVersusGame(match, finished);
 }
 
 /**
  * From `between`, starts solo's next level or versus's next game with fresh boards and a new
  * sequence. Does nothing in any other status.
  */
-export function nextGame(_match: Match): void {
-  throw new Error('nextGame: not implemented');
+export function nextGame(match: Match): void {
+  if (match.status !== 'between') return;
+  match.game += 1;
+  if (match.config.mode === 'solo') {
+    const [handicap] = match.handicaps as [Handicap];
+    match.handicaps = [{ ...handicap, level: handicap.level + 1 }];
+    startGame(
+      match,
+      match.seats.map((seat) => seat.score),
+    );
+    return;
+  }
+  const winner = match.lastWinner;
+  if (match.config.evenItOut && winner !== null) {
+    match.handicaps[winner] = stepUp(match.handicaps[winner] as Handicap);
+  }
+  startGame(match, []);
 }
