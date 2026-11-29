@@ -206,15 +206,35 @@ describe('versus games', () => {
     expect(eventsOf(log, 'match.ended')).toMatchObject([{ winner: 0 }]);
   });
 
-  it('treats both seats finishing on the same tick as a draw that adds no win', () => {
+  it('treats both seats topping out on the same tick as a draw that adds no win', () => {
     const { match, log } = newMatch(VERSUS);
     blockSpawn(match.seats[0] as Playfield);
     blockSpawn(match.seats[1] as Playfield);
     stepUntilGameEnds(match, [DROP, DROP]);
     expect(match.status).toBe('between');
+    expect(match.seats.map((seat) => seat.phase)).toEqual(['toppedOut', 'toppedOut']);
     expect(match.wins).toEqual([0, 0]);
     expect(match.lastWinner).toBeNull();
     expect(eventsOf(log, 'game.ended')).toMatchObject([{ winner: null }]);
+  });
+
+  it('gives the game to the seat that cleared when the other tops out on the same tick', () => {
+    const { match, log } = newMatch(VERSUS);
+    const [clearer, blocked] = match.seats as [Playfield, Playfield];
+    clearer.grid = parseGrid('Ppp.....');
+    clearer.trianglesLeft = 1;
+    if (!clearer.active) throw new Error('seat 0 has no pair in play');
+    clearer.active.colours = PAIR_PY;
+    blockSpawn(blocked);
+    // Seat 1 sits grounded with no input: the Modern lock delay locks it on tick 15 and its next
+    // spawn is blocked 8 ticks later, on tick 23. Seat 0 drops on tick 5, so its 18-tick clear
+    // removes the last triangle on tick 23 too.
+    for (let tick = 1; tick <= 4; tick++) stepMatch(match, [NO_INTENT, NO_INTENT]);
+    stepUntilGameEnds(match, [DROP, NO_INTENT]);
+    expect(match.seats.map((seat) => seat.phase)).toEqual(['cleared', 'toppedOut']);
+    expect(match.wins).toEqual([1, 0]);
+    expect(match.lastWinner).toBe(0);
+    expect(eventsOf(log, 'game.ended')).toMatchObject([{ winner: 0 }]);
   });
 
   describe('Even it out', () => {

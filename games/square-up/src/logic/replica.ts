@@ -2,19 +2,72 @@
  * Following another seat's playfield from its move records alone. The replica never sees the
  * other player's input: each record says where a piece ended up, and the board's hash afterwards
  * proves both sides agree.
+ *
+ * A replica never spawns ahead. Between records it rests as the live board was at `move.settled`:
+ * no pair in play, phase `entering`. Only piece 0, spawned by `createPlayfield`, is in play before
+ * its record arrives. Each record then lands the junk it counts, spawns, locks and resolves.
  */
+import { enterNextPair, spawnCellsFree } from './active.ts';
+import { hashPlayfield } from './hash.ts';
+import { canRest } from './pair.ts';
 import type { Playfield } from './playfield.ts';
+import { completeSettleStep, finish, isFinished, lockPair, resolveBoard } from './settle.ts';
 import type { FinishRecord, MoveRecord } from './types.ts';
 
 /** Whether a record applied cleanly. `order` means it was not the next piece; `hash` means the boards differ. */
 export type ApplyResult = { ok: true } | { ok: false; reason: 'hash' | 'order' };
 
+const OK: ApplyResult = { ok: true };
+const OUT_OF_ORDER: ApplyResult = { ok: false, reason: 'order' };
+const HASH_MISMATCH: ApplyResult = { ok: false, reason: 'hash' };
+
+/** Puts the replica back at rest between records, with no pair in play. */
+function rest(pf: Playfield): void {
+  if (isFinished(pf)) return;
+  pf.active = null;
+  pf.phase = 'entering';
+  pf.phaseTimer = 0;
+}
+
+/**
+ * True when the record's piece and junk count follow on from what the replica has applied: the
+ * next piece, no fewer batches than already landed, and the missing ones waiting in the inbox.
+ * Piece 0 is already in play, so no junk can have landed before it.
+ */
+function followsOn(pf: Playfield, index: number, junkApplied: number): boolean {
+  const preSpawned = pf.active !== null;
+  const nextIndex = preSpawned ? pf.pieceIndex - 1 : pf.pieceIndex;
+  const missing = junkApplied - pf.junkApplied;
+  if (index !== nextIndex || missing < 0 || missing > pf.inbox.length) return false;
+  return !preSpawned || missing === 0;
+}
+
+/** Lands inbox batches until `junkApplied` have landed in total, resolving each with no waiting. */
+function landJunkUpTo(pf: Playfield, junkApplied: number): void {
+  while (pf.junkApplied < junkApplied && !isFinished(pf)) {
+    completeSettleStep(pf, 'junk');
+    resolveBoard(pf);
+  }
+}
+
 /**
  * Applies one move record to a replica: lands inbox batches until `junkApplied` matches the
- * record, places the piece where the record says, resolves it, and compares hashes.
+ * record, places the piece where the record says, resolves it, and compares hashes. On a mismatch
+ * the replica is left at rest with no pair in play.
  */
-export function applyMove(_pf: Playfield, _record: MoveRecord): ApplyResult {
-  throw new Error('applyMove: not implemented');
+export function applyMove(pf: Playfield, record: MoveRecord): ApplyResult {
+  if (isFinished(pf) || !followsOn(pf, record.index, record.junkApplied)) return OUT_OF_ORDER;
+  pf.tick = record.tick;
+  landJunkUpTo(pf, record.junkApplied);
+  const at = { col: record.col, row: record.row, orientation: record.orientation };
+  if (isFinished(pf) || !canRest(pf.grid, at) || (!pf.active && !enterNextPair(pf))) {
+    rest(pf);
+    return HASH_MISMATCH;
+  }
+  lockPair(pf, at, false);
+  resolveBoard(pf);
+  rest(pf);
+  return hashPlayfield(pf) === record.hash ? OK : HASH_MISMATCH;
 }
 
 /**
@@ -22,6 +75,16 @@ export function applyMove(_pf: Playfield, _record: MoveRecord): ApplyResult {
  * matches, then checks the replica is in the record's final phase with the same hash. After a move
  * that itself cleared the board this only checks.
  */
-export function applyFinish(_pf: Playfield, _record: FinishRecord): ApplyResult {
-  throw new Error('applyFinish: not implemented');
+export function applyFinish(pf: Playfield, record: FinishRecord): ApplyResult {
+  if (!isFinished(pf)) {
+    if (pf.active || !followsOn(pf, record.index, record.junkApplied)) return OUT_OF_ORDER;
+    pf.tick = record.tick;
+    landJunkUpTo(pf, record.junkApplied);
+    // The live board's next spawn was blocked; if the replica's spawn cells are free they differ.
+    if (!isFinished(pf) && !spawnCellsFree(pf)) finish(pf, 'toppedOut');
+  } else if (record.index !== pf.pieceIndex) {
+    return OUT_OF_ORDER;
+  }
+  if (pf.phase !== record.outcome || hashPlayfield(pf) !== record.hash) return HASH_MISMATCH;
+  return OK;
 }

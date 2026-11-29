@@ -1,4 +1,5 @@
 /** One number for a playfield's settled state, compared between a player's board and its replica. */
+import { hashState } from '@arcade/core';
 import type { Playfield } from './playfield.ts';
 
 /**
@@ -6,6 +7,14 @@ import type { Playfield } from './playfield.ts';
  * states. Timers and the falling pair are left out, so two playfields that reach the same settled
  * board by different timing hash the same.
  */
-export function hashPlayfield(_pf: Playfield): number {
-  throw new Error('hashPlayfield: not implemented');
+export function hashPlayfield(pf: Playfield): number {
+  return hashState({
+    grid: pf.grid,
+    pieceIndex: pf.pieceIndex,
+    score: pf.score,
+    trianglesLeft: pf.trianglesLeft,
+    junkApplied: pf.junkApplied,
+    sequence: pf.sequence.state(),
+    junk: pf.junk.state(),
+  });
 }

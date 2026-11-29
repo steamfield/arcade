@@ -137,5 +137,7 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
     tick: 0,
     sequence: createRng(1),
     junk: createRng(2),
+    resolution: null,
+    junkDue: 0,
   };
 }
