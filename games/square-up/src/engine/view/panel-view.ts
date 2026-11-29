@@ -1,8 +1,40 @@
-/** Draws a `Panel` as a sticker: title, stats, items and the cursor. One class serves every menu and overlay. */
+/**
+ * Draws a `Panel` as a sticker: an off-white card with an ink border and hard shadow holding the
+ * title, stats and sticker-button items, the selected one filled yellow. One class serves every menu
+ * and overlay. Text is rebuilt only when the panel's content changes; a cursor move only restyles
+ * the items. Motion (drop-in, squash, hop, the new-best stamp) is skipped under reduced motion.
+ */
 import type Phaser from 'phaser';
-import type { Layout } from '../layout.ts';
+import type { Layout, Rect } from '../layout.ts';
 import type { Panel } from '../panels.ts';
-import type { Palette } from './palette.ts';
+import { drawSprinklePanel } from './kit-shapes.ts';
+import { css, type Palette } from './palette.ts';
+import {
+  areaFor,
+  contentKey,
+  ITEM_GAP,
+  ITEM_SHADOW,
+  itemHeightAt,
+  MENU_ITEM_PX,
+  OVERLAY_ITEM_PX,
+  PAD,
+  type PanelMode,
+  STAT_GAP,
+  STAT_ROW,
+  type StickerSize,
+  starburstPoints,
+  statCell,
+  statColumns,
+  stickerSize,
+  stripLayout,
+  TITLE_BLOCK,
+  TITLE_PX,
+  titleStack,
+  wordOffsets,
+} from './panel-geometry.ts';
+import { DISPLAY_FONT, labelStyle, popStyle } from './pop-text.ts';
+
+export type { PanelMode };
 
 export interface PanelViewOptions {
   palette: Palette;
@@ -11,13 +43,387 @@ export interface PanelViewOptions {
   onPress(index: number): void;
 }
 
-/** `screen` fills the canvas (menus), `overlay` covers the board (pause, results), `strip` sits under the HUD and never covers the board (tutorial). */
-export type PanelMode = 'screen' | 'overlay' | 'strip';
+type Container = Phaser.GameObjects.Container;
+type Graphics = Phaser.GameObjects.Graphics;
+type Text = Phaser.GameObjects.Text;
+
+/** One drawn item: its sliding box, its face and where its box rests unselected. */
+interface ItemView {
+  box: Container;
+  face: Graphics;
+  /** The right-aligned value; pink on paper, ink on the yellow selection for contrast. */
+  value: Text | null;
+  rest: { x: number; y: number };
+  size: { width: number; height: number };
+}
+
+const BACKING_DEPTH = 22;
+const PANEL_DEPTH = 23;
+const STAT_NUMBER_PX = 28;
+const STAT_LABEL_PX = 13;
+const HINT_PX = 12;
+const NUDGE = 3;
+const STICKER_SHADOW = 8;
+const BORDER = 3;
+/** The new-best stamp is 2 x 44 = 88 CSS px across and sits 36 px in from the sticker's right edge. */
+const STAMP_RADIUS = 44;
+const STAMP_INSET = 36;
+const DROP_PX = 36;
+const DROP_MS = 120;
+const SQUASH_MS = 33;
+const HOP_PX = 2;
+const HOP_MS = 70;
+const STAMP_MS = 180;
+
+/** Adds a closed polygon, moved `shift` down and right, to `g`'s current path. */
+function tracePolygon(g: Graphics, points: readonly { x: number; y: number }[], shift: number): void {
+  g.beginPath();
+  for (const [index, point] of points.entries()) {
+    if (index === 0) g.moveTo(point.x + shift, point.y + shift);
+    else g.lineTo(point.x + shift, point.y + shift);
+  }
+  g.closePath();
+}
+
+/** Restyles `text` smaller until it is at most `maxWidth` wide. */
+function fitWidth(text: Text, maxWidth: number, restyle: (scale: number) => void): void {
+  if (text.width > maxWidth) restyle(maxWidth / text.width);
+}
 
 export class PanelView {
-  constructor(_scene: Phaser.Scene, _options: PanelViewOptions) {}
-  layout(_layout: Layout, _mode: PanelMode): void {}
+  private readonly scene: Phaser.Scene;
+  private readonly options: PanelViewOptions;
+  private readonly backing: Graphics;
+  private root: Container | null = null;
+  private items: ItemView[] = [];
+  private tweens: Phaser.Tweens.Tween[] = [];
+  private panel: Panel | null = null;
+  private key = '';
+  private cursor = -1;
+  private current: { layout: Layout; mode: PanelMode } | null = null;
+  private header: Rect | null = null;
+  /** The unit the current sticker was built at (shrunk when the panel had to fit). */
+  private unit = 1;
+
+  constructor(scene: Phaser.Scene, options: PanelViewOptions) {
+    this.scene = scene;
+    this.options = options;
+    this.backing = scene.add.graphics().setDepth(BACKING_DEPTH).setVisible(false);
+  }
+
+  /** Where the title text would go on the title panel, in canvas pixels; the scene draws its logo there. Null on other panels. */
+  get headerArea(): Rect | null {
+    return this.header;
+  }
+
+  layout(layout: Layout, mode: PanelMode): void {
+    this.current = { layout, mode };
+    if (this.panel) this.build(false);
+  }
+
   /** Shows `panel`, or hides the view with null. Cheap to call every frame with the same panel. */
-  show(_panel: Panel | null): void {}
-  destroy(): void {}
+  show(panel: Panel | null): void {
+    if (!panel) {
+      this.hide();
+      return;
+    }
+    const key = contentKey(panel);
+    const changed = key !== this.key || !this.root;
+    this.panel = panel;
+    this.key = key;
+    if (changed) this.build(true);
+    else if (panel.cursor !== this.cursor) this.select(panel.cursor, true);
+  }
+
+  destroy(): void {
+    this.hide();
+    this.backing.destroy();
+  }
+
+  private hide(): void {
+    this.clear();
+    this.backing.setVisible(false);
+    this.panel = null;
+    this.key = '';
+    this.cursor = -1;
+    this.header = null;
+  }
+
+  private clear(): void {
+    for (const tween of this.tweens) tween.remove();
+    this.tweens = [];
+    this.root?.destroy();
+    this.root = null;
+    this.items = [];
+  }
+
+  private build(animate: boolean): void {
+    const { panel, current } = this;
+    if (!panel || !current) return;
+    this.clear();
+    const { layout, mode } = current;
+    const pixelRatio = layout.viewport.pixelRatio;
+    const area = areaFor(layout, mode, pixelRatio);
+    this.drawBacking(layout, mode, panel);
+    const root = this.scene.add.container(0, 0).setDepth(PANEL_DEPTH);
+    this.root = root;
+    if (mode === 'strip') {
+      this.buildStrip(root, panel, area);
+    } else {
+      const size = stickerSize(panel, area, pixelRatio, mode);
+      const stack = panel.id === 'title' ? titleStack(layout, size) : null;
+      this.header = stack?.logo ?? null;
+      const centre = stack?.stickerCentre ?? { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+      this.buildSticker(root, panel, size, centre);
+    }
+    this.select(panel.cursor, false);
+    if (animate && !this.options.reducedMotion) this.dropIn(root);
+  }
+
+  /** Pause hides the board behind a sprinkle card; other panels sit over the live board. */
+  private drawBacking(layout: Layout, mode: PanelMode, panel: Panel): void {
+    const board = layout.boards[0];
+    this.backing.setVisible(mode === 'overlay' && panel.id === 'pause' && !!board);
+    if (!this.backing.visible || !board) return;
+    const unit = layout.viewport.pixelRatio;
+    const inset = board.cell / 3;
+    drawSprinklePanel(
+      this.backing,
+      this.options.palette,
+      (board.width + 2 * inset) / unit,
+      (board.height + 2 * inset) / unit,
+    );
+    this.backing.setScale(unit).setPosition(board.x + board.width / 2, board.y + board.height / 2);
+  }
+
+  private buildSticker(root: Container, panel: Panel, size: StickerSize, centre: { x: number; y: number }): void {
+    const { palette } = this.options;
+    const { unit } = size;
+    this.unit = unit;
+    const left = -size.width / 2;
+    const top = -size.height / 2;
+    root.setPosition(centre.x, centre.y);
+    const body = this.scene.add.graphics();
+    body
+      .fillStyle(palette.ink)
+      .fillRect(left + STICKER_SHADOW * unit, top + STICKER_SHADOW * unit, size.width, size.height);
+    body.fillStyle(palette.paper).fillRect(left, top, size.width, size.height);
+    body.lineStyle(Math.max(2, BORDER * unit), palette.ink).strokeRect(left, top, size.width, size.height);
+    root.add(body);
+    const inner = size.width - 2 * PAD * unit;
+    let y = top + PAD * unit;
+    if (panel.id !== 'title') {
+      root.add(this.titleRow(panel.title, unit, inner, y));
+      y += TITLE_BLOCK * unit;
+    }
+    y = this.buildStats(root, panel, { left: left + PAD * unit, width: inner, y, unit });
+    const height = itemHeightAt(panel, unit);
+    for (let index = 0; index < panel.items.length; index++) {
+      const rect = { x: left + PAD * unit, y: y + index * (height + ITEM_GAP * unit), width: inner, height };
+      this.addItem(root, panel, index, rect, unit);
+    }
+    if (panel.note) this.buildStamp(root, panel.note, { x: size.width / 2 - STAMP_INSET * unit, y: top }, unit);
+  }
+
+  /** The title as one text per word with real gaps between them, shrunk to fit `maxWidth`. */
+  private titleRow(title: string, unit: number, maxWidth: number, y: number): Container {
+    const { palette } = this.options;
+    const size = TITLE_PX * unit;
+    const words = title
+      .split(' ')
+      .map((word) => this.scene.add.text(0, 0, word, popStyle(palette, size, palette.game.p)).setOrigin(0, 0.5));
+    const offsets = wordOffsets(
+      words.map((word) => word.width),
+      size,
+    );
+    for (const [index, word] of words.entries()) word.setX(offsets[index] ?? 0);
+    const row = this.scene.add.container(0, y + (TITLE_BLOCK * unit) / 2 - 4 * unit, words);
+    const last = words[words.length - 1];
+    const total = last ? last.x + last.width - (words[0]?.x ?? 0) : 0;
+    if (total > maxWidth) row.setScale(maxWidth / total);
+    return row;
+  }
+
+  /** Lays the stats out in a grid and returns the y below them. */
+  private buildStats(
+    root: Container,
+    panel: Panel,
+    spot: { left: number; width: number; y: number; unit: number },
+  ): number {
+    const { palette } = this.options;
+    const { unit } = spot;
+    const columns = statColumns(panel);
+    for (const [index, stat] of panel.stats.entries()) {
+      const at = statCell(index, columns, spot);
+      const numberPx = STAT_NUMBER_PX * unit;
+      const number = this.scene.add
+        .text(at.x, at.numberY, stat.value, popStyle(palette, numberPx, palette.game.y))
+        .setOrigin(0.5);
+      fitWidth(number, at.width - 8 * unit, (scale) =>
+        number.setStyle(popStyle(palette, numberPx * scale, palette.game.y)),
+      );
+      const label = this.scene.add
+        .text(at.x, at.labelY, stat.label, labelStyle(palette, STAT_LABEL_PX * unit))
+        .setOrigin(0.5);
+      root.add([number, label]);
+    }
+    const rows = Math.ceil(panel.stats.length / columns);
+    return spot.y + (rows > 0 ? rows * STAT_ROW + STAT_GAP : 0) * unit;
+  }
+
+  /** The tutorial strip: the prompt on the left, a skip button on the right. */
+  private buildStrip(root: Container, panel: Panel, area: Rect): void {
+    const { palette } = this.options;
+    const { unit, skip, promptWidth } = stripLayout(area, this.current?.layout.viewport.pixelRatio ?? 1);
+    this.unit = unit;
+    const body = this.scene.add.graphics();
+    body.fillStyle(palette.ink).fillRect(area.x + 5 * unit, area.y + 5 * unit, area.width, area.height);
+    body.fillStyle(palette.paper).fillRect(area.x, area.y, area.width, area.height);
+    body.lineStyle(Math.max(2, BORDER * unit), palette.ink).strokeRect(area.x, area.y, area.width, area.height);
+    const prompt = this.scene.add.text(area.x + 14 * unit, area.y + area.height / 2, panel.title, {
+      ...labelStyle(palette, 17 * unit),
+      wordWrap: { width: promptWidth },
+    });
+    prompt.setOrigin(0, 0.5);
+    root.add([body, prompt]);
+    const rect = skip;
+    for (let index = 0; index < panel.items.length; index++) this.addItem(root, panel, index, rect, unit);
+  }
+
+  private itemTextPx(): number {
+    return this.current?.mode === 'screen' ? MENU_ITEM_PX : OVERLAY_ITEM_PX;
+  }
+
+  /** One sticker button: label left, optional hint under it, value right in pink, and a tap zone. */
+  private addItem(root: Container, panel: Panel, index: number, rect: Rect, unit: number): void {
+    const { palette } = this.options;
+    const item = panel.items[index];
+    if (!item) return;
+    const box = this.scene.add.container(rect.x, rect.y);
+    const face = this.scene.add.graphics();
+    const textX = 14 * unit;
+    const labelY = item.hint ? rect.height * 0.36 : rect.height / 2;
+    const label = this.scene.add
+      .text(textX, labelY, item.label, labelStyle(palette, this.itemTextPx() * unit))
+      .setOrigin(0, 0.5);
+    box.add([face, label]);
+    if (item.hint) {
+      const hint = this.scene.add.text(textX, rect.height * 0.73, item.hint, {
+        ...labelStyle(palette, HINT_PX * unit),
+        color: '#14121f99',
+      });
+      box.add(hint.setOrigin(0, 0.5));
+    }
+    let valueText: Text | null = null;
+    if (item.value) {
+      const value = this.scene.add.text(rect.width - textX, rect.height / 2, item.value, {
+        ...labelStyle(palette, this.itemTextPx() * unit),
+        color: css(palette.game.p),
+      });
+      valueText = value;
+      box.add(value.setOrigin(1, 0.5));
+    }
+    const zone = this.scene.add
+      .zone(rect.x, rect.y, rect.width, rect.height)
+      .setOrigin(0)
+      .setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', () => this.options.onPress(index));
+    root.add([box, zone]);
+    this.items.push({
+      box,
+      face,
+      value: valueText,
+      rest: { x: rect.x, y: rect.y },
+      size: { width: rect.width, height: rect.height },
+    });
+    this.paintItem(this.items[index], unit, false);
+  }
+
+  /** Draws an item's face: the selected one is yellow and sits up and left of its fixed shadow. */
+  private paintItem(item: ItemView | undefined, unit: number, selected: boolean): void {
+    if (!item) return;
+    const { palette } = this.options;
+    const shadow = ITEM_SHADOW * unit;
+    const nudge = selected ? NUDGE * unit : 0;
+    const { width, height } = item.size;
+    item.face
+      .clear()
+      .fillStyle(palette.ink)
+      .fillRect(shadow + nudge, shadow + nudge, width, height);
+    item.value?.setColor(css(selected ? palette.ink : palette.game.p));
+    item.face.fillStyle(selected ? palette.game.y : palette.paper).fillRect(0, 0, width, height);
+    item.face.lineStyle(Math.max(2, BORDER * unit), palette.ink).strokeRect(0, 0, width, height);
+    item.box.setPosition(item.rest.x - nudge, item.rest.y - nudge);
+  }
+
+  /** Moves the highlight to `index`; a move the player sees hops the item. */
+  private select(index: number, hop: boolean): void {
+    const unit = this.unit;
+    for (const [itemIndex, item] of this.items.entries()) this.paintItem(item, unit, itemIndex === index);
+    this.cursor = index;
+    const item = this.items[index];
+    if (!hop || !item || this.options.reducedMotion) return;
+    this.tweens.push(
+      this.scene.tweens.add({
+        targets: item.box,
+        y: item.box.y - HOP_PX * unit,
+        duration: HOP_MS,
+        yoyo: true,
+        ease: 'Sine.easeOut',
+      }),
+    );
+  }
+
+  /** The new-best stamp: a yellow starburst with the note on it, slapped on at the sticker's top corner. */
+  private buildStamp(root: Container, note: string, at: { x: number; y: number }, unit: number): void {
+    const { palette } = this.options;
+    const stamp = this.scene.add.container(at.x, at.y).setRotation(-0.16);
+    const burst = this.scene.add.graphics();
+    const points = starburstPoints(STAMP_RADIUS * unit);
+    for (const [shift, colour] of [
+      [3 * unit, palette.ink],
+      [0, palette.game.y],
+    ] as const) {
+      burst.fillStyle(colour);
+      tracePolygon(burst, points, shift);
+      burst.fillPath();
+    }
+    burst.lineStyle(Math.max(2, BORDER * unit), palette.ink);
+    tracePolygon(burst, points, 0);
+    burst.strokePath();
+    const text = this.scene.add.text(0, 0, note, {
+      fontFamily: DISPLAY_FONT,
+      fontSize: `${Math.round(17 * unit)}px`,
+      color: css(palette.ink),
+      align: 'center',
+      wordWrap: { width: STAMP_RADIUS * 1.4 * unit },
+    });
+    stamp.add([burst, text.setOrigin(0.5)]);
+    root.add(stamp);
+    if (this.options.reducedMotion) return;
+    stamp.setScale(2.4).setAlpha(0);
+    this.tweens.push(
+      this.scene.tweens.add({
+        targets: stamp,
+        scale: 1,
+        alpha: 1,
+        duration: STAMP_MS,
+        delay: DROP_MS + 2 * SQUASH_MS,
+        ease: 'Back.easeOut',
+      }),
+    );
+  }
+
+  /** The panel drops in over 120 ms, then squashes for two frames. */
+  private dropIn(root: Container): void {
+    const restY = root.y;
+    root.setY(restY - DROP_PX * this.unit);
+    const squash = () =>
+      this.tweens.push(
+        this.scene.tweens.add({ targets: root, scaleY: 0.95, scaleX: 1.02, duration: SQUASH_MS, yoyo: true }),
+      );
+    this.tweens.push(
+      this.scene.tweens.add({ targets: root, y: restY, duration: DROP_MS, ease: 'Cubic.easeOut', onComplete: squash }),
+    );
+  }
 }
