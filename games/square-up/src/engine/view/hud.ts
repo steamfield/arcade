@@ -122,6 +122,7 @@ export class HudView {
   private current: Layout | null = null;
   private pairColours = { a: '', b: '' };
   private fit = 1;
+  private statsHidden = false;
   /** Pixels per mock unit: the board's cell over the mock's 48. */
   private unit = 1;
   private legend: Text[] = [];
@@ -178,6 +179,20 @@ export class HudView {
     this.drawPair(playfield.next.a, playfield.next.b);
   }
 
+  /**
+   * Hides or shows the level, triangles and score (and their card), for the tutorial where the
+   * numbers mean nothing. The next card and the key legend stay.
+   */
+  setStatsHidden(hidden: boolean): void {
+    if (hidden === this.statsHidden) return;
+    this.statsHidden = hidden;
+    for (const stat of this.stats) {
+      stat.number.setVisible(!hidden);
+      stat.label.setVisible(!hidden);
+    }
+    if (this.current) this.layout(this.current);
+  }
+
   /** Removes everything the HUD created. */
   destroy(): void {
     for (const stat of this.stats) stat.destroy();
@@ -222,7 +237,7 @@ export class HudView {
   /** The stats card is the HUD rectangle and the next card the next rectangle, each turned a little. */
   private drawCards(hud: Rect, next: Rect): void {
     const { palette } = this.options;
-    drawCard(this.cards, palette, hud, -1, CARD_SHADOW * this.unit, CARD_BORDER);
+    if (!this.statsHidden) drawCard(this.cards, palette, hud, -1, CARD_SHADOW * this.unit, CARD_BORDER);
     drawCard(this.cards, palette, next, -2, CARD_SHADOW * this.unit, CARD_BORDER);
   }
 
