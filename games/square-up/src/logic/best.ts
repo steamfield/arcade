@@ -19,7 +19,7 @@ export interface RunResult {
 /**
  * A copy of `save` with the result folded into that difficulty's best: the higher score and the
  * higher level are kept separately. `isBest` is true when the score beat the saved one (a first
- * result counts; a tie does not).
+ * result counts; a tie or a score of zero does not).
  */
 export function recordBest(save: SaveData, result: RunResult): { save: SaveData; isBest: boolean } {
   const saved = save.solo.best[result.difficulty];
@@ -28,6 +28,6 @@ export function recordBest(save: SaveData, result: RunResult): { save: SaveData;
     : { score: result.score, level: result.level };
   return {
     save: { ...save, solo: { ...save.solo, best: { ...save.solo.best, [result.difficulty]: merged } } },
-    isBest: !saved || result.score > saved.score,
+    isBest: result.score > (saved?.score ?? 0),
   };
 }

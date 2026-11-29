@@ -174,7 +174,7 @@ export function stagedPanel(stage: StageName): { scene: 'menu' | 'play'; panel: 
         scene: 'menu',
         panel: {
           id: 'difficulty',
-          title: 'pick a pace',
+          title: 'pick a level',
           stats: [],
           items: [
             { id: 'chill', label: 'chill', value: 'level 1, low', hint: 'best 4,200' },

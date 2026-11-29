@@ -117,7 +117,7 @@ export function difficultyPanel(save: SaveData): Panel {
     0,
     items.findIndex((item) => item.id === save.settings.difficulty),
   );
-  return { id: 'difficulty', title: 'pick a pace', stats: [], items, cursor };
+  return { id: 'difficulty', title: 'pick a level', stats: [], items, cursor };
 }
 
 /** Pace, ghost, music, sound, reduced motion, high contrast, show tutorial, back. */

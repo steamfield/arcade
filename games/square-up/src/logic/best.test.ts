@@ -18,6 +18,11 @@ const saveWithBest = (score: number, level: number): SaveData => ({
 });
 
 describe('recordBest', () => {
+  it('does not call a first run that scored nothing a best', () => {
+    const { isBest } = recordBest(NEW_GAME, result({ score: 0 }));
+    expect(isBest).toBe(false);
+  });
+
   it('counts a first result as a best', () => {
     const { save, isBest } = recordBest(NEW_GAME, result());
     expect(isBest).toBe(true);

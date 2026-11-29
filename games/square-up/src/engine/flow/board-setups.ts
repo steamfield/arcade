@@ -28,10 +28,12 @@ const NEAR_FULL_ROWS = ['...PY...', '...YV...', '...VP...'];
 const BOARDS: Record<BoardSetup, SetupBoard> = {
   // A pink pair dropped straight down makes five pinks in the bottom row, the triangle among them.
   oneTriangle: { ascii: 'Ppp.....', pair: { a: 'p', b: 'p' } },
-  // Columns 3 and 4 are full below the spawn row, so the first pair locks there and the next has no room.
+  // Columns 3 and 4 are full below the spawn row, so a pair dropped straight down locks there and
+  // the next has no room. Moved two columns left first, the pink pair lines up with the two pink
+  // triangles in the bottom row, so a run can score before it tops out.
   nearFull: {
-    ascii: Array.from({ length: 15 }, (_, row) => NEAR_FULL_ROWS[row % 3]).join('\n'),
-    pair: { a: 'y', b: 'p' },
+    ascii: [...Array.from({ length: 14 }, (_, row) => NEAR_FULL_ROWS[row % 3]), 'P..PY...'].join('\n'),
+    pair: { a: 'p', b: 'p' },
   },
 };
 

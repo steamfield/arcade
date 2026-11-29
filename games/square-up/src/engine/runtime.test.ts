@@ -309,12 +309,23 @@ describe('a top-out', () => {
     rt.step.advance(1);
   }
 
-  it('shows game over after the grey-out and saves a first result once, as a new best', async () => {
+  it('calls a first result that scored a new best', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?setup=nearFull' });
+    tap(rt, 'left');
+    tap(rt, 'left');
+    topOut(rt);
+    await settled(rt);
+    expect(rt.match?.seats[0]?.score).toBeGreaterThan(0);
+    expect(rt.panel).toMatchObject({ id: 'gameOver', note: 'new best' });
+  });
+
+  it('shows game over after the grey-out and saves a first result once, with no new best for a score of zero', async () => {
     const saves = await realStore();
     const { rt } = boot(saves, { save: SEEN, scene: 'play', search: '?setup=nearFull' });
     topOut(rt);
     await settled(rt);
-    expect(rt.panel).toMatchObject({ id: 'gameOver', note: 'new best' });
+    expect(rt.panel?.id).toBe('gameOver');
+    expect(rt.panel?.note).toBeUndefined();
     expect(eventsOf(rt, 'save.written')).toHaveLength(1);
     expect(await saves.load(SAVE_SLOT)).toMatchObject({
       kind: 'ok',

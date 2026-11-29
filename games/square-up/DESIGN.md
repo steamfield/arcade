@@ -25,7 +25,7 @@ The exact values (board 8 by 16, speeds, lock timing, clear and fall delays, sco
 
 Title (solo, settings) → Solo opens the first-board tutorial until it has been seen, then the difficulty pick (six rungs, cursor on the saved pick, best score as a hint) → a run. Menus take up and down (held: once, again after 16 ticks, then every 6), left and right to cycle a setting, confirm or a turn button to choose, pause or Escape to go back to the title. A tap on an item moves the cursor there and confirms.
 
-- Run: pause or the round pause button opens resume, retry, quit, and stops ticks, sounds and the run clock; a hidden tab pauses too. A cleared board shows the level panel 40 ticks later (triangles, best chain, time; confirm for the next level, score kept). A top-out shows game over 60 ticks later (score, level, best chain, time, "new best" or the saved best), recorded once per run; retry gets a new board.
+- Run: pause or the round pause button opens resume, retry, quit, and stops ticks, sounds and the run clock; a hidden tab pauses too. A cleared board shows the level panel 40 ticks later (triangles, best chain, time; confirm for the next level, score kept). A top-out shows game over 60 ticks later (score, level, best chain, time, "new best" when a score above zero beats the saved one, otherwise the saved best), recorded once per run; retry gets a new board.
 - Tutorial: three steps (move and turn, line up four, set off a chain) on fixed boards, with the prompt in a strip above the board. Enter, Space, Escape or a tap on skip ends it; finishing or skipping saves it as seen and opens the difficulty pick. Settings can show it again.
 - Settings: pace, ghost, music (track a, track b, off), sound, reduced motion, high contrast, show tutorial. Each change saves at once; a palette or motion change rebuilds the screen. Music plays in a run or the tutorial and stops on the menus.
 
@@ -36,7 +36,7 @@ Panels are plain data from `src/engine/panels.ts`; bests come from `src/logic/be
 - `menu`: the kit with the title, difficulty or settings panel. `play`: the board, kit and HUD, with the pause, results or tutorial panel over it.
 - `?scene=play` starts a run at the saved difficulty, skipping the title.
 - `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen screen for captures: `kit`, `clearing`, and the panels `title`, `difficulty`, `settings`, `paused`, `levelClear`, `gameOver`. Stages live in `src/engine/capture-stages.ts`; they are never stepped or saved and ignore input.
-- `?setup=<name>` (same gate) swaps a new run's first board and pair for a small one, so scenarios reach an ending fast: `oneTriangle` (drop the pink pair to clear the level) and `nearFull` (the first pair tops out). The run is real: it ticks, scores and saves bests. Setups live in `src/engine/flow/board-setups.ts`.
+- `?setup=<name>` (same gate) swaps a new run's first board and pair for a small one, so scenarios reach an ending fast: `oneTriangle` (drop the pink pair to clear the level) and `nearFull` (a pair dropped straight down tops out; moved two columns left first, it clears two triangles and scores). The run is real: it ticks, scores and saves bests. Setups live in `src/engine/flow/board-setups.ts`.
 
 ## Structure
 
@@ -53,4 +53,4 @@ Flat vector only: ink outlines, hard shadows, no gradients or glows. Colours com
 
 ## Scenarios
 
-`kit-stage` (the staged board stays frozen), `title-to-play` (title, solo, Chill, a pair falling), `pause-resume` (ticks stop while paused), `level-clear` (`?setup=oneTriangle`, panel, next level), `game-over-best` (`?setup=nearFull`, game over, first best saved), `settings-persist` (a pace change is saved). `scenarios/kit.ts` holds shared presets. Smoke pins the board hash of a scripted 300-tick `?scene=play` run across browsers and walks title to play by touch on the phone.
+`kit-stage` (the staged board stays frozen), `title-to-play` (title, solo, Chill, a pair falling), `pause-resume` (ticks stop while paused), `level-clear` (`?setup=oneTriangle`, panel, next level), `game-over-best` (`?setup=nearFull`, game over, result saved, no "new best" for a zero score), `settings-persist` (a pace change is saved). `scenarios/kit.ts` holds shared presets. Smoke pins the board hash of a scripted 300-tick `?scene=play` run across browsers and walks title to play by touch on the phone.
