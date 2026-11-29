@@ -56,6 +56,7 @@ Ticks are 1/60 s. Rows count from 0 at the top; columns from 0 at the left.
 - Junk landing: when a move has settled (after `move.settled`), every batch in the inbox at that moment drops in order; a batch that arrives later, including during the 8-tick `entering` wait, drops after the next move. A match routes outboxes to inboxes after every seat has stepped that tick. A batch of n takes columns `start + i * spacing` with spacing 4, 2, 2 for n = 2, 3, 4 and `start` drawn from the receiver's junk stream in `0 .. 7 - spacing * (n - 1)`. Each square appears at row 0 of its column (skipped if that cell is occupied), then the board falls and clears as after a lock.
 - Board: `4 * (min(level, 20) + 1)` triangles in the bottom 10 rows for levels up to 14, 11 for 15 and 16, 12 for 17 and 18, 13 from 19. No triangle shares a colour with a cell exactly two away in a row or column.
 - Finish records: a playfield that reaches `cleared` or `toppedOut` emits a `FinishRecord` (outcome, piece index, junk applied, tick, hash) on its final event, whether a lock or landing junk caused it, so a replica can reach the same end when no move record carries it.
+- Replicas: a replica never spawns ahead. After each record it rests as the live board was at `move.settled` (no active pair, phase `entering`); the next `applyMove` lands the junk the record counts, spawns, locks, resolves and compares hashes. A replica is marked in its config, `stepPlayfield` throws on one and `stepMatch` skips it.
 - Seats: `PlayfieldConfig.seat` is the player's global seat number, the same on every browser (online it is the slot order in `start`, never "local is 0"), because the junk stream seed depends on it.
 - Level clear: no triangles left once the board has settled. Solo then starts the next level with a new board and the score kept.
 - Seeds: for game or level index g of a match with seed s, the piece sequence stream is seeded `mix(s, g)`, each seat's board `mix(s, g, level)` and each seat's junk stream `mix(s, g, 100 + seat)`. Two seats on the same level get the same board.
@@ -161,7 +162,7 @@ Signatures the lanes share (full doc comments are in the scaffold files):
 
     // match.ts
     interface MatchConfig { mode: 'solo' | 'versus'; seed: number; pace: Pace; seats: { level: number; speed: Speed }[]; winsNeeded: number; evenItOut: boolean }
-    interface Match { config; seats: Playfield[]; levels: { level; speed }[]; game: number; wins: number[]; status: 'playing' | 'between' | 'over'; lastWinner: number | null; winner: number | null; tick }
+    interface Match { config; seats: Playfield[]; handicaps: Handicap[]; game: number; wins: number[]; status: 'playing' | 'between' | 'over'; lastWinner: number | null; winner: number | null; tick }
     createMatch(config, events): Match
     stepMatch(match, intents: Intent[]): void
     nextGame(match): void                                          // from 'between': solo's next level or versus's next game
@@ -250,7 +251,7 @@ Test cases (logic; the scaffold's test-writing lane turns each into one Vitest c
 - match: in a two-seat match both seats draw the same pair sequence and, on the same level, the same board.
 - match: a batch in seat 0's outbox reaches seat 1's inbox on the same tick with `junk.queued`; in solo the outbox is emptied and nothing is queued.
 - match: when seat 1 tops out seat 0 wins the game; `wins` rises, `nextGame` starts game 2 with a different sequence, and the third win sets status `over` with `match.ended`.
-- match: both seats finishing on the same tick is a draw that adds no win.
+- match: both seats clearing on the same tick, or both topping out on the same tick, is a draw that adds no win; if one clears and the other tops out on the same tick, the one that cleared wins.
 - match: with `evenItOut` the winner's level and speed move one ladder step up for the next game and the loser's stay.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
