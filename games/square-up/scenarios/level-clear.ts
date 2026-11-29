@@ -10,6 +10,7 @@ export default scenario({
     expect(summary).toMatchObject({ scene: 'play', panel: null, status: 'playing', level: 2 });
     expect(summary).toMatchObject({ seats: [{ score: 100, phase: 'falling' }] });
     expect(events.filter((e) => e.type === 'playfield.cleared')).toHaveLength(1);
-    expect(events.filter((e) => e.type === 'level.started')).toMatchObject([{ level: 2 }]);
+    // The boot and the save fixture's restart each start level 1 before the scenario's input.
+    expect(events.filter((e) => e.type === 'level.started').map((e) => e.level)).toEqual([1, 1, 2]);
   },
 });

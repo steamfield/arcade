@@ -15,124 +15,6 @@ import type { AudioPort } from './audio/index.ts';
 import { type Action, input } from './input.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
 
-// Stand-ins for panels.ts, best.ts and tutorial.ts, which other lanes are building. Each follows
-// its documented contract in as few lines as it takes. Delete these three mocks at the merge.
-vi.mock('./panels.ts', async () => {
-  const { DIFFICULTY_IDS } = await import('../logic/difficulty.ts');
-  type Item = { id: string; label: string; value?: string; hint?: string };
-  const item = (id: string, value?: string): Item => ({ id, label: id, ...(value !== undefined && { value }) });
-  const panel = (id: string, title: string, items: Item[]) => ({ id, title, stats: [], items, cursor: 0 });
-  const onOff = (on: boolean) => (on ? 'on' : 'off');
-  const TRACKS = ['a', 'b', 'off'] as const;
-  const cycle = (s: Settings, id: string, dir: number): Settings => {
-    if (id === 'pace') return { ...s, pace: s.pace === 'classic' ? 'modern' : 'classic' };
-    if (id === 'track') return { ...s, track: TRACKS[(TRACKS.indexOf(s.track) + dir + 3) % 3] ?? 'a' };
-    const key = id as 'ghost' | 'sound' | 'reducedMotion' | 'highContrast';
-    return { ...s, [key]: !s[key] };
-  };
-  const confirms: Record<string, Record<string, unknown>> = {
-    title: { solo: { type: 'open', panel: 'difficulty' }, settings: { type: 'open', panel: 'settings' } },
-    pause: { resume: { type: 'resume' }, retry: { type: 'retry' }, quit: { type: 'quit' } },
-    levelClear: { next: { type: 'next' } },
-    gameOver: { retry: { type: 'retry' }, difficulty: { type: 'open', panel: 'difficulty' }, title: { type: 'quit' } },
-  };
-  return {
-    titlePanel: () => panel('title', 'square up', [item('solo'), item('settings')]),
-    difficultyPanel: (save: SaveData) => ({
-      ...panel(
-        'difficulty',
-        'pick a pace',
-        DIFFICULTY_IDS.map((id) => ({ ...item(id), ...(save.solo.best[id] && { hint: 'best' }) })),
-      ),
-      cursor: DIFFICULTY_IDS.indexOf(save.settings.difficulty),
-    }),
-    settingsPanel: (s: Settings) =>
-      panel('settings', 'settings', [
-        item('pace', s.pace),
-        item('ghost', onOff(s.ghost)),
-        item('track', s.track),
-        item('sound', onOff(s.sound)),
-        item('reducedMotion', onOff(s.reducedMotion)),
-        item('highContrast', onOff(s.highContrast)),
-        item('tutorial'),
-        item('back'),
-      ]),
-    pausePanel: () => panel('pause', 'paused', [item('resume'), item('retry'), item('quit')]),
-    levelClearPanel: (r: { level: number; triangles: number; ticks: number }) => ({
-      ...panel('levelClear', `level ${r.level} clear`, [item('next')]),
-      stats: [
-        { label: 'triangles', value: String(r.triangles) },
-        { label: 'ticks', value: String(r.ticks) },
-      ],
-    }),
-    gameOverPanel: (r: { score: number }, _best: unknown, isBest: boolean) => ({
-      ...panel('gameOver', 'game over', [item('retry'), item('difficulty'), item('title')]),
-      stats: [{ label: 'score', value: String(r.score) }],
-      ...(isBest && { note: 'new best' }),
-    }),
-    tutorialPanel: (step: { prompt: string }) => panel('tutorial', step.prompt, [item('skip')]),
-    moveCursor: (p: { cursor: number; items: Item[] }, delta: number) => ({
-      ...p,
-      cursor: (p.cursor + delta + p.items.length) % p.items.length,
-    }),
-    activate: (p: { id: string; cursor: number; items: Item[] }, s: Settings, dir: number) => {
-      const id = p.items[p.cursor]?.id ?? '';
-      if (p.id === 'settings') {
-        if (id === 'back') return dir === 0 ? { type: 'open', panel: 'title' } : { type: 'none' };
-        if (id === 'tutorial') return dir === 0 ? { type: 'tutorial' } : { type: 'none' };
-        return { type: 'settings', settings: cycle(s, id, dir === 0 ? 1 : dir) };
-      }
-      if (dir !== 0) return { type: 'none' };
-      if (p.id === 'difficulty') return { type: 'play', difficulty: id };
-      return confirms[p.id]?.[id] ?? { type: 'none' };
-    },
-  };
-});
-
-vi.mock('../logic/best.ts', () => ({
-  recordBest: (save: SaveData, result: { difficulty: 'chill'; score: number; level: number }) => {
-    const before = save.solo.best[result.difficulty];
-    const best = {
-      score: Math.max(before?.score ?? 0, result.score),
-      level: Math.max(before?.level ?? 0, result.level),
-    };
-    return {
-      save: { ...save, solo: { best: { ...save.solo.best, [result.difficulty]: best } } },
-      isBest: !before || result.score > before.score,
-    };
-  },
-}));
-
-vi.mock('../logic/tutorial.ts', async () => {
-  const { createMatch, stepMatch } = await import('../logic/match.ts');
-  const STEPS = ['move', 'line', 'chain', 'done'] as const;
-  return {
-    // A chill solo match whose step advances with each locked piece.
-    createTutorial: (events: never) => ({
-      match: createMatch(
-        {
-          mode: 'solo',
-          seed: 5,
-          pace: 'classic',
-          seats: [{ level: 0, speed: 'low' }],
-          winsNeeded: 1,
-          evenItOut: false,
-        },
-        events,
-      ),
-      step: { id: 'move', prompt: 'move' },
-    }),
-    stepTutorial: (
-      t: { match: ReturnType<typeof createMatch>; step: { id: string; prompt: string } },
-      intent: never,
-    ) => {
-      stepMatch(t.match, [intent]);
-      const id = STEPS[Math.min(t.match.seats[0]?.piecesLocked ?? 0, 3)] ?? 'done';
-      t.step = { id, prompt: id === 'done' ? '' : id };
-    },
-  };
-});
-
 /** The hash `tests/smoke.spec.ts` pins for the same scripted run; change both together. */
 const SCRIPTED_RUN_HASH = 2649878372;
 
@@ -254,7 +136,7 @@ describe('the title', () => {
     const { rt, audio } = boot(await realStore());
     tap(rt, 'confirm');
     expect(rt.scene).toBe('play');
-    expect(rt.panel).toMatchObject({ id: 'tutorial', title: 'move' });
+    expect(rt.panel).toMatchObject({ id: 'tutorial', title: 'move with the arrows, turn with z and x' });
     expect(rt.match?.status).toBe('playing');
     expect(audio.tracks).toEqual([null, 'a']);
   });
@@ -383,12 +265,16 @@ describe('a capture stage', () => {
 describe('a level clear', () => {
   it('shows its panel 40 ticks after the board clears, and confirm starts the next level with the score kept', async () => {
     const { rt } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?setup=oneTriangle' });
+    // Two seconds of play, a long pause the clock must leave out, then the drop.
+    rt.step.advance(120);
+    tap(rt, 'pause');
+    rt.step.advance(300);
+    tap(rt, 'pause');
     input.inject('down', true);
     let ticks = 0;
     while (rt.match?.status === 'playing' && ticks++ < 200) rt.step.advance(1);
     input.inject('down', false);
     expect(rt.match?.status).toBe('between');
-    const played = rt.match?.tick;
 
     rt.step.advance(39);
     expect(rt.panel).toBeNull();
@@ -396,7 +282,11 @@ describe('a level clear', () => {
     expect(rt.panel).toMatchObject({
       id: 'levelClear',
       title: 'level 1 clear',
-      stats: [{ value: '1' }, { value: String(played) }],
+      stats: [
+        { label: 'triangles', value: '1' },
+        { label: 'best chain', value: 'x1' },
+        { label: 'time', value: '0:02' },
+      ],
     });
 
     tap(rt, 'confirm');
@@ -529,17 +419,38 @@ describe('the tutorial', () => {
     const saves = await realStore();
     const { rt } = boot(saves);
     tap(rt, 'confirm');
-    const titles = new Set<string>();
-    input.inject('down', true);
-    for (let ticks = 0; rt.scene === 'play' && ticks < 2000; ticks++) {
-      rt.step.advance(1);
-      if (rt.panel?.id === 'tutorial') titles.add(rt.panel.title);
-    }
-    input.inject('down', false);
+    const prompts = [rt.panel?.title];
+    /** Holds down until the strip shows a new prompt or the tutorial ends. */
+    const dropUntilNextStep = () => {
+      const before = rt.panel?.title;
+      input.inject('down', true);
+      for (let ticks = 0; rt.scene === 'play' && rt.panel?.title === before && ticks < 300; ticks++) rt.step.advance(1);
+      input.inject('down', false);
+      prompts.push(rt.panel?.id === 'tutorial' ? rt.panel.title : rt.panel?.id);
+    };
+
+    // Move: slide once and turn once.
+    tap(rt, 'left');
+    tap(rt, 'rotateCw');
+    prompts.push(rt.panel?.title);
+    // Line: the pink pair two columns left, beside the three pink triangles.
+    tap(rt, 'left');
+    tap(rt, 'left');
+    dropUntilNextStep();
+    // Chain: the pink pair three columns right clears the pinks, and the yellows fall onto the yellow triangle.
+    tap(rt, 'right');
+    tap(rt, 'right');
+    tap(rt, 'right');
+    dropUntilNextStep();
     await settled(rt);
 
-    expect([...titles]).toEqual(['move', 'line', 'chain']);
-    expect(rt.panel?.id).toBe('difficulty');
+    expect(prompts).toEqual([
+      'move with the arrows, turn with z and x',
+      'line up four of a colour',
+      'clear one line so another falls into place',
+      'difficulty',
+    ]);
+    expect(rt.scene).toBe('menu');
     expect(await saves.load(SAVE_SLOT)).toMatchObject({ kind: 'ok', data: { settings: { tutorialSeen: true } } });
   });
 
