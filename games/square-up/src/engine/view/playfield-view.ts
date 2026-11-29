@@ -3,15 +3,17 @@
  * makes one per seat, so a second board or a mini view is another instance.
  *
  * Every frame `sync` draws the board from the playfield alone, then layers visual-only motion on
- * top: the falling pair glides, locked pairs squash, squares that fall after a clear slide (found
- * by diffing the grid with the last frame), junk drops in, and a topped-out stack greys. All cell
- * images are made once and reused.
+ * top: the falling pair glides, locked pairs squash, squares that fall after a clear slide and
+ * junk drops in (both from `CellMotion`), and a topped-out stack greys. Settled squares are drawn
+ * loose, as in the mocks; only the falling pair is drawn joined. All cell images are made once
+ * and reused.
  */
 import type Phaser from 'phaser';
 import type { ClearedCell, GameEvent } from '../../logic/events.ts';
 import type { Playfield } from '../../logic/playfield.ts';
-import { type Cell, COLOURS, COLS, type Colour, type Link, type Placement, ROWS } from '../../logic/types.ts';
+import { type Cell, COLS, type Colour, type Link, type Placement, ROWS } from '../../logic/types.ts';
 import type { BoardRect } from '../layout.ts';
+import { CellMotion, HARD_SQUASH_DEPTH, SQUASH_DEPTH } from './cell-motion.ts';
 import { BoardFx } from './fx.ts';
 import type { Palette } from './palette.ts';
 import {
@@ -41,13 +43,6 @@ const FRAME = 3 / 36;
 /** The striped shadow panel sits down and right of the board by a third of a cell. */
 const PANEL_OFFSET = 1 / 3;
 const GLIDE_MS = 50;
-const SQUASH_MS = 90;
-const SQUASH_DEPTH = 0.12;
-const HARD_SQUASH_DEPTH = 0.22;
-/** How much a squash widens a cell for each unit it flattens it. */
-const SQUASH_WIDEN = 0.6;
-const SLIDE_MS_PER_ROW = 30;
-const SLIDE_MS_MIN = 60;
 const GREY_MS_PER_ROW = 45;
 const CELLS = COLS * ROWS;
 
@@ -74,9 +69,6 @@ interface Half {
   startMs: number;
 }
 
-/** Where `placeCell` last put a cell, reused so drawing the board allocates nothing. */
-const placed = { x: 0, y: 0, sx: 1, sy: 1 };
-
 /** A board cell written by `halfCell`, reused so the per-frame pair code allocates nothing. */
 const halfAt = { col: 0, row: 0 };
 
@@ -95,19 +87,8 @@ export class PlayfieldView {
   private readonly pairShadows: Phaser.GameObjects.Image[] = [];
   private readonly pairBodies: Phaser.GameObjects.Image[] = [];
   private rect: BoardRect = { x: 0, y: 0, width: 0, height: 0, cell: 0 };
-  /** Last frame's cells as codes (0 empty), for finding squares that moved. */
-  private readonly lastCodes = new Int8Array(CELLS);
-  private readonly slideRows = new Float32Array(CELLS);
-  private readonly slideStart = new Float64Array(CELLS);
-  private readonly slideMs = new Float32Array(CELLS);
-  private readonly squashStart = new Float64Array(CELLS).fill(Number.NEGATIVE_INFINITY);
-  private readonly squashDepth = new Float32Array(CELLS);
-  private readonly squashAnchorX = new Float32Array(CELLS);
-  private readonly squashAnchorY = new Float32Array(CELLS);
   private readonly clearingNow = new Uint8Array(CELLS);
-  private readonly junkDue = new Uint8Array(COLS);
-  private readonly vanished = new Int16Array(ROWS);
-  private readonly appeared = new Int16Array(ROWS);
+  private readonly motion: CellMotion;
   private readonly halves: [Half, Half] = [newHalf(), newHalf()];
   private readonly pendingPops: ClearedCell[][] = [];
   private pendingLock: 'soft' | 'hard' | null = null;
@@ -124,6 +105,7 @@ export class PlayfieldView {
   constructor(scene: Phaser.Scene, options: PlayfieldViewOptions) {
     this.scene = scene;
     this.options = options;
+    this.motion = new CellMotion(options.reducedMotion);
     const image = () => scene.add.image(0, 0, '__DEFAULT').setVisible(false);
     this.panel = scene.add.tileSprite(0, 0, 1, 1, '__DEFAULT').setOrigin(0);
     this.back = scene.add.graphics();
@@ -171,7 +153,7 @@ export class PlayfieldView {
     this.current = pf;
     if (pf !== this.lastPlayfield) this.forget(pf);
     this.popCleared(pf);
-    this.findMovedSquares(pf, now);
+    this.motion.diff(pf.grid, now, this.rect.cell);
     this.squashLockedPair(now);
     this.drawCells(pf, now);
     this.drawPair(pf, now);
@@ -188,8 +170,7 @@ export class PlayfieldView {
       if (event.type === 'piece.locked') this.pendingLock = event.hard ? 'hard' : 'soft';
       else if (event.type === 'line.cleared') this.pendingPops.push(event.cells);
       else if (event.type === 'chain.step') this.fx.chainStep(event.chain);
-      else if (event.type === 'junk.dropped')
-        for (const col of event.columns) this.junkDue[col] = (this.junkDue[col] ?? 0) + 1;
+      else if (event.type === 'junk.dropped') for (const col of event.columns) this.motion.expectJunk(col);
       else if (event.type === 'playfield.toppedOut') this.greyStart = this.scene.time.now;
       else if (event.type === 'playfield.cleared') this.fx.celebrate();
     }
@@ -204,10 +185,7 @@ export class PlayfieldView {
   /** Starts a new playfield with no motion carried over from the last one. */
   private forget(pf: Playfield): void {
     this.lastPlayfield = pf;
-    for (let i = 0; i < CELLS; i++) this.lastCodes[i] = codeOf(pf.grid[i] ?? null);
-    this.slideRows.fill(0);
-    this.squashStart.fill(Number.NEGATIVE_INFINITY);
-    this.junkDue.fill(0);
+    this.motion.reset(pf.grid);
     this.pendingPops.length = 0;
     this.lastLanding = null;
   }
@@ -218,78 +196,10 @@ export class PlayfieldView {
     for (const cells of this.pendingPops) {
       for (const cell of cells) {
         this.fx.popCell(cell.col, cell.row, cell.colour, cell.kind === 'triangle');
-        // A cleared cell went away; it did not move, so the diff must not match it to a square.
-        this.lastCodes[cell.row * COLS + cell.col] = 0;
+        this.motion.forgetCell(cell.row * COLS + cell.col);
       }
     }
     this.pendingPops.length = 0;
-  }
-
-  /**
-   * Compares each column with the last frame. A square that left one cell and the same colour
-   * that turned up lower in the column, in order, is one square that fell: it slides down from
-   * where it was drawn. A square that turned up unmatched in a column junk just landed in drops in
-   * from above the board.
-   */
-  private findMovedSquares(pf: Playfield, now: number): void {
-    const motion = !this.options.reducedMotion;
-    for (let col = 0; col < COLS; col++) {
-      let vanishedCount = 0;
-      let appearedCount = 0;
-      for (let row = ROWS - 1; row >= 0; row--) {
-        const index = row * COLS + col;
-        const before = this.lastCodes[index] ?? 0;
-        const after = codeOf(pf.grid[index] ?? null);
-        if (before === after) continue;
-        if (isSquareCode(before)) this.vanished[vanishedCount++] = row;
-        if (isSquareCode(after)) this.appeared[appearedCount++] = row;
-      }
-      let v = 0;
-      for (let a = 0; a < appearedCount; a++) {
-        const row = this.appeared[a] ?? 0;
-        const index = row * COLS + col;
-        const code = codeOf(pf.grid[index] ?? null);
-        while (v < vanishedCount && (this.vanished[v] ?? 0) >= row) v++;
-        const from = v < vanishedCount ? (this.vanished[v] ?? 0) : -1;
-        if (from >= 0 && this.lastCodes[from * COLS + col] === code) {
-          v++;
-          const rows = row - from + this.slideOffset(from * COLS + col, now);
-          if (motion) this.startSlide(index, rows, now, false);
-        } else if ((this.junkDue[col] ?? 0) > 0) {
-          this.junkDue[col] = (this.junkDue[col] ?? 1) - 1;
-          if (motion) this.startSlide(index, row + 1, now, true);
-        }
-      }
-    }
-    for (let i = 0; i < CELLS; i++) this.lastCodes[i] = codeOf(pf.grid[i] ?? null);
-  }
-
-  private startSlide(index: number, rows: number, now: number, thud: boolean): void {
-    const duration = SLIDE_MS_MIN + SLIDE_MS_PER_ROW * rows;
-    this.slideRows[index] = rows;
-    this.slideStart[index] = now;
-    this.slideMs[index] = duration;
-    if (!thud) return;
-    const { cell } = this.rect;
-    const col = index % COLS;
-    const row = Math.floor(index / COLS);
-    this.squash(index, now + duration, HARD_SQUASH_DEPTH, (col + 0.5) * cell, (row + 1) * cell);
-  }
-
-  /** How many rows above its cell a sliding square is drawn now. */
-  private slideOffset(index: number, now: number): number {
-    const rows = this.slideRows[index] ?? 0;
-    if (rows === 0) return 0;
-    const t = Math.min(1, (now - (this.slideStart[index] ?? 0)) / (this.slideMs[index] ?? 1));
-    if (t >= 1) this.slideRows[index] = 0;
-    return rows * (1 - t * t);
-  }
-
-  private squash(index: number, start: number, depth: number, anchorX: number, anchorY: number): void {
-    this.squashStart[index] = start;
-    this.squashDepth[index] = depth;
-    this.squashAnchorX[index] = anchorX;
-    this.squashAnchorY[index] = anchorY;
   }
 
   /**
@@ -308,7 +218,7 @@ export class PlayfieldView {
     const depth = lock === 'hard' ? HARD_SQUASH_DEPTH : SQUASH_DEPTH;
     for (let i = 0; i < 2; i++) {
       halfCell(spot, i, spot.row);
-      if (halfAt.row >= 0) this.squash(halfAt.row * COLS + halfAt.col, now, depth, anchorX, anchorY);
+      if (halfAt.row >= 0) this.motion.squash(halfAt.row * COLS + halfAt.col, now, depth, anchorX, anchorY);
     }
     if (lock === 'hard') this.fx.dust(this.rect.x + anchorX, this.rect.y + anchorY);
   }
@@ -331,7 +241,8 @@ export class PlayfieldView {
   private drawCell(index: number, content: Cell, greyed: boolean, now: number): void {
     const { cell } = this.rect;
     const shadow = cell * SHADOW;
-    this.placeCell(index, now);
+    this.motion.place(index, now, cell);
+    const { placed } = this.motion;
     const onBoard = placed.y > -cell / 2;
     const triangle = content.kind === 'triangle';
     this.bodies[index]
@@ -340,38 +251,20 @@ export class PlayfieldView {
       .setScale(placed.sx, placed.sy)
       .setVisible(onBoard);
     this.shadows[index]
-      ?.setTexture(triangle ? TRIANGLE_SHADOW_KEY : squareShadowKey(content.link))
+      ?.setTexture(triangle ? TRIANGLE_SHADOW_KEY : squareShadowKey('none'))
       .setPosition(placed.x + shadow, placed.y + shadow)
       .setScale(placed.sx, placed.sy)
       .setVisible(onBoard);
   }
 
-  /** The texture for a cell: clearing stripes, grey once a topped-out stack reaches its row, or its colour. */
+  /** The texture for a cell, always drawn loose: clearing stripes, grey once a topped-out stack reaches its row, or its colour. */
   private cellTexture(index: number, content: Cell, greyed: boolean, now: number): string {
     const triangle = content.kind === 'triangle';
     if (this.clearingNow[index] === 1) return triangle ? CLEARING_TRIANGLE_KEY : CLEARING_SQUARE_KEY;
     const rowsUp = ROWS - 1 - Math.floor(index / COLS);
     const greyEvery = this.options.reducedMotion ? 0 : GREY_MS_PER_ROW;
     const grey = greyed && now >= this.greyStart + rowsUp * greyEvery;
-    return triangle ? triangleKey(content.colour, grey) : squareKey(content.colour, content.link, grey);
-  }
-
-  /** Writes into `placed` where a cell is drawn: its centre, lifted by any slide and squashed toward its anchor. */
-  private placeCell(index: number, now: number): void {
-    const { cell } = this.rect;
-    placed.x = ((index % COLS) + 0.5) * cell;
-    placed.y = (Math.floor(index / COLS) + 0.5 - this.slideOffset(index, now)) * cell;
-    placed.sx = 1;
-    placed.sy = 1;
-    const t = (now - (this.squashStart[index] ?? 0)) / SQUASH_MS;
-    if (t < 0 || t >= 1) return;
-    const amount = (this.squashDepth[index] ?? 0) * Math.sin(Math.PI * t);
-    const anchorX = this.squashAnchorX[index] ?? placed.x;
-    const anchorY = this.squashAnchorY[index] ?? placed.y;
-    placed.sx = 1 + amount * SQUASH_WIDEN;
-    placed.sy = 1 - amount;
-    placed.x = anchorX + (placed.x - anchorX) * placed.sx;
-    placed.y = anchorY + (placed.y - anchorY) * placed.sy;
+    return triangle ? triangleKey(content.colour, grey) : squareKey(content.colour, 'none', grey);
   }
 
   /** Draws the pair in play gliding toward its cells, its lagging shadow, and its ghost. */
@@ -500,14 +393,4 @@ function fitsAt(pf: Playfield, placement: Placement, row: number): boolean {
     if (r >= 0 && pf.grid[r * COLS + col]) return false;
   }
   return true;
-}
-
-/** A cell as a small number: 0 for empty, otherwise colour and kind. Links are left out. */
-function codeOf(cell: Cell | null): number {
-  if (!cell) return 0;
-  return 1 + COLOURS.indexOf(cell.colour) * 2 + (cell.kind === 'triangle' ? 1 : 0);
-}
-
-function isSquareCode(code: number): boolean {
-  return code > 0 && (code - 1) % 2 === 0;
 }
