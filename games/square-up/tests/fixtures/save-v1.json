@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "savedAt": "2026-11-29T00:00:00.000Z",
+  "data": {
+    "settings": {
+      "pace": "modern",
+      "ghost": true,
+      "track": "b",
+      "sound": true,
+      "reducedMotion": false,
+      "highContrast": false,
+      "difficulty": "fly",
+      "tutorialSeen": true
+    },
+    "solo": { "best": { "chill": { "score": 4200, "level": 3 }, "fly": { "score": 12400, "level": 9 } } }
+  }
+}

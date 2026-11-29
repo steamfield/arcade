@@ -30,6 +30,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["arcade", "dev", "rush-racers-3d", "--port", "5184"],
       "port": 5184
+    },
+    {
+      "name": "square-up",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["arcade", "dev", "square-up", "--port", "5185"],
+      "port": 5185
     }
   ]
 }

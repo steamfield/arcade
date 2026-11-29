@@ -1,0 +1,11 @@
+{
+  "id": "square-up",
+  "slug": "square-up",
+  "title": "Square Up",
+  "pitch": "Drop squares to clear the triangles: line up four of a colour, set off chains, and square up against a friend.",
+  "genre": "puzzle",
+  "engine": "phaser",
+  "inputs": ["keyboard", "touch"],
+  "orientation": "any",
+  "status": "draft"
+}

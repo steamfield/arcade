@@ -1,0 +1,356 @@
+# Plan: Square Up (RFC and build plan)
+
+Skill: sprint. Profile: sprint. On resume, re-read shared/lane-dag.md before anything else.
+plan_graph: /Users/riley/.claude/plugins/cache/claude-essentials/ce/6.0.9/shared/scripts/plan_graph.py
+Started: 1795991065 (epoch s). Timebox: none. Landing branch: main.
+Gate: `pnpm arcade check square-up` and `pnpm arcade smoke square-up`. Filtered tests: `pnpm arcade test square-up <paths>`. Typecheck: `pnpm arcade check square-up --skip-tests`.
+Runner: plain commands.
+Worktree setup: `pnpm install --frozen-lockfile --prefer-offline`.
+
+This file is the technical RFC for Square Up and the plan that builds it. The product spec, with the rules table, art direction and online model, is `plans/square-up.md`; the design mocks are at https://claude.ai/artifact/2RTuNGQmfdTRKPj1Z2LNdn (frames `project/Main.dc.html`, `DesktopSolo.dc.html`, `Versus.dc.html`, `Materials.dc.html`). Where this file and the spec disagree, this file wins, because it settles the spec's "(verify)" items.
+
+## Spec
+
+Square Up is a falling-pair colour-matching puzzle at `/games/square-up/`: an 8 by 16 board seeded with triangles, pairs of joined squares that the player steers and rotates, and lines of four of one colour that clear. It is drawn as 1990s Memphis-style flat shapes. It ships solo, versus CPU, versus on one device and versus online through the existing room service in `apps/api`.
+
+In scope:
+
+- Every base rule in the spec's rules table, with the settled values under "Rules, settled" below.
+- Solo Classic with six named difficulties, score, best score and highest level per difficulty saved.
+- Classic and Modern pace (Modern adds hard drop and a capped lock delay); ghost piece as a display setting.
+- First-board tutorial, shown once.
+- CPU player with 5 skill levels; versus CPU and versus on one device, first to 3, per-seat difficulty, Even it out.
+- Online versus: one `lock` message per piece, `blocked`, `watermark`, a replica of the opponent's board checked by hash, result and forfeit rules, rematch.
+- The 90s shapes look and the feedback table from the spec, on phone portrait and desktop landscape, with reduced motion and a high-contrast palette.
+- Music and effects synthesized in code with WebAudio, two original tracks with layers that follow the chain and the stack height.
+
+Out of scope: the spec's Should, Could and Won't lists (gestures, gamepad, daily board, key-repeat settings, live opponent piece, endless, party rules, 3 or 4 players, accounts, rejoin, spectators). No change under `packages/` or `apps/api/`.
+
+Assumptions (defaults taken without asking; override any of them):
+
+- Difficulty names, replacing the paint ones: Chill (level 1, low), Fresh (4, low), Fly (7, medium), Rad (10, medium), Wicked (14, high), Gnarly (18, high). "Exact" exposes level 0 to 20 and speed.
+- Solo keeps no keepsake beyond score and best level; the gallery idea went with the paint theme.
+- Solo defaults to Classic pace; online is first to 3.
+- Fonts come from the `@fontsource/dela-gothic-one` and `@fontsource/archivo` packages (latin subsets only), imported so Vite hashes them.
+- The handicap gate in this run is the headless bot simulation only. Human playtests are the spec's real gate and are not part of this run.
+- The game stays `status: draft` until the last phase, which sets it to `published`. Nothing is pushed or deployed without being asked.
+
+Error model: logic functions are total over valid state and throw only on programmer error (a placement outside the board passed to `settleLock`, an unknown difficulty id), with an `Error` whose message names the function and the bad value. Board generation throws `Error('generateBoard: no legal cell ...')` if it cannot place a triangle, which the tests show never happens for levels 0 to 20 over many seeds. A replica whose hash differs from a received `lock` does not throw: it reports `{ ok: false, reason: 'hash' }` to the session, which ends the match as out of sync with a notice. Save load failures follow the template (notice, never overwrite). Audio failures (no WebAudio, context refused) fall back to a silent port and are reported once through `ctx.reportError` with `{ fatal: false }`, as Rush Racers does. Network closes map to a notice string per `CloseReason` and return the player to the title.
+
+### Rules, settled
+
+Ticks are 1/60 s. Rows count from 0 at the top; columns from 0 at the left.
+
+- Colours: `p` pink, `y` yellow, `v` violet. A cell is a triangle (never falls) or a square, and a square may be linked to one orthogonal neighbour (its partner from the same pair).
+- Pair geometry: a placement is `{ col, row, orientation }` naming the pair's lower-left cell. Orientation 0 is half a at `(col,row)` and b at `(col+1,row)`. 1 is a at `(col,row)`, b at `(col,row-1)`. 2 is b at `(col,row)`, a at `(col+1,row)`. 3 is b at `(col,row)`, a at `(col,row-1)`. Counter-clockwise goes 0, 1, 2, 3; clockwise the reverse. A cell above row 0 counts as free, and a half that locks above row 0 is discarded.
+- Rotation to horizontal needs `(col+1,row)` free; if it is blocked or off the board, the pair shifts one column left when `(col-1,row)` is free, else the rotation does nothing. Rotation to vertical needs `(col,row-1)` free or above the board.
+- Spawn: `{ col: 3, row: 0, orientation: 0 }`. If either cell is occupied the playfield tops out.
+- Sideways auto-repeat lives in logic: a held direction moves once at once, again after 16 ticks, then every 6.
+- Gravity: `GRAVITY_TICKS[index]` ticks per row (table in `speed.ts`), base index 15, 25, 31 for low, medium, high (40, 20 and 14 ticks), plus 1 for every 10 pieces locked in the level, capped at +49. Holding down moves a row every 2 ticks.
+- Classic lock: when the gravity timer fires, the pair moves down a row if it can and locks if it cannot. While down is held a soft-drop step runs every 2 ticks: it moves the pair down a row and restarts the gravity timer if it can, and locks the pair if it cannot. So a soft drop into the resting row does not lock on that tick; the next soft-drop step, 2 ticks later, does. A grounded pair can slide and rotate until one of those two locks it. Hard drop is ignored.
+- Modern lock: gravity and soft drop move the pair but never lock it. While the pair is grounded (it cannot move down) a lock timer counts down from 15, and a successful move or rotation restarts it, at most 15 times per piece. The pair locks when the timer reaches 0, or when it has spent 30 ticks grounded in total, counted across the whole life of the piece and never reset, even if it slides off a ledge and lands again. Hard drop places and locks in the same tick.
+- Clearing: every horizontal or vertical run of 4 or more of one colour clears, triangles and squares alike. Cleared cells show for `CLEAR_TICKS` (18), then go; the partner of a cleared square becomes unlinked. Then unsupported squares fall one row every `FALL_STEP_TICKS` (4): a linked horizontal pair falls only when both halves are unsupported, a linked vertical pair falls as one. When nothing can fall, lines are checked again; each further clear is a chain step.
+- Score: triangles cleared in one move (one lock plus its chain) score 100, 200, 400, 800, 1600, 3200 for the 1st to 6th and 3200 each after, times 1, 2, 3 for low, medium, high. Squares score nothing.
+- Line order: `findLines` returns horizontal lines first, rows top to bottom and left to right within a row, then vertical lines, columns left to right and top to bottom within a column.
+- Attacks: a move that clears 2 or more lines in total sends one junk batch of `min(lines, 4)` single squares, in the colours of the lines in the order they cleared (chain step by chain step, `findLines` order within a step). Clears caused by junk landing score but send nothing, and each junk batch starts its own 100, 200, 400 scoring ladder.
+- Junk landing: when a move has settled (after `move.settled`), every batch in the inbox at that moment drops in order; a batch that arrives later, including during the 8-tick `entering` wait, drops after the next move. A match routes outboxes to inboxes after every seat has stepped that tick. A batch of n takes columns `start + i * spacing` with spacing 4, 2, 2 for n = 2, 3, 4 and `start` drawn from the receiver's junk stream in `0 .. 7 - spacing * (n - 1)`. Each square appears at row 0 of its column (skipped if that cell is occupied), then the board falls and clears as after a lock.
+- Board: `4 * (min(level, 20) + 1)` triangles in the bottom 10 rows for levels up to 14, 11 for 15 and 16, 12 for 17 and 18, 13 from 19. No triangle shares a colour with a cell exactly two away in a row or column.
+- Finish records: a playfield that reaches `cleared` or `toppedOut` emits a `FinishRecord` (outcome, piece index, junk applied, tick, hash) on its final event, whether a lock or landing junk caused it, so a replica can reach the same end when no move record carries it.
+- Seats: `PlayfieldConfig.seat` is the player's global seat number, the same on every browser (online it is the slot order in `start`, never "local is 0"), because the junk stream seed depends on it.
+- Level clear: no triangles left once the board has settled. Solo then starts the next level with a new board and the score kept.
+- Seeds: for game or level index g of a match with seed s, the piece sequence stream is seeded `mix(s, g)`, each seat's board `mix(s, g, level)` and each seat's junk stream `mix(s, g, 100 + seat)`. Two seats on the same level get the same board.
+
+### Online model (phase 4)
+
+Unchanged from the spec. Each browser owns its playfield and runs a replica of the opponent's from the shared seed, advanced only by `MoveRecord`s. The room service is used as is: `start{slots}` opens the match, binary frames carry `lock`, `blocked` and `watermark` (the room prepends the sender's peer id), in-band JSON carries game boundaries, and `end` is sent only at match end. Room codes are shared across games; the build id keeps a Rush Racers client out, so Square Up's build id hashes its own `src/logic` and `src/net`. The transports under `games/rush-racers/src/net/transport/` are game-agnostic and are copied, not imported, since games may not import each other.
+
+## Contracts (scaffold commit)
+
+Layout under `games/square-up/`:
+
+    src/main.ts                     wires saves, shell boot and startPhaser; no logic
+    src/logic/types.ts              board size, Colour, Cell, Grid, Placement, Intent, Speed, Pace
+    src/logic/events.ts             GameEvent union, every event carrying its seat
+    src/logic/grid.ts               create, read and write cells; parse and print ASCII boards
+    src/logic/scoring.ts            points for triangles cleared in a move
+    src/logic/speed.ts              gravity table and ticks per row for a speed and piece count
+    src/logic/difficulty.ts         the named ladder and the step up used by Even it out
+    src/logic/seeds.ts              mixes a match seed into the per-stream seeds
+    src/logic/generate.ts           places a level's triangles from a seed
+    src/logic/pair.ts               cells of a placement, moves, rotation and the wall kick
+    src/logic/resolve.ts            finds lines, removes them, lets unsupported squares fall
+    src/logic/junk.ts               turns a move's lines into a batch and picks landing columns
+    src/logic/playfield.ts          Playfield state, createPlayfield, the per-tick phase machine, spawn
+    src/logic/active.ts             steering the falling pair: repeat, gravity, soft and hard drop, locking
+    src/logic/settle.ts             the after-lock sequence (clear, fall, chain, score, junk out), ticked and instant
+    src/logic/replica.ts            advances a playfield from MoveRecords alone and checks hashes
+    src/logic/match.ts              seats, junk routing, game and match results, next level or game
+    src/logic/hash.ts               hashPlayfield
+    src/logic/save.ts               save schema (phase 2 fills it in)
+    src/engine/game.ts              Phaser wiring and the GameHandle; no game flow
+    src/engine/runtime.ts           scene flow, the only place logic ticks, input to intents
+    src/engine/input.ts             actions, keys and the touch overlay
+    src/engine/layout.ts            board, HUD and tray rectangles for a viewport and seat count; pure
+    src/engine/debug.ts             debugSummary and debugState
+    src/engine/capture-stages.ts    ?stage= states for captures
+    src/engine/scenes/play.ts       builds the views for a match and syncs them each frame
+    src/engine/view/palette.ts      colour tokens from the mocks, normal and high contrast
+    src/engine/view/pop-text.ts     the outlined, hard-shadowed lettering and font loading
+    src/engine/view/textures.ts     generated textures: squares, triangles, ghost, stripes, joined pair
+    src/engine/view/playfield-view.ts  draws one Playfield at a rectangle and animates it from events
+    src/engine/view/fx.ts           starburst callouts, pops, squash and shake
+    src/engine/view/kit-shapes.ts   draws the 90s background shapes and patterns
+    src/engine/view/kit-view.ts     places the kit around the board and makes it react to events
+    src/engine/view/hud.ts          level, triangles left, score and next pair for a seat
+    src/engine/audio/index.ts       createAudio and the AudioPort; silent fallback
+    src/engine/audio/synth.ts       WebAudio voices
+    src/engine/audio/sequencer.ts   which notes of a song fall in a beat window; pure
+    src/engine/audio/songs.ts       the two tracks as pattern data with layers
+    src/engine/audio/sfx.ts         which sound a game event makes; pure
+
+Signatures the lanes share (full doc comments are in the scaffold files):
+
+    // types.ts
+    COLS = 8; ROWS = 16
+    type Colour = 'p' | 'y' | 'v'
+    type Link = 'none' | 'left' | 'right' | 'up' | 'down'        // direction of the partner
+    interface Cell { kind: 'triangle' | 'square'; colour: Colour; link: Link }
+    type Grid = (Cell | null)[]                                    // row-major, row 0 at the top
+    interface Placement { col: number; row: number; orientation: 0 | 1 | 2 | 3 }
+    interface PairColours { a: Colour; b: Colour }
+    interface Intent { left: boolean; right: boolean; down: boolean; rotateCw: boolean; rotateCcw: boolean; hardDrop: boolean }
+    // left, right and down are held states; the rotates and hardDrop are true only on the tick of the press
+    interface JunkBatch { colours: Colour[] }
+    interface MoveRecord { index: number; col: number; row: number; orientation: 0|1|2|3; tick: number; junkApplied: number; hash: number }
+    interface FinishRecord { outcome: 'cleared' | 'toppedOut'; index: number; tick: number; junkApplied: number; hash: number }
+
+    // grid.ts (implemented in the scaffold)
+    createGrid(): Grid;  cellAt(grid, col, row): Cell | null;  setCell(grid, col, row, cell | null): void
+    parseGrid(ascii: string): Grid       // 'P','Y','V' triangles; 'p','y','v' loose squares; '.' empty; short boards sit at the bottom
+    linkCells(grid, col, row, to: 'right' | 'up'): void
+    gridToAscii(grid): string
+
+    // generate.ts, pair.ts, resolve.ts, junk.ts
+    triangleCount(level): number;  triangleRows(level): number
+    generateBoard(level: number, seed: number): Grid
+    pairCells(colours, placement): { col; row; colour; link }[]     // a first, then b
+    fits(grid, placement): boolean
+    shifted(grid, placement, dx): Placement | null
+    rotated(grid, placement, dir: 'cw' | 'ccw'): Placement | null
+    dropRow(grid, placement): number                               // row where it would land, for the ghost and hard drop
+    findLines(grid): Line[]            // Line = { colour; cells: { col; row }[] }
+    removeCells(grid, cells): number   // returns triangles removed; unlinks partners
+    fallStep(grid): boolean            // moves every unsupported square one row; false when nothing moved
+    junkFor(lineColours: Colour[]): JunkBatch | null
+    junkColumns(count: number, rng: Rng): number[]
+
+    // playfield.ts, active.ts, settle.ts, replica.ts, hash.ts
+    interface PlayfieldConfig { seat: number; level: number; speed: Speed; pace: Pace; boardSeed: number; sequenceSeed: number; junkSeed: number; score?: number }
+    type PlayfieldPhase = 'entering' | 'falling' | 'clearing' | 'settling' | 'cleared' | 'toppedOut'
+    interface Playfield { config; grid; phase; active: ActivePair | null; next: PairColours; pieceIndex; score; trianglesLeft;
+      chain; clearing: { col; row }[]; phaseTimer; inbox: JunkBatch[]; outbox: JunkBatch[]; junkApplied; tick; ... }
+    createPlayfield(config, events: EventSink<GameEvent>): Playfield
+    stepPlayfield(pf, intent: Intent): void
+    ghostPlacement(pf): Placement | null
+    playfieldToAscii(pf): string                                   // the grid with the falling pair drawn in
+    summarizePlayfield(pf): { phase; level; trianglesLeft; score; pieceIndex; chain }
+    settleLock(pf, at: Placement): void                            // places the active pair there and resolves instantly
+    applyMove(pf, record: MoveRecord): { ok: true } | { ok: false; reason: 'hash' | 'order' }
+    applyFinish(pf, record: FinishRecord): { ok: true } | { ok: false; reason: 'hash' | 'order' }   // lands junk up to the record, then checks phase and hash
+    hashPlayfield(pf): number                                      // grid, pieceIndex, score, trianglesLeft, junkApplied, rng states; no timers
+
+    // match.ts
+    interface MatchConfig { mode: 'solo' | 'versus'; seed: number; pace: Pace; seats: { level: number; speed: Speed }[]; winsNeeded: number; evenItOut: boolean }
+    interface Match { config; seats: Playfield[]; levels: { level; speed }[]; game: number; wins: number[]; status: 'playing' | 'between' | 'over'; lastWinner: number | null; winner: number | null; tick }
+    createMatch(config, events): Match
+    stepMatch(match, intents: Intent[]): void
+    nextGame(match): void                                          // from 'between': solo's next level or versus's next game
+
+    // events.ts: every event has `seat`
+    piece.spawned { index, colours } | piece.moved { dx } | piece.rotated { dir } | piece.locked { index, hard }
+    | line.cleared { colour, cells, chain } | chain.step { chain } | move.settled { record: MoveRecord, lines, triangles }
+    | junk.sent { colours } | junk.queued { colours } | junk.dropped { columns, colours }
+    | playfield.cleared { finish: FinishRecord } | playfield.toppedOut { finish: FinishRecord }
+    | game.ended { winner: number | null } | match.ended { winner: number | null } | level.started { level }
+
+    // engine
+    class PlayfieldView { constructor(scene, seat); layout(rect: BoardRect): void; sync(pf: Playfield): void; onEvents(events: GameEvent[]): void; destroy(): void }
+    class KitView { constructor(scene); layout(layout: Layout): void; onEvents(events): void; update(deltaMs): void; destroy(): void }
+    class HudView { constructor(scene, seat); layout(layout: Layout): void; sync(match: Match): void; destroy(): void }
+    computeLayout(viewport: { width; height; touch: boolean }, seats: 1 | 2): Layout
+    createAudio(ctx: GameContext, settings: AudioSettings): AudioPort
+    interface AudioPort { onEvents(events: GameEvent[]): void; setTrack(track: 'a' | 'b' | null): void; setIntensity(chain: number, danger: number): void; setMuted(muted: boolean): void; dispose(): void }
+
+The scaffold implements `types.ts`, `events.ts`, `grid.ts`, `scoring.ts`, `speed.ts`, `difficulty.ts`, `seeds.ts`, `layout.ts`, `palette.ts`, `pop-text.ts`, `game.ts`, `runtime.ts`, `input.ts`, `debug.ts`, `capture-stages.ts` and `scenes/play.ts`. Every other path is a stub: logic stubs throw "not implemented", view and audio stubs do nothing, so the game boots before any lane lands. `capture-stages.ts` builds its `kit` and `clearing` stages as hand-written `Match` and `Playfield` literals over `parseGrid` boards and the runtime never steps a staged match, so those captures need no logic lane. Phone captures use `--mobile --query stage=kit` so the touch overlay is in the frame. `game.ts` sizes the canvas to the container at `renderPixelRatio()` device pixels with `Scale.NONE` and no `pixelArt`, resizes it with a `ResizeObserver`, and hands the size to the runtime; views lay out in canvas pixels from `computeLayout`. The scaffold deletes the template's gameplay, scenarios, tests and its v1 save fixture and writes a fresh v1 save shape: that fixture never shipped, so the never-delete-fixtures rule does not apply to it. The CPU player (phase 2) scores placements on grid copies with `pair.ts` and `resolve.ts`; it never clones a playfield.
+
+## Phases
+
+### Phase 1: Solo board playable with the look and sound (MVP)
+
+Demo: `pnpm arcade dev square-up`, open `/games/square-up/`: a level starts at once, pairs fall, lines and chains clear with the 90s look, sound plays, clearing the board starts the next level and topping out restarts. `pnpm arcade see square-up --mobile --query stage=kit` matches the phone mock.
+
+Test cases (logic; the scaffold's test-writing lane turns each into one Vitest case with inline ASCII boards):
+
+- generate: the count is `4 * (level + 1)` for levels 0, 5, 20 and stays 84 at 25.
+- generate: every triangle is inside the level's rows for levels 0, 14, 15, 17, 19.
+- generate: for seeds 1 to 40 at levels 0, 10 and 20, no triangle has its colour two cells away in a row or column, and all three colours appear.
+- generate: the same seed gives the same board; two different seeds give different boards.
+- pair: `pairCells` returns the cells and links for each of the four orientations.
+- pair: `fits` is false off the left, right and bottom edges and on an occupied cell, and true for a vertical pair whose upper half is above row 0.
+- pair: `shifted` returns null into a wall and into a square.
+- pair: counter-clockwise four times returns to the start, and clockwise is its reverse.
+- pair: rotating to horizontal against the right wall kicks one column left.
+- pair: rotating to horizontal with a square on the right and a free cell on the left kicks left; with both sides blocked it returns null.
+- pair: rotating to vertical under an occupied cell returns null.
+- pair: `dropRow` lands on the floor, on a stack, and under an overhang it stays above it.
+- resolve: four in a row and four in a column are each found; three are not; a diagonal is not.
+- resolve: five in a row is one line of five cells.
+- resolve: a cross of a row line and a column line sharing a cell yields two lines.
+- resolve: triangles and squares of one colour mix in a line.
+- resolve: `removeCells` returns the number of triangles removed and unlinks a surviving partner.
+- resolve: `fallStep` moves a loose square down one row and returns true, then false once it rests.
+- resolve: a linked horizontal pair with one half supported does not fall; with neither supported it falls together.
+- resolve: a linked vertical pair falls as one; triangles never fall, and a square resting on a triangle stays.
+- resolve: with a horizontal and a vertical line on the board, `findLines` returns the horizontal one first; two horizontal lines come top row first.
+- junk: `junkFor` is null for one line, two colours for two lines, and caps at four for five lines, in line order.
+- junk: `junkColumns` for 2, 3 and 4 returns that many distinct columns with spacing 4, 2 and 2 inside the board, the same for the same rng seed.
+- playfield: a new playfield has the level's triangles, the first pair at columns 3 and 4 of row 0, a next pair, and emits `piece.spawned`.
+- playfield: with no input a low-speed pair falls one row every 40 ticks.
+- playfield: holding left moves one column at once, a second after 16 ticks, then every 6, and stops at the wall.
+- playfield: holding down falls a row every 2 ticks and locks on touching down in Classic.
+- playfield: in Classic a grounded pair can slide sideways before its gravity tick, then locks on that tick.
+- playfield: in Classic `hardDrop` does nothing.
+- playfield: in Modern `hardDrop` locks at the ghost row in the same tick and emits `piece.locked` with `hard: true`.
+- playfield: in Modern a grounded pair locks 15 ticks after the last move, and never later than 30 ticks after first touching down even when moved every tick.
+- playfield: `ghostPlacement` matches where a hard drop lands.
+- playfield: gravity uses one index faster after 10 pieces have locked.
+- playfield: a lock that completes a line emits `line.cleared` with the cells and chain 1, shows the cells as clearing for 18 ticks, then removes them, and `trianglesLeft` and the score drop and rise by the rule (one triangle at low speed is 100; two in one move are 300).
+- playfield: a lock whose clear lets a square fall into a second line emits `chain.step` with chain 2 and one `move.settled` with `lines: 2`.
+- playfield: the score multiplier is 2 at medium and 3 at high.
+- playfield: a half locked above row 0 is discarded and the other half stays.
+- playfield: a move that clears two lines puts one batch of two colours in `outbox` and emits `junk.sent`; a one-line move puts nothing.
+- playfield: a batch pushed to `inbox` drops before the next spawn as loose squares at row 0 of the stream's columns, raises `junkApplied` to 1, emits `junk.dropped`, and falls to rest before the spawn.
+- playfield: junk that completes a line clears it and scores, and sends no junk.
+- playfield: clearing the last triangle ends in phase `cleared` with `playfield.cleared`, and no further pair spawns.
+- playfield: a spawn onto an occupied cell ends in `toppedOut` with `playfield.toppedOut`.
+- playfield: two playfields with the same config and the same intents have equal hashes after every `move.settled`; locking one piece a column over makes the hashes differ after that move.
+- playfield: a soft drop into the resting row does not lock on that tick and locks 2 ticks later with down still held (Classic).
+- playfield: in Modern, soft drop and gravity never lock a grounded pair, and a pair that slides off a ledge and lands again still locks once it has been grounded 30 ticks in total.
+- playfield: a batch pushed to the inbox during the `entering` wait does not drop before that spawn; it drops after the next move settles.
+- playfield: two triangles cleared by one junk batch score 100 then 200, starting a fresh ladder after the move before it.
+- playfield: both final events carry a `FinishRecord` whose hash equals `hashPlayfield` at that point.
+- hash: the hash ignores timers (two playfields that reach the same settled board by different timing hash the same) and changes when a cell, the score or `junkApplied` changes.
+- replica: a playfield played by scripted intents for 30 pieces emits `move.settled` records; a second playfield built from the same config and fed only those records through `applyMove` reports ok and the same hash after each.
+- replica: the same with junk batches pushed into the first playfield's inbox mid-run and into the replica's inbox in the same order, using `junkApplied` to place them.
+- replica: when landing junk clears the last triangle, or fills a spawn cell so the next spawn tops out, the replica fed the earlier move records and then the `FinishRecord` through `applyFinish` reports ok and ends in the same phase.
+- replica: a record with a wrong hash returns `{ ok: false, reason: 'hash' }`, and a record whose index is not the next piece returns `reason: 'order'`.
+- match: a solo match has one seat; clearing its board sets status `between`, and `nextGame` starts the next level with a new board and the score kept, emitting `level.started`.
+- match: a solo top-out sets status `over`.
+- match: in a two-seat match both seats draw the same pair sequence and, on the same level, the same board.
+- match: a batch in seat 0's outbox reaches seat 1's inbox on the same tick with `junk.queued`; in solo the outbox is emptied and nothing is queued.
+- match: when seat 1 tops out seat 0 wins the game; `wins` rises, `nextGame` starts game 2 with a different sequence, and the third win sets status `over` with `match.ended`.
+- match: both seats finishing on the same tick is a draw that adds no win.
+- match: with `evenItOut` the winner's level and speed move one ladder step up for the next game and the loser's stay.
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | L | games/square-up/src/logic/generate.ts, games/square-up/src/logic/pair.ts, games/square-up/src/logic/resolve.ts, games/square-up/src/logic/junk.ts, games/square-up/src/logic/playfield.ts, games/square-up/src/logic/active.ts, games/square-up/src/logic/settle.ts, games/square-up/src/logic/replica.ts, games/square-up/src/logic/match.ts, games/square-up/src/logic/hash.ts, games/square-up/src/logic/logic-regressions.test.ts | plan Rules settled and Contracts, games/square-up/src/logic/types.ts, games/square-up/src/logic/events.ts, games/square-up/src/logic/grid.ts, templates/phaser-2d/src/logic/world.ts | games/square-up/src/logic/generate.test.ts, games/square-up/src/logic/pair.test.ts, games/square-up/src/logic/resolve.test.ts, games/square-up/src/logic/junk.test.ts, games/square-up/src/logic/playfield.test.ts, games/square-up/src/logic/replica.test.ts, games/square-up/src/logic/match.test.ts, games/square-up/src/logic/hash.test.ts | opus | pending | | logic tests pass |
+| b | M | games/square-up/src/engine/view/textures.ts, games/square-up/src/engine/view/playfield-view.ts, games/square-up/src/engine/view/fx.ts | plan Contracts, games/square-up/src/engine/view/palette.ts, games/square-up/src/engine/scenes/play.ts, mock frames Main and Materials | | opus | pending | | kit and clearing stage captures match the mocks |
+| c | M | games/square-up/src/engine/view/kit-shapes.ts, games/square-up/src/engine/view/kit-view.ts, games/square-up/src/engine/view/hud.ts | plan Contracts, games/square-up/src/engine/view/palette.ts, games/square-up/src/engine/view/pop-text.ts, mock frames Main and DesktopSolo | | sonnet | pending | | kit stage captures match the mocks at both viewports |
+| d | M | games/square-up/src/engine/audio/ | plan Contracts, games/square-up/src/logic/events.ts, games/rush-racers/src/engine/audio/index.ts, games/rush-racers/src/engine/audio/synth.ts | | sonnet | pending | | audio tests it writes pass; sound plays in dev |
+
+Lane a is one lane although it is large: its modules form one state machine with no seam a test can stand on, and the trivial tables it would otherwise carry are implemented in the scaffold. Lanes b, c and d have no scaffold tests; b and c are checked by captures against the mocks, and d writes its own tests for the pure sequencer and event-to-sound mapping. Their briefs are in "Lane briefs for the first phase" below.
+
+### Phase 2: The full solo game
+
+Demo: title with Solo and Settings, difficulty pick, the first-board tutorial once, pause, level and game-over panels with best scores, settings (pace, ghost, music track, sound, reduced motion, high contrast), on a phone and a desktop.
+Depends on: phase 1
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/debug.ts, games/square-up/scenarios/ | | | opus | pending | | |
+| b | M | games/square-up/src/engine/scenes/title.ts, games/square-up/src/engine/scenes/menu.ts, games/square-up/src/engine/view/panel.ts, games/square-up/src/engine/view/results.ts | | | sonnet | pending | | |
+| c | M | games/square-up/src/logic/bot.ts, games/square-up/src/logic/bot-regressions.test.ts, games/square-up/src/logic/tutorial.ts | | | sonnet | pending | | |
+| d | S | games/square-up/src/logic/save.ts, games/square-up/src/engine/menus.ts, games/square-up/tests/save.test.ts | | | sonnet | pending | | |
+
+(Test cases and briefs written during phase 1.)
+
+### Phase 3: Versus CPU and versus on one device
+
+Demo: from the title, Versus CPU and Versus (this device): two boards, junk flying to the incoming tray, first to 3, difficulty per seat, Even it out, CPU skill 1 to 5.
+Depends on: phase 2
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/seats.ts, games/square-up/src/engine/input.ts | | | opus | pending | | |
+| b | M | games/square-up/src/engine/view/tray.ts, games/square-up/src/engine/view/versus-hud.ts, games/square-up/src/engine/layout.ts, games/square-up/src/engine/scenes/play.ts | | | opus | pending | | |
+| c | M | games/square-up/src/logic/handicap/ | | | sonnet | pending | | |
+
+(Test cases and briefs written during phase 2.)
+
+### Phase 4: Versus online
+
+Demo: two browsers, create a room in one and open its link in the other, both pick a difficulty and ready up, play first to 3 with the opponent's board updating once per piece, then rematch.
+Depends on: phase 3
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | games/square-up/src/net/codec.ts, games/square-up/src/net/session.ts, games/square-up/src/net/messages.ts, games/square-up/src/net/net-regressions.test.ts | | | opus | pending | | |
+| b | M | games/square-up/src/net/transport/, games/square-up/src/net/client.ts, games/square-up/src/net/lobby.ts | | | sonnet | pending | | |
+| c | M | games/square-up/src/engine/online/ | | | opus | pending | | |
+
+(Test cases and briefs written during phase 3.)
+
+### Phase 5: Ship
+
+Demo: `pnpm arcade smoke square-up` green on desktop, phone and WebKit; cover and attract loop recorded; `game.json` published; `DESIGN.md` and `docs/repo-map.md` current.
+Depends on: phase 4
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | S | games/square-up/tests/smoke.spec.ts, games/square-up/DESIGN.md | | | sonnet | pending | | |
+
+(Mostly inline: attract footage, performance and accessibility checks, the side-by-side review against the original.)
+
+## Lane briefs for the first phase
+
+#### Lane a brief
+
+- Goal: implement the rules engine so every logic test passes: board generation, pair movement, clearing and falling, junk, the per-tick playfield, the instant replica path and the match layer.
+- Interface: the signatures under Contracts for `generate.ts`, `pair.ts`, `resolve.ts`, `junk.ts`, `playfield.ts`, `active.ts`, `settle.ts`, `replica.ts`, `match.ts` and `hash.ts`, exactly as the scaffold stubs declare them. Use `grid.ts`, `scoring.ts`, `speed.ts`, `difficulty.ts` and `seeds.ts` as they are.
+- Behavior: "Rules, settled" in this plan is the specification and the phase 1 test-case list is the checklist. Phase order after a lock is: clearing and settling until stable, then `move.settled`, then `cleared` if no triangles remain, else each queued junk batch (drop, settle), then an 8-tick `entering` phase, then spawn or top out. `settleLock` and `applyMove` run that same sequence with no waiting and emit the same events, so `settle.ts` holds one implementation of each step that both paths call. `applyMove` first applies inbox batches until `junkApplied` equals the record's, then places the piece, then compares `hashPlayfield` with the record. `applyFinish` lands batches the same way, then checks the phase equals the record's outcome and the hash matches; after a move that itself cleared the board it is a pure check. Board generation tries the colour `COLOURS[i % 3]` first for the i-th triangle, then the other two in order, at a random free cell in the level's rows, and retries another cell when no colour is legal; after 2000 failed tries it scans every cell in order and throws if none works.
+- Decisions already made: timers and counters are integers in state; nothing reads a clock. Each playfield owns its rng objects, and `hashPlayfield` reads their `state()` values and skips the objects. Events are emitted on the tick they happen through the `EventSink` passed to `createPlayfield`, with `events.tick` left to the caller. Nothing in a playfield reads another playfield.
+- Out of scope: the CPU player, tutorial, saves, any engine file, hold or multiple previews, a per-difficulty junk cap, and any change to the scaffold's implemented logic files or the tests.
+- Done when: `pnpm arcade test square-up src/logic` passes and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane b brief
+
+- Goal: draw a playfield in the 90s shapes look and animate it: generated textures, the reusable `PlayfieldView`, and the effects that answer game events.
+- Interface: `PlayfieldView` and the exports of `textures.ts` and `fx.ts` as stubbed. `PlayfieldView.sync(pf)` runs every frame and reads only the `Playfield` it is given; `onEvents` receives that seat's and match events drained since the last frame. Colours come only from `palette.ts`; lettering only from `pop-text.ts`.
+- Behavior: the board is an off-white field with a faint grid, a 3px ink frame and a striped shadow panel offset by a third of a cell, as in mock frame Main. A settled square is flat colour with a 2px ink outline and a hard ink shadow down and right; a triangle is the same on an upward triangle; a linked pair is drawn as one block with a line across the join; the ghost is a dashed outline per half tinted with its colour; a clearing cell is black-and-white diagonal stripes. Motion: the falling pair moves between cells with a short ease (about 50 ms) and its shadow lags a frame; a lock squashes the pair for two frames; cleared cells stripe for the clear delay and pop outward with a few confetti shapes; squares that fall after a clear slide, not teleport; a chain step shows a starburst "chain x2" callout that is bigger each step; chains of 3 or more shake the board a few pixels; a top-out drops the stack's colour to grey row by row; a cleared board bursts confetti. Every tween is visual only and is skipped when `prefers-reduced-motion` is set or the runtime's `reducedMotion` flag is on, leaving the state changes instant. Effects never cover cells that are in play. Pool particles and reuse game objects: no allocation per frame in `sync`.
+- Decisions already made: flat vector only, no gradients, glows, blur or soft shadows. Textures are generated at boot with Phaser graphics or canvas at the device pixel size the layout asks for, and regenerated when the cell size changes. The view keeps its own visual state and never writes to the playfield.
+- Out of scope: the background kit, HUD, menus, audio, layout rules, and any logic file.
+- Done when: `pnpm arcade see square-up --mobile --query stage=kit` and `--viewport 1440x900 --query stage=clearing` show boards that match mock frames Main and DesktopSolo for cells, ghost, clearing stripes and the callout, read from the run folder's frames, and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane c brief
+
+- Goal: draw the 90s kit around the board and the HUD, matching the mocks, and make the kit react to play.
+- Interface: `KitView`, `HudView` and the drawing helpers in `kit-shapes.ts` as stubbed. Both lay themselves out from the `Layout` returned by `computeLayout`. Colours from `palette.ts`, lettering from `pop-text.ts`.
+- Behavior: sky-blue ground with large triangles and striped or dotted circles bleeding off the edges, zigzags, squiggles, lightning bolts and half rings in the gutters, a sprinkle-pattern panel behind the HUD on desktop, and a checkerboard strip along the bottom, positioned as in mock frames Main (390 by 844) and DesktopSolo (1440 by 900) and scaled between. Kit shapes never overlap the board or HUD numbers. The HUD shows level, triangles left and score as outlined numbers with hard shadows and lower-case labels, plus the next pair. Reactions: a line clear makes the nearest two shapes hop; each chain step spins one and swaps a colour; a cleared board runs a full-screen burst; a slow idle drift (a few pixels over several seconds) keeps the screen alive. Numbers that change tick up with a brief scale pop. All motion is off under reduced motion. The ground colour and the set of large shapes change every five levels.
+- Decisions already made: flat vector only. Decoration uses mint and the three game colours but never draws a square or triangle of board-cell size next to the board, so decoration cannot be mistaken for a piece.
+- Out of scope: the board itself, callouts over the board, menus, audio, layout rules.
+- Done when: the `stage=kit` captures at 390x844 and 1440x900 match the mocks' kit and HUD, and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane d brief
+
+- Goal: sound for the game, synthesized in code: effects for every event in the spec's feedback table and two original early-90s style music tracks with layers.
+- Interface: `createAudio(ctx, settings): AudioPort` in `audio/index.ts` as stubbed, with `sfxFor(event): SoundSpec | null` in `sfx.ts` and `notesBetween(song, fromBeat, toBeat, layers): Note[]` in `sequencer.ts` as pure functions. Register the context with `ctx.registerAudioContext` and resume on the first gesture as Rush Racers does.
+- Behavior: move and rotate are a short synth blip; a lock is a drum-machine tick (deeper for a hard drop); a line clear is a stab pitched by colour (pink, yellow, violet a third apart); each chain step raises the pitch a step; junk sent is a zap, junk queued a thud with the music ducked for 300 ms; a cleared board plays a short fanfare and a top-out a falling figure. Music: track a is a new jack swing groove near 104 bpm, track b a house groove near 122 bpm, each at least 16 bars, built from drum-machine kick, snare, hat, a bass line, chord stabs and a lead. `setIntensity(chain, danger)` adds the lead layer while a chain is running and a tension layer (faster hats, a rising pad) when danger passes 0.6, changing on the next bar. Sounds are scheduled against the audio clock from events drained after each tick and never feed back into logic. At most 8 voices at once; a repeated event inside 30 ms is dropped.
+- Decisions already made: no audio files. Original melodies and rhythms only: nothing that echoes the 1990 game's two tracks or any other existing tune. With no WebAudio the port is silent and one warning is logged.
+- Out of scope: a settings screen, volume sliders, a sound test screen, any file outside `src/engine/audio/`.
+- Done when: its own tests pass (`pnpm arcade test square-up src/engine/audio`): `sfxFor` returns a sound for every event type in the feedback table and null for the rest, the colour pitches differ, `notesBetween` returns the same notes for a window however it is split, layers add notes without changing the base ones, and each track loops with no gap at its end. `pnpm arcade check square-up --skip-tests` is clean.
+
+## Log
+
+- Plan critique (devil's advocate, opus, 8 findings, all applied): finish record and `applyFinish` for ends with no lock; hash test compares after `move.settled`; Classic and Modern lock timing pinned; junk timing, scoring ladder and line order pinned; stages built from literals; template leftovers deleted in the scaffold; phone captures run with `touch=1` and the canvas setup is stated; seat is the global seat number and the CPU works on grid copies. Kept against its suggestion: the versus half of `match.ts` stays in phase 1, so later phases add no playfield or match logic.
+- Grill (2026-11-29): title Square Up, slug `square-up`; build all v1 Musts; land on main; sonnet lanes wherever the contract and tests are settled.
