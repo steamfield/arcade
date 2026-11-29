@@ -21,6 +21,13 @@ export interface RunResult {
  * higher level are kept separately. `isBest` is true when the score beat the saved one (a first
  * result counts; a tie does not).
  */
-export function recordBest(_save: SaveData, _result: RunResult): { save: SaveData; isBest: boolean } {
-  throw new Error('recordBest: not implemented');
+export function recordBest(save: SaveData, result: RunResult): { save: SaveData; isBest: boolean } {
+  const saved = save.solo.best[result.difficulty];
+  const merged = saved
+    ? { score: Math.max(saved.score, result.score), level: Math.max(saved.level, result.level) }
+    : { score: result.score, level: result.level };
+  return {
+    save: { ...save, solo: { ...save.solo, best: { ...save.solo.best, [result.difficulty]: merged } } },
+    isBest: !saved || result.score > saved.score,
+  };
 }
