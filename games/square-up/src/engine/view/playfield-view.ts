@@ -3,9 +3,10 @@
  * makes one per seat, so a second board or a mini view is another instance.
  *
  * Every frame `sync` draws the board from the playfield alone, then layers visual-only motion on
- * top: the falling pair glides, locked pairs squash, squares that fall after a clear slide and
- * junk drops in (both from `CellMotion`), and a topped-out stack greys. Settled squares are drawn
- * loose, as in the mocks; only the falling pair is drawn joined. All cell images are made once
+ * top: the falling pair glides, locked pairs squash, squares that fall slide and junk drops in
+ * (both from `CellMotion`), and a topped-out stack greys. A frame that covers more than a couple of
+ * logic ticks, as every capture does, snaps everything to the playfield instead. Settled squares
+ * are drawn loose, as in the mocks; only the falling pair is drawn joined. All images are made once
  * and reused.
  */
 import type Phaser from 'phaser';
@@ -13,8 +14,8 @@ import type { ClearedCell, GameEvent } from '../../logic/events.ts';
 import type { Playfield } from '../../logic/playfield.ts';
 import { type Cell, COLS, type Colour, type Link, type Placement, ROWS } from '../../logic/types.ts';
 import type { BoardRect } from '../layout.ts';
-import { CellMotion, HARD_SQUASH_DEPTH, SQUASH_DEPTH } from './cell-motion.ts';
-import { BoardFx } from './fx.ts';
+import { CellMotion, HARD_SQUASH_DEPTH, SQUASH_DEPTH, TICK_MS } from './cell-motion.ts';
+import { BoardFx, FX_DEPTH } from './fx.ts';
 import type { Palette } from './palette.ts';
 import {
   CLEARING_SQUARE_KEY,
@@ -24,6 +25,7 @@ import {
   squareKey,
   squareShadowKey,
   TRIANGLE_SHADOW_KEY,
+  textureGeneration,
   triangleKey,
 } from './textures.ts';
 
@@ -43,8 +45,11 @@ const FRAME = 3 / 36;
 /** The striped shadow panel sits down and right of the board by a third of a cell. */
 const PANEL_OFFSET = 1 / 3;
 const GLIDE_MS = 50;
-const GREY_MS_PER_ROW = 45;
+const GREY_TICKS_PER_ROW = 3;
 const CELLS = COLS * ROWS;
+/** The board sits under the effects layer; the pair in play sits over it. */
+const BOARD_DEPTH = FX_DEPTH - 1;
+const PAIR_DEPTH = FX_DEPTH + 1;
 
 /** The two halves of the pair in play, as board cells with their link textures. */
 const PAIR_LINKS: Record<Placement['orientation'], [Link, Link]> = {
@@ -77,27 +82,28 @@ export class PlayfieldView {
   private readonly scene: Phaser.Scene;
   private readonly options: PlayfieldViewOptions;
   private readonly fx: BoardFx;
+  private readonly motion: CellMotion;
   private readonly root: Phaser.GameObjects.Container;
+  private readonly pairLayer: Phaser.GameObjects.Container;
   private readonly panel: Phaser.GameObjects.TileSprite;
   private readonly back: Phaser.GameObjects.Graphics;
   private readonly frame: Phaser.GameObjects.Graphics;
-  private readonly shadows: Phaser.GameObjects.Image[] = [];
-  private readonly bodies: Phaser.GameObjects.Image[] = [];
-  private readonly ghosts: Phaser.GameObjects.Image[] = [];
-  private readonly pairShadows: Phaser.GameObjects.Image[] = [];
-  private readonly pairBodies: Phaser.GameObjects.Image[] = [];
+  /** Every image whose texture changes per frame, with the key it shows, so unchanged keys are not set again. */
+  private readonly images: Phaser.GameObjects.Image[] = [];
+  private readonly keys: string[] = [];
+  private textures = -1;
   private rect: BoardRect = { x: 0, y: 0, width: 0, height: 0, cell: 0 };
   private readonly clearingNow = new Uint8Array(CELLS);
-  private readonly motion: CellMotion;
   private readonly halves: [Half, Half] = [newHalf(), newHalf()];
-  private readonly pendingPops: ClearedCell[][] = [];
+  private readonly pendingPops: (readonly ClearedCell[])[] = [];
   private pendingLock: 'soft' | 'hard' | null = null;
   private lastPlayfield: Playfield | null = null;
   private lastPieceIndex = -1;
-  /** Where the pair in play would land, as of last frame, or null when none was in play. */
-  private lastLanding: Placement | null = null;
-  private readonly landingSpot: Placement = { col: 0, row: 0, orientation: 0 };
-  private greyStart = Number.NEGATIVE_INFINITY;
+  /** The top row of the last cleared line, where the chain callout goes once the line is gone. */
+  private clearedRow = ROWS - 1;
+  /** When the stack topped out, as a playfield tick and a clock time; -Infinity greys it all at once. */
+  private greyTick = Number.NEGATIVE_INFINITY;
+  private greyMs = Number.NEGATIVE_INFINITY;
   private lastNow = 0;
   private current: Playfield | null = null;
   private readonly rowIsEmpty = (row: number): boolean => this.isRowEmpty(row);
@@ -106,32 +112,27 @@ export class PlayfieldView {
     this.scene = scene;
     this.options = options;
     this.motion = new CellMotion(options.reducedMotion);
-    const image = () => scene.add.image(0, 0, '__DEFAULT').setVisible(false);
+    for (let i = 0; i < 2 * CELLS + 6; i++) {
+      this.images.push(scene.add.image(0, 0, '__DEFAULT').setVisible(false));
+      this.keys.push('');
+    }
     this.panel = scene.add.tileSprite(0, 0, 1, 1, '__DEFAULT').setOrigin(0);
     this.back = scene.add.graphics();
-    for (let i = 0; i < CELLS; i++) this.shadows.push(image());
-    for (let i = 0; i < CELLS; i++) this.bodies.push(image());
-    for (let i = 0; i < 2; i++) this.ghosts.push(image());
-    for (let i = 0; i < 2; i++) this.pairShadows.push(image());
-    for (let i = 0; i < 2; i++) this.pairBodies.push(image());
     this.frame = scene.add.graphics();
-    this.root = scene.add.container(0, 0, [
-      this.panel,
-      this.back,
-      ...this.shadows,
-      ...this.bodies,
-      ...this.ghosts,
-      ...this.pairShadows,
-      ...this.pairBodies,
-      this.frame,
-    ]);
+    const cells = this.images.slice(0, 2 * CELLS);
+    this.root = scene.add.container(0, 0, [this.panel, this.back, ...cells, this.frame]).setDepth(BOARD_DEPTH);
     this.fx = new BoardFx(scene, { palette: options.palette, reducedMotion: options.reducedMotion });
+    this.pairLayer = scene.add.container(0, 0, this.images.slice(2 * CELLS)).setDepth(PAIR_DEPTH);
   }
 
   /** Moves and resizes the board, redrawing its field, grid, frame and shadow panel. */
   layout(rect: BoardRect): void {
     this.rect = rect;
     this.fx.layout(rect);
+    if (this.textures !== textureGeneration()) {
+      this.textures = textureGeneration();
+      this.keys.fill('');
+    }
     const { palette } = this.options;
     const { cell, width, height } = rect;
     const frame = Math.max(1, cell * FRAME);
@@ -152,15 +153,18 @@ export class PlayfieldView {
     this.lastNow = now;
     this.current = pf;
     if (pf !== this.lastPlayfield) this.forget(pf);
+    const caughtUp = this.motion.isStale(pf.tick);
+    if (caughtUp) this.catchUp(pf);
     this.popCleared(pf);
-    this.motion.diff(pf.grid, now, this.rect.cell);
+    this.motion.diff(pf.grid, pf.tick, now);
     this.squashLockedPair(now);
     this.drawCells(pf, now);
-    this.drawPair(pf, now);
+    this.drawPair(pf, now, caughtUp);
     this.showCallout(pf);
     this.fx.update(deltaMs);
     const shake = this.fx.shakeOffset();
     this.root.setPosition(this.rect.x + shake.x, this.rect.y + shake.y);
+    this.pairLayer.setPosition(this.rect.x + shake.x, this.rect.y + shake.y);
   }
 
   /** Feeds the events drained since the last frame; the view picks out its own seat's. */
@@ -168,11 +172,12 @@ export class PlayfieldView {
     for (const event of events) {
       if (event.seat !== this.options.seat) continue;
       if (event.type === 'piece.locked') this.pendingLock = event.hard ? 'hard' : 'soft';
-      else if (event.type === 'line.cleared') this.pendingPops.push(event.cells);
+      else if (event.type === 'line.cleared') this.lineCleared(event.cells);
       else if (event.type === 'chain.step') this.fx.chainStep(event.chain);
       else if (event.type === 'junk.dropped') for (const col of event.columns) this.motion.expectJunk(col);
-      else if (event.type === 'playfield.toppedOut') this.greyStart = this.scene.time.now;
+      else if (event.type === 'playfield.toppedOut') this.toppedOut(event.finish.tick);
       else if (event.type === 'playfield.cleared') this.fx.celebrate();
+      else if (event.type === 'level.started') this.lastPlayfield = null;
     }
   }
 
@@ -180,14 +185,39 @@ export class PlayfieldView {
   destroy(): void {
     this.fx.destroy();
     this.root.destroy();
+    this.pairLayer.destroy();
   }
 
-  /** Starts a new playfield with no motion carried over from the last one. */
+  /** Starts a new playfield with no motion or effects carried over from the last one. */
   private forget(pf: Playfield): void {
     this.lastPlayfield = pf;
-    this.motion.reset(pf.grid);
+    this.motion.reset(pf.grid, pf.tick);
+    this.fx.reset();
     this.pendingPops.length = 0;
-    this.lastLanding = null;
+    this.pendingLock = null;
+    this.lastPieceIndex = -1;
+    this.clearedRow = ROWS - 1;
+    this.greyTick = Number.NEGATIVE_INFINITY;
+    this.halves[0] = newHalf();
+    this.halves[1] = newHalf();
+  }
+
+  /** After a frame that skipped ticks, drops the motion that frame would have shown. */
+  private catchUp(pf: Playfield): void {
+    this.motion.reset(pf.grid, pf.tick);
+    this.pendingPops.length = 0;
+    this.pendingLock = null;
+    this.greyTick = Number.NEGATIVE_INFINITY;
+  }
+
+  private lineCleared(cells: readonly ClearedCell[]): void {
+    this.pendingPops.push(cells);
+    for (const cell of cells) this.clearedRow = Math.min(this.clearedRow, cell.row);
+  }
+
+  private toppedOut(tick: number): void {
+    this.greyTick = tick;
+    this.greyMs = this.scene.time.now;
   }
 
   /** Pops the cells of cleared lines once the board has stopped showing them as clearing. */
@@ -202,121 +232,123 @@ export class PlayfieldView {
     this.pendingPops.length = 0;
   }
 
-  /**
-   * Squashes the two cells the pair locked into, as one block, from the bottom of the pair. The
-   * pair locks where last frame's drop would have put it, which also covers a hard drop.
-   */
+  /** Squashes the squares that appeared this frame after a lock, as one block, from their bottom. */
   private squashLockedPair(now: number): void {
     const lock = this.pendingLock;
-    const spot = this.lastLanding;
     this.pendingLock = null;
-    if (!lock || !spot || this.options.reducedMotion) return;
-    const { cell } = this.rect;
-    const horizontal = spot.orientation % 2 === 0;
-    const anchorX = (spot.col + (horizontal ? 1 : 0.5)) * cell;
-    const anchorY = (spot.row + 1) * cell;
-    const depth = lock === 'hard' ? HARD_SQUASH_DEPTH : SQUASH_DEPTH;
-    for (let i = 0; i < 2; i++) {
-      halfCell(spot, i, spot.row);
-      if (halfAt.row >= 0) this.motion.squash(halfAt.row * COLS + halfAt.col, now, depth, anchorX, anchorY);
+    const { landed, landedCount } = this.motion;
+    if (!lock || landedCount === 0) return;
+    let left = COLS;
+    let right = 0;
+    let bottom = 0;
+    for (let i = 0; i < landedCount; i++) {
+      const index = landed[i] ?? 0;
+      left = Math.min(left, index % COLS);
+      right = Math.max(right, index % COLS);
+      bottom = Math.max(bottom, Math.floor(index / COLS));
     }
-    if (lock === 'hard') this.fx.dust(this.rect.x + anchorX, this.rect.y + anchorY);
+    const { cell } = this.rect;
+    const anchorX = ((left + right) / 2 + 0.5) * cell;
+    const anchorY = (bottom + 1) * cell;
+    const depth = lock === 'hard' ? HARD_SQUASH_DEPTH : SQUASH_DEPTH;
+    for (let i = 0; i < landedCount; i++) this.motion.squash(landed[i] ?? 0, now, depth, anchorX, anchorY);
+    if (lock === 'hard') this.fx.dust(anchorX, anchorY);
   }
 
   private drawCells(pf: Playfield, now: number): void {
     this.clearingNow.fill(0);
     if (pf.phase === 'clearing') for (const pos of pf.clearing) this.clearingNow[pos.row * COLS + pos.col] = 1;
-    const greyed = pf.phase === 'toppedOut';
+    const greyRows = pf.phase === 'toppedOut' ? this.greyRows(pf, now) : 0;
     for (let index = 0; index < CELLS; index++) {
       const content = pf.grid[index] ?? null;
-      if (content) this.drawCell(index, content, greyed, now);
+      if (content) this.drawCell(index, content, greyRows, now);
       else {
-        this.bodies[index]?.setVisible(false);
-        this.shadows[index]?.setVisible(false);
+        this.images[index]?.setVisible(false);
+        this.images[CELLS + index]?.setVisible(false);
       }
     }
   }
 
+  /**
+   * How many rows from the bottom have greyed since the stack topped out. Counted in playfield
+   * ticks, or in clock time when the playfield has stopped ticking, which a final state may do.
+   */
+  private greyRows(pf: Playfield, now: number): number {
+    if (this.options.reducedMotion) return ROWS;
+    const ticks = Math.max(pf.tick - this.greyTick, (now - this.greyMs) / TICK_MS);
+    return Math.floor(ticks / GREY_TICKS_PER_ROW) + 1;
+  }
+
   /** Draws one settled cell and its shadow where its slide and squash put it this frame. */
-  private drawCell(index: number, content: Cell, greyed: boolean, now: number): void {
+  private drawCell(index: number, content: Cell, greyRows: number, now: number): void {
     const { cell } = this.rect;
     const shadow = cell * SHADOW;
     this.motion.place(index, now, cell);
     const { placed } = this.motion;
     const onBoard = placed.y > -cell / 2;
     const triangle = content.kind === 'triangle';
-    this.bodies[index]
-      ?.setTexture(this.cellTexture(index, content, greyed, now))
-      .setPosition(placed.x, placed.y)
-      .setScale(placed.sx, placed.sy)
-      .setVisible(onBoard);
-    this.shadows[index]
-      ?.setTexture(triangle ? TRIANGLE_SHADOW_KEY : squareShadowKey('none'))
-      .setPosition(placed.x + shadow, placed.y + shadow)
-      .setScale(placed.sx, placed.sy)
-      .setVisible(onBoard);
+    this.show(CELLS + index, this.cellTexture(index, content, greyRows), placed.x, placed.y, onBoard);
+    this.images[CELLS + index]?.setScale(placed.sx, placed.sy);
+    const shadowKey = triangle ? TRIANGLE_SHADOW_KEY : squareShadowKey('none');
+    this.show(index, shadowKey, placed.x + shadow, placed.y + shadow, onBoard);
+    this.images[index]?.setScale(placed.sx, placed.sy);
   }
 
-  /** The texture for a cell, always drawn loose: clearing stripes, grey once a topped-out stack reaches its row, or its colour. */
-  private cellTexture(index: number, content: Cell, greyed: boolean, now: number): string {
+  /** The texture for a cell, always drawn loose: clearing stripes, grey once the grey-out reaches its row, or its colour. */
+  private cellTexture(index: number, content: Cell, greyRows: number): string {
     const triangle = content.kind === 'triangle';
     if (this.clearingNow[index] === 1) return triangle ? CLEARING_TRIANGLE_KEY : CLEARING_SQUARE_KEY;
-    const rowsUp = ROWS - 1 - Math.floor(index / COLS);
-    const greyEvery = this.options.reducedMotion ? 0 : GREY_MS_PER_ROW;
-    const grey = greyed && now >= this.greyStart + rowsUp * greyEvery;
+    const grey = ROWS - Math.floor(index / COLS) <= greyRows;
     return triangle ? triangleKey(content.colour, grey) : squareKey(content.colour, 'none', grey);
   }
 
-  /** Draws the pair in play gliding toward its cells, its lagging shadow, and its ghost. */
-  private drawPair(pf: Playfield, now: number): void {
-    const active = pf.phase === 'falling' ? pf.active : null;
-    for (let i = 0; i < 2; i++) {
-      this.ghosts[i]?.setVisible(false);
-      this.pairShadows[i]?.setVisible(false);
-      this.pairBodies[i]?.setVisible(false);
+  /** Shows image `i` with a texture at a board position, setting the texture only when it changed. */
+  private show(i: number, key: string, x: number, y: number, visible: boolean): void {
+    const image = this.images[i];
+    if (!image) return;
+    if (this.keys[i] !== key) {
+      image.setTexture(key);
+      this.keys[i] = key;
     }
-    this.lastLanding = null;
+    image.setPosition(x, y).setVisible(visible);
+  }
+
+  /** Draws the pair in play gliding toward its cells, its lagging shadow, and its ghost. */
+  private drawPair(pf: Playfield, now: number, caughtUp: boolean): void {
+    for (let i = 2 * CELLS; i < this.images.length; i++) this.images[i]?.setVisible(false);
+    const active = pf.phase === 'falling' ? pf.active : null;
     if (!active) return;
     const { placement, colours } = active;
-    const snap = pf.pieceIndex !== this.lastPieceIndex || this.options.reducedMotion;
+    const snap = caughtUp || pf.pieceIndex !== this.lastPieceIndex || this.options.reducedMotion;
     this.lastPieceIndex = pf.pieceIndex;
     const landing = this.landingRow(pf, placement);
-    this.landingSpot.col = placement.col;
-    this.landingSpot.row = landing;
-    this.landingSpot.orientation = placement.orientation;
-    this.lastLanding = this.landingSpot;
     for (let i = 0; i < 2; i++) {
       const half = this.halves[i] as Half;
       const colour = i === 0 ? colours.a : colours.b;
-      const link = PAIR_LINKS[placement.orientation][i] as Link;
       halfCell(placement, i, placement.row);
       this.glide(half, halfAt.col, halfAt.row, now, snap);
+      if (halfAt.row < 0) continue;
       if (this.options.ghost && landing !== placement.row) this.drawGhost(i, colour, placement, landing);
-      this.drawHalf(i, half, colour, link);
+      this.drawHalf(i, half, colour, PAIR_LINKS[placement.orientation][i] as Link);
     }
   }
 
   private drawGhost(i: number, colour: Colour, placement: Placement, landing: number): void {
     const { cell } = this.rect;
     halfCell(placement, i, landing);
-    this.ghosts[i]
-      ?.setTexture(ghostKey(colour))
-      .setPosition((halfAt.col + 0.5) * cell, (halfAt.row + 0.5) * cell)
-      .setVisible(true);
+    if (halfAt.row < 0) return;
+    this.show(2 * CELLS + i, ghostKey(colour), (halfAt.col + 0.5) * cell, (halfAt.row + 0.5) * cell, true);
   }
 
   /** Draws one half at its glide position, with its shadow where the half was last frame. */
   private drawHalf(i: number, half: Half, colour: Colour, link: Link): void {
     const { cell } = this.rect;
     const shadow = cell * SHADOW;
-    this.pairShadows[i]
-      ?.setTexture(squareShadowKey(link))
-      .setPosition((half.lastCol + 0.5) * cell + shadow, (half.lastRow + 0.5) * cell + shadow)
-      .setVisible(true);
-    this.pairBodies[i]
-      ?.setTexture(squareKey(colour, link, false))
-      .setPosition((half.col + 0.5) * cell, (half.row + 0.5) * cell)
-      .setVisible(true);
+    const shadowX = (half.lastCol + 0.5) * cell + shadow;
+    const shadowY = (half.lastRow + 0.5) * cell + shadow;
+    this.show(2 * CELLS + 2 + i, squareShadowKey(link), shadowX, shadowY, true);
+    const bodyKey = squareKey(colour, link, false);
+    this.show(2 * CELLS + 4 + i, bodyKey, (half.col + 0.5) * cell, (half.row + 0.5) * cell, true);
     half.lastCol = half.col;
     half.lastRow = half.row;
   }
@@ -356,7 +388,7 @@ export class PlayfieldView {
       this.fx.hideCallout();
       return;
     }
-    let row = ROWS - 1;
+    let row = pf.clearing.length > 0 ? ROWS - 1 : this.clearedRow;
     for (const pos of pf.clearing) row = Math.min(row, pos.row);
     this.fx.showCallout(pf.chain, row, this.rowIsEmpty);
   }

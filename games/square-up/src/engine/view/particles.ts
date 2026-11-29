@@ -31,9 +31,11 @@ export class ParticlePool {
   private readonly particles: Particle[] = [];
   private cell = 0;
 
-  constructor(scene: Phaser.Scene) {
+  /** Makes the particle images inside `layer`, so they move with it; positions are in its space. */
+  constructor(scene: Phaser.Scene, layer: Phaser.GameObjects.Container) {
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const image = scene.add.image(0, 0, '__DEFAULT').setVisible(false);
+      layer.add(image);
       this.particles.push({ image, vx: 0, vy: 0, spin: 0, age: 0, life: 0 });
     }
   }
@@ -76,6 +78,14 @@ export class ParticlePool {
       const left = 1 - particle.age / particle.life;
       image.setAlpha(Math.min(1, left * 3));
       if (left <= 0) image.setVisible(false);
+    }
+  }
+
+  /** Ends every particle in flight and hides it. */
+  reset(): void {
+    for (const particle of this.particles) {
+      particle.age = particle.life;
+      particle.image.setVisible(false);
     }
   }
 

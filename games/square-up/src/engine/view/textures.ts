@@ -82,6 +82,16 @@ export function confettiKeysFor(colour: Colour): readonly string[] {
 /** What the textures were last drawn for, per texture manager. */
 const drawnFor = new WeakMap<Phaser.Textures.TextureManager, { cell: number; palette: Palette }>();
 const canvases = new WeakMap<Phaser.Textures.TextureManager, Map<string, Phaser.Textures.CanvasTexture>>();
+/** Counts regenerations, so images can tell their texture's size changed under the same key. */
+let generation = 0;
+
+/**
+ * How many times the textures have been drawn. When it changes, an image showing one of them must
+ * set its texture again to pick up the new size.
+ */
+export function textureGeneration(): number {
+  return generation;
+}
 
 /**
  * Makes sure the cell textures exist at this cell size and palette, regenerating them when either
@@ -119,6 +129,7 @@ export function ensureCellTextures(scene: Phaser.Scene, cell: number, palette: P
   const dust = Math.ceil(2 * (DUST_RADIUS + CONFETTI.outline) * u) + 2;
   paint(manager, DUST_KEY, dust, dust, (ctx) => drawDust(ctx, u, dust, palette));
   drawnFor.set(manager, { cell, palette });
+  generation++;
 }
 
 /** Room around the cell for the outline and the shadow, which are drawn as separate images. */

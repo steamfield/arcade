@@ -1,7 +1,9 @@
 /**
  * Effects over a board: the chain callout, cleared cells popping, confetti and dust (through a
- * `ParticlePool`), and board shake. Everything here is visual state advanced by wall time; nothing reads or writes logic.
- * Game objects are made once and reused, so a busy chain allocates nothing.
+ * `ParticlePool`), and board shake. Everything sits in one layer that follows the board's rectangle
+ * and shake, drawn above every board so one board's confetti is never hidden behind another.
+ * Everything here is visual state advanced by wall time; nothing reads or writes logic. Game
+ * objects are made once and reused, so a busy chain allocates nothing.
  */
 import { createRng } from '@arcade/core';
 import type Phaser from 'phaser';
@@ -22,6 +24,9 @@ export interface FxOptions {
 /** Answers whether a board row has nothing in it, for placing the callout over empty space. */
 export type RowIsEmpty = (row: number) => boolean;
 
+/** The effects layer's depth: above every board's cells, below the pair in play. */
+export const FX_DEPTH = 20;
+
 const MAX_POPS = 32;
 const POP_MS = 180;
 const POP_GROWTH = 0.45;
@@ -29,6 +34,7 @@ const POP_GROWTH = 0.45;
 const LAUNCH_SPEED = 9;
 const CONFETTI_PER_POP = 3;
 const BOARD_CONFETTI = 90;
+const COLOURS: readonly Colour[] = ['p', 'y', 'v'];
 /** The callout's outer radius in cells at chain 2, growing per step up to `CALLOUT_MAX_CHAIN`. */
 const CALLOUT_RADIUS = 1.7;
 const CALLOUT_GROWTH = 0.18;
@@ -52,10 +58,11 @@ interface Pop {
   age: number;
 }
 
-/** The effects layer for one board. */
+/** The effects layer for one board. Positions passed in are in board pixels. */
 export class BoardFx {
   private readonly options: FxOptions;
   private readonly rng = createRng(0x9e3779b9);
+  private readonly layer: Phaser.GameObjects.Container;
   private readonly particles: ParticlePool;
   private readonly pops: Pop[] = [];
   private readonly callout: Phaser.GameObjects.Container;
@@ -74,13 +81,17 @@ export class BoardFx {
 
   constructor(scene: Phaser.Scene, options: FxOptions) {
     this.options = options;
+    this.layer = scene.add.container(0, 0).setDepth(FX_DEPTH);
     for (let i = 0; i < MAX_POPS; i++) {
-      this.pops.push({ image: scene.add.image(0, 0, '__DEFAULT').setVisible(false), age: POP_MS });
+      const image = scene.add.image(0, 0, '__DEFAULT').setVisible(false);
+      this.layer.add(image);
+      this.pops.push({ image, age: POP_MS });
     }
-    this.particles = new ParticlePool(scene);
+    this.particles = new ParticlePool(scene, this.layer);
     this.burst = scene.add.graphics();
     this.calloutText = scene.add.text(0, 0, '', calloutStyle(options.palette, 16)).setOrigin(0.5);
     this.callout = scene.add.container(0, 0, [this.burst, this.calloutText]).setVisible(false);
+    this.layer.add(this.callout);
     this.screenWidth = scene.scale.width;
   }
 
@@ -88,12 +99,27 @@ export class BoardFx {
   layout(rect: BoardRect): void {
     this.rect = rect;
     this.particles.setCell(rect.cell);
-    this.screenWidth = this.callout.scene.scale.width;
+    this.screenWidth = this.layer.scene.scale.width;
+    this.drawCallout();
   }
 
   /** The board's shake offset this frame, in pixels. The returned object is reused. */
   shakeOffset(): Readonly<{ x: number; y: number }> {
     return this.shake;
+  }
+
+  /** Stops every effect at once: no shake, no callout, no pops or particles in flight. */
+  reset(): void {
+    this.trauma = 0;
+    this.shake.x = 0;
+    this.shake.y = 0;
+    this.announcedChain = 0;
+    this.hideCallout();
+    for (const pop of this.pops) {
+      pop.age = POP_MS;
+      pop.image.setVisible(false);
+    }
+    this.particles.reset();
   }
 
   /**
@@ -109,7 +135,8 @@ export class BoardFx {
   /** Pops a cleared cell outward and throws a few confetti shapes in its colour. */
   popCell(col: number, row: number, colour: Colour, triangle: boolean): void {
     if (this.options.reducedMotion) return;
-    const { x, y } = this.cellCentre(col, row);
+    const x = (col + 0.5) * this.rect.cell;
+    const y = (row + 0.5) * this.rect.cell;
     const pop = this.pops.find((candidate) => candidate.age >= POP_MS);
     if (pop) {
       pop.age = 0;
@@ -124,16 +151,15 @@ export class BoardFx {
   /** Confetti in every colour over the whole board, for a cleared playfield. */
   celebrate(): void {
     if (this.options.reducedMotion) return;
-    const { rect } = this;
-    const colours: readonly Colour[] = ['p', 'y', 'v'];
+    const { width, height } = this.rect;
     for (let i = 0; i < BOARD_CONFETTI; i++) {
-      const x = rect.x + this.rng.next() * rect.width;
-      const y = rect.y + this.rng.next() * rect.height * 0.6;
-      this.particles.confetti(x, y, colours[i % colours.length] as Colour, 1, LAUNCH_SPEED * 1.4);
+      const x = this.rng.next() * width;
+      const y = this.rng.next() * height * 0.6;
+      this.particles.confetti(x, y, COLOURS[i % COLOURS.length] as Colour, 1, LAUNCH_SPEED * 1.4);
     }
   }
 
-  /** A small puff of dust at a point, for a hard landing. */
+  /** A small puff of dust at a point in board pixels, for a hard landing. */
   dust(x: number, y: number): void {
     if (this.options.reducedMotion) return;
     this.particles.dust(x, y);
@@ -153,8 +179,8 @@ export class BoardFx {
     }
     this.calloutChain = chain;
     this.calloutRect = this.rect;
-    this.drawCallout(chain);
-    const { x, y } = this.calloutSpot(row, this.calloutRadius(chain), rowIsEmpty);
+    this.calloutText.setText(`chain\nx${chain}`);
+    const { x, y } = this.calloutSpot(row, this.rect.cell * CALLOUT_RADIUS * calloutGrowth(chain), rowIsEmpty);
     this.callout.setPosition(x, y).setVisible(true);
   }
 
@@ -165,30 +191,25 @@ export class BoardFx {
     this.callout.setVisible(false);
   }
 
-  /** Advances every effect by real time. */
+  /** Advances every effect by real time and moves the layer with the board and its shake. */
   update(deltaMs: number): void {
     const dt = deltaMs / 1000;
     this.updatePops(deltaMs);
     this.particles.update(deltaMs);
     this.calloutAge += deltaMs;
     const grow = this.options.reducedMotion ? 1 : backOut(Math.min(1, this.calloutAge / CALLOUT_IN_MS));
-    this.callout.setScale(grow);
+    this.callout.setScale(grow * calloutGrowth(this.calloutChain));
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
     const reach = this.rect.cell * SHAKE_CELLS * this.trauma * this.trauma;
-    this.shake.x = (this.rng.next() * 2 - 1) * reach;
-    this.shake.y = (this.rng.next() * 2 - 1) * reach;
+    this.shake.x = reach === 0 ? 0 : (this.rng.next() * 2 - 1) * reach;
+    this.shake.y = reach === 0 ? 0 : (this.rng.next() * 2 - 1) * reach;
+    this.layer.setPosition(this.rect.x + this.shake.x, this.rect.y + this.shake.y);
   }
 
   /** Removes everything the layer created. */
   destroy(): void {
-    for (const pop of this.pops) pop.image.destroy();
     this.particles.destroy();
-    this.callout.destroy();
-  }
-
-  private cellCentre(col: number, row: number): { x: number; y: number } {
-    const { rect } = this;
-    return { x: rect.x + (col + 0.5) * rect.cell, y: rect.y + (row + 0.5) * rect.cell };
+    this.layer.destroy();
   }
 
   private updatePops(deltaMs: number): void {
@@ -201,34 +222,33 @@ export class BoardFx {
     }
   }
 
-  private calloutRadius(chain: number): number {
-    const steps = Math.min(chain, CALLOUT_MAX_CHAIN) - 2;
-    return this.rect.cell * CALLOUT_RADIUS * (1 + CALLOUT_GROWTH * Math.max(0, steps));
-  }
-
   /**
-   * Where the callout's centre goes: just outside the board beside the row when there is room on
-   * the left or right, otherwise over the nearest run of empty rows above it, otherwise the top.
+   * Where the callout's centre goes, in board pixels: just outside the board beside the row when
+   * the screen has room on the left or right, otherwise over the nearest run of empty rows above
+   * it, otherwise the top.
    */
   private calloutSpot(row: number, radius: number, rowIsEmpty: RowIsEmpty): { x: number; y: number } {
     const { rect } = this;
-    const rowY = rect.y + (row + 0.5) * rect.cell;
+    const rowY = (row + 0.5) * rect.cell;
     const gap = rect.cell * 0.15;
-    if (rect.x >= 2 * radius + gap) return { x: rect.x - radius - gap, y: rowY };
-    const right = rect.x + rect.width;
-    if (this.screenWidth - right >= 2 * radius + gap) return { x: right + radius + gap, y: rowY };
+    if (rect.x >= 2 * radius + gap) return { x: -radius - gap, y: rowY };
+    if (this.screenWidth - (rect.x + rect.width) >= 2 * radius + gap) return { x: rect.width + radius + gap, y: rowY };
     const rowsNeeded = Math.ceil((2 * radius) / rect.cell);
     let run = 0;
     for (let r = Math.min(row, ROWS) - 1; r >= 0; r--) {
       run = rowIsEmpty(r) ? run + 1 : 0;
-      if (run >= rowsNeeded) return { x: rect.x + rect.width / 2, y: rect.y + (r + rowsNeeded / 2) * rect.cell };
+      if (run >= rowsNeeded) return { x: rect.width / 2, y: (r + rowsNeeded / 2) * rect.cell };
     }
-    return { x: rect.x + rect.width / 2, y: rect.y + radius };
+    return { x: rect.width / 2, y: radius };
   }
 
-  private drawCallout(chain: number): void {
+  /**
+   * Draws the chain 2 callout for the current cell size: the starburst and its lettering style.
+   * Later chain steps only change the text and scale the whole callout up.
+   */
+  private drawCallout(): void {
     const { palette } = this.options;
-    const radius = this.calloutRadius(chain);
+    const radius = this.rect.cell * CALLOUT_RADIUS;
     const line = this.rect.cell * CALLOUT_LINE;
     const shadow = this.rect.cell * CALLOUT_SHADOW;
     this.burst.clear();
@@ -238,12 +258,16 @@ export class BoardFx {
     this.burst.fillStyle(palette.game.y).lineStyle(line, palette.ink);
     starPath(this.burst, radius, 0);
     this.burst.fillPath().strokePath();
-    this.calloutText
-      .setStyle(calloutStyle(palette, radius * CALLOUT_TEXT))
-      .setText(`chain\nx${chain}`)
-      .setLineSpacing(radius * CALLOUT_LEADING);
+    // The spacing setter would re-rasterise the text, so set it quietly before the one style update.
+    this.calloutText.lineSpacing = radius * CALLOUT_LEADING;
+    this.calloutText.setStyle(calloutStyle(palette, radius * CALLOUT_TEXT));
     this.callout.setRotation(CALLOUT_TILT);
   }
+}
+
+/** How much bigger the callout is drawn for a chain step than for chain 2, capped at `CALLOUT_MAX_CHAIN`. */
+function calloutGrowth(chain: number): number {
+  return 1 + CALLOUT_GROWTH * Math.max(0, Math.min(chain, CALLOUT_MAX_CHAIN) - 2);
 }
 
 /** The callout's lettering, as in the mock: plain ink display face, centred, no outline or shadow. */
