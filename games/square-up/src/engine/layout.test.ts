@@ -18,8 +18,8 @@ describe('computeLayout', () => {
     const layout = computeLayout(phone, 1);
     const [board] = layout.boards;
     expect(layout.portrait).toBe(true);
-    expect(board).toMatchObject({ cell: 67, width: 67 * COLS, height: 67 * ROWS });
-    expect(board && board.y + board.height).toBeLessThanOrEqual(phone.height - 212 * phone.pixelRatio);
+    expect(board).toMatchObject({ cell: 72, width: 72 * COLS, height: 72 * ROWS });
+    expect(board && board.y + board.height).toBeLessThanOrEqual(phone.height - 172 * phone.pixelRatio);
     expect(everyRect(layout).every((rect) => inside(rect, phone))).toBe(true);
   });
 

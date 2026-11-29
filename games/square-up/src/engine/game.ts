@@ -13,8 +13,9 @@ import { debugState, debugSummary } from './debug.ts';
 import type { Viewport } from './layout.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
 import { PlayScene } from './scenes/play.ts';
-import { PALETTE } from './view/palette.ts';
+import { PALETTE, paletteFor } from './view/palette.ts';
 import { loadFonts } from './view/pop-text.ts';
+import { applyTouchSkin } from './view/touch-skin.ts';
 
 /** Hands over to the runtime to pick the first screen. */
 class BootScene extends Phaser.Scene {
@@ -31,6 +32,7 @@ class BootScene extends Phaser.Scene {
 /** Starts the game inside `ctx.container` and returns the handle the shell drives. */
 export async function startPhaser(ctx: GameContext, saves: SaveStore<SaveData>): Promise<GameHandle> {
   const [save] = await Promise.all([loadSave(ctx, saves), loadFonts()]);
+  applyTouchSkin(paletteFor(save?.settings.highContrast ?? false));
   let game: Phaser.Game | null = null;
   const viewport = (): Viewport => measure(ctx.container);
   const rt = new Runtime({
