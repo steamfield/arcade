@@ -34,6 +34,8 @@ export interface KitOptions {
   palette: Palette;
   /** Skip all motion. */
   reducedMotion: boolean;
+  /** Draw the sprinkle card behind a landscape HUD; menus turn it off because nothing sits on it. Default true. */
+  hudPanel?: boolean;
 }
 
 type Graphics = Phaser.GameObjects.Graphics;
@@ -101,7 +103,7 @@ export class KitView {
       large.draw(graphics, this.options.palette, rotateGame(this.options.palette, tier));
       this.addShape(graphics, place(mock, large.x, large.y, layout, this.unit), large.rotation, 'dot', false);
     }
-    if (hasHudPanel(layout)) this.drawPanel(layout);
+    if (this.options.hudPanel !== false && hasHudPanel(layout)) this.drawPanel(layout);
     for (const spec of mock.small) this.addSmall(spec, mock, layout);
     this.drawChecker(layout);
     this.addBurst(layout);

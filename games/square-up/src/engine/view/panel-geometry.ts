@@ -1,0 +1,186 @@
+/**
+ * The measuring behind a panel: which region it may use, how big its sticker is, where the title
+ * screen's logo and sticker sit as a group, and how words are spaced in a title. Pure functions of
+ * the layout and the panel, so the view only draws what these return. Sizes are CSS pixels at
+ * unit 1; `unit` scales them to the canvas.
+ */
+import type { Layout, Rect } from '../layout.ts';
+import type { Panel } from '../panels.ts';
+
+/** `screen` fills the canvas (menus), `overlay` covers the board (pause, results), `strip` sits under the HUD and never covers the board (tutorial). */
+export type PanelMode = 'screen' | 'overlay' | 'strip';
+
+export const PAD = 20;
+export const TITLE_PX = 34;
+export const TITLE_BLOCK = 58;
+export const STAT_ROW = 62;
+export const STAT_GAP = 12;
+export const ITEM_GAP = 10;
+export const ITEM_SHADOW = 4;
+/** Label size on menus; overlays use the smaller one. Neither shrinks with the sticker's fit. */
+export const MENU_ITEM_PX = 20;
+export const OVERLAY_ITEM_PX = 18;
+
+const STRIP_SKIP_WIDTH = 92;
+const MAX_WIDTH = 440;
+const SCREEN_MARGIN = 16;
+const OVERLAY_MARGIN = 12;
+const OVERLAY_WIDTH_OVER_BOARD = 1.3;
+const ITEM_HEIGHT = 48;
+const ITEM_HEIGHT_WITH_HINT = 58;
+const TOUCH_INSET = 56;
+/** CSS pixels the touch controls cover at the bottom; mirrors `TOUCH_RESERVE` in layout.ts. */
+const TOUCH_RESERVE = 172;
+const LOGO_WIDTH = 520;
+const LOGO_PHONE_SHARE = 0.8;
+const LOGO_HEIGHT_OVER_WIDTH = 0.5;
+const LOGO_GAP = 24;
+const WORD_GAP_SHARE = 0;
+
+/** A sticker's size at the unit it was fitted to. */
+export interface StickerSize {
+  width: number;
+  height: number;
+  unit: number;
+}
+
+/** Where the title screen's logo and sticker go: the logo's rectangle and the sticker's centre. */
+export interface TitleStack {
+  logo: Rect;
+  stickerCentre: { x: number; y: number };
+}
+
+/** The region a panel may use, in canvas pixels. */
+export function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
+  const { width, height, touch } = layout.viewport;
+  const board = layout.boards[0];
+  const margin = SCREEN_MARGIN * unit;
+  if (mode === 'overlay' && board) {
+    const inset = OVERLAY_MARGIN * unit;
+    const wide = Math.min(board.width * OVERLAY_WIDTH_OVER_BOARD, width - 2 * margin);
+    return { x: board.x + (board.width - wide) / 2, y: board.y + inset, width: wide, height: board.height - 2 * inset };
+  }
+  if (mode === 'strip' && board) {
+    const left = touch ? TOUCH_INSET * unit : margin;
+    const stripWidth = Math.min(width - left - margin, 640 * unit);
+    const stripMargin = 6 * unit;
+    return {
+      x: (width - stripWidth + left - margin) / 2,
+      y: stripMargin,
+      width: stripWidth,
+      height: Math.max(0, board.y - 2 * stripMargin),
+    };
+  }
+  return { x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin };
+}
+
+function itemHeight(panel: Panel): number {
+  return panel.items.some((item) => item.hint) ? ITEM_HEIGHT_WITH_HINT : ITEM_HEIGHT;
+}
+
+/** The item height at `unit`. */
+export function itemHeightAt(panel: Panel, unit: number): number {
+  return itemHeight(panel) * unit;
+}
+
+/** How many columns the stats grid has: one row up to three stats, else two columns. */
+export function statColumns(panel: Panel): number {
+  return Math.max(1, panel.stats.length <= 3 ? panel.stats.length : 2);
+}
+
+/** The sticker's height at unit 1. The title panel has no title block: the logo sits outside the sticker. */
+function contentHeight(panel: Panel): number {
+  const header = panel.id === 'title' ? 0 : TITLE_BLOCK;
+  const statRows = Math.ceil(panel.stats.length / statColumns(panel));
+  const stats = statRows > 0 ? statRows * STAT_ROW + STAT_GAP : 0;
+  const items = panel.items.length * itemHeight(panel) + Math.max(0, panel.items.length - 1) * ITEM_GAP;
+  return 2 * PAD + header + stats + items + ITEM_SHADOW;
+}
+
+/** A key that changes when anything but the cursor does. */
+export function contentKey(panel: Panel): string {
+  return JSON.stringify({ ...panel, cursor: 0 });
+}
+
+/** The panel's size at `unit`: as wide as the area allows (up to 440 on menus), shrunk only when it is too tall. */
+export function stickerSize(panel: Panel, area: Rect, unit: number, mode: PanelMode): StickerSize {
+  const wanted = mode === 'overlay' ? area.width : Math.min(MAX_WIDTH * unit, area.width);
+  const fit = Math.min(1, area.height / (contentHeight(panel) * unit));
+  return { width: wanted, height: contentHeight(panel) * unit * fit, unit: unit * fit };
+}
+
+/**
+ * Where the logo and the items sticker go on the title screen: stacked, with the pair centred in
+ * the space above the touch controls. The logo is 80% of a phone's width and 520 CSS px on desktop.
+ */
+export function titleStack(layout: Layout, sticker: StickerSize): TitleStack {
+  const { width, height, pixelRatio, touch } = layout.viewport;
+  const top = SCREEN_MARGIN * pixelRatio;
+  const bottom = height - (touch ? TOUCH_RESERVE : SCREEN_MARGIN) * pixelRatio;
+  const logoWidth = Math.min(width * LOGO_PHONE_SHARE, LOGO_WIDTH * pixelRatio);
+  const logoHeight = logoWidth * LOGO_HEIGHT_OVER_WIDTH;
+  const gap = LOGO_GAP * pixelRatio;
+  const groupTop = top + (bottom - top - (logoHeight + gap + sticker.height)) / 2;
+  return {
+    logo: { x: (width - logoWidth) / 2, y: groupTop, width: logoWidth, height: logoHeight },
+    stickerCentre: { x: width / 2, y: groupTop + logoHeight + gap + sticker.height / 2 },
+  };
+}
+
+/**
+ * Left edges of words laid side by side with a gap of a share of `fontPx` between them, centred on
+ * 0. The pop style's outline eats a normal space, so titles are laid out word by word.
+ */
+export function wordOffsets(widths: readonly number[], fontPx: number): number[] {
+  const gap = fontPx * WORD_GAP_SHARE;
+  const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+  const offsets: number[] = [];
+  let x = -total / 2;
+  for (const width of widths) {
+    offsets.push(x);
+    x += width + gap;
+  }
+  return offsets;
+}
+
+/** Where a stat sits in the grid: its centre x, the cell's width and the y of its number and label. */
+export function statCell(
+  index: number,
+  columns: number,
+  spot: { left: number; width: number; y: number; unit: number },
+): { x: number; width: number; numberY: number; labelY: number } {
+  const width = spot.width / columns;
+  const rowTop = spot.y + Math.floor(index / columns) * STAT_ROW * spot.unit;
+  return {
+    x: spot.left + (index % columns) * width + width / 2,
+    width,
+    numberY: rowTop + 16 * spot.unit,
+    labelY: rowTop + 46 * spot.unit,
+  };
+}
+
+/** The tutorial strip's unit (shrunk to fit its height), the skip button's rectangle and the prompt's wrap width. */
+export function stripLayout(area: Rect, pixelRatio: number): { unit: number; skip: Rect; promptWidth: number } {
+  const unit = Math.min(pixelRatio, area.height / 56);
+  const skipWidth = STRIP_SKIP_WIDTH * unit;
+  const height = Math.min(44 * unit, area.height - 8 * unit);
+  return {
+    unit,
+    promptWidth: area.width - skipWidth - 36 * unit,
+    skip: {
+      x: area.x + area.width - skipWidth - 8 * unit,
+      y: area.y + (area.height - height) / 2,
+      width: skipWidth,
+      height,
+    },
+  };
+}
+
+/** The outline of a 12-spike starburst of outer `radius`, centred on 0. */
+export function starburstPoints(radius: number): { x: number; y: number }[] {
+  return Array.from({ length: 24 }, (_, index) => {
+    const reach = index % 2 === 0 ? radius : radius * 0.8;
+    const angle = (index / 24) * Math.PI * 2;
+    return { x: Math.cos(angle) * reach, y: Math.sin(angle) * reach };
+  });
+}

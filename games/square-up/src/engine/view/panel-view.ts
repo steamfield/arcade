@@ -9,7 +9,32 @@ import type { Layout, Rect } from '../layout.ts';
 import type { Panel } from '../panels.ts';
 import { drawSprinklePanel } from './kit-shapes.ts';
 import { css, type Palette } from './palette.ts';
-import { labelStyle, popStyle } from './pop-text.ts';
+import {
+  areaFor,
+  contentKey,
+  ITEM_GAP,
+  ITEM_SHADOW,
+  itemHeightAt,
+  MENU_ITEM_PX,
+  OVERLAY_ITEM_PX,
+  PAD,
+  type PanelMode,
+  STAT_GAP,
+  STAT_ROW,
+  type StickerSize,
+  starburstPoints,
+  statCell,
+  statColumns,
+  stickerSize,
+  stripLayout,
+  TITLE_BLOCK,
+  TITLE_PX,
+  titleStack,
+  wordOffsets,
+} from './panel-geometry.ts';
+import { DISPLAY_FONT, labelStyle, popStyle } from './pop-text.ts';
+
+export type { PanelMode };
 
 export interface PanelViewOptions {
   palette: Palette;
@@ -17,9 +42,6 @@ export interface PanelViewOptions {
   /** Called with an item's index when it is tapped or clicked. */
   onPress(index: number): void;
 }
-
-/** `screen` fills the canvas (menus), `overlay` covers the board (pause, results), `strip` sits under the HUD and never covers the board (tutorial). */
-export type PanelMode = 'screen' | 'overlay' | 'strip';
 
 type Container = Phaser.GameObjects.Container;
 type Graphics = Phaser.GameObjects.Graphics;
@@ -37,89 +59,21 @@ interface ItemView {
 
 const BACKING_DEPTH = 22;
 const PANEL_DEPTH = 23;
-/** Measurements in CSS pixels at unit 1; `unit` scales them to the canvas. */
-const MAX_WIDTH = 440;
-const SCREEN_MARGIN = 16;
-const OVERLAY_MARGIN = 12;
-const PAD = 20;
-const TITLE_PX = 34;
-const TITLE_BLOCK = 58;
-const LOGO_BLOCK = 150;
 const STAT_NUMBER_PX = 28;
 const STAT_LABEL_PX = 13;
-const STAT_ROW = 62;
-const STAT_GAP = 12;
-const ITEM_HEIGHT = 48;
-const ITEM_HEIGHT_WITH_HINT = 58;
-const ITEM_GAP = 10;
-const ITEM_TEXT_PX = 18;
 const HINT_PX = 12;
-const ITEM_SHADOW = 4;
 const NUDGE = 3;
 const STICKER_SHADOW = 8;
 const BORDER = 3;
-const STRIP_SKIP_WIDTH = 92;
-const TOUCH_INSET = 56;
-const STAMP_RADIUS = 46;
+/** The new-best stamp is 2 x 44 = 88 CSS px across and sits 36 px in from the sticker's right edge. */
+const STAMP_RADIUS = 44;
+const STAMP_INSET = 36;
 const DROP_PX = 36;
 const DROP_MS = 120;
 const SQUASH_MS = 33;
 const HOP_PX = 2;
 const HOP_MS = 70;
 const STAMP_MS = 180;
-
-/** The region a panel may use, in canvas pixels. */
-function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
-  const { width, height } = layout.viewport;
-  const board = layout.boards[0];
-  if (mode === 'overlay' && board) {
-    const inset = OVERLAY_MARGIN * unit;
-    return { x: board.x + inset, y: board.y + inset, width: board.width - 2 * inset, height: board.height - 2 * inset };
-  }
-  if (mode === 'strip' && board) {
-    const left = layout.viewport.touch ? TOUCH_INSET * unit : SCREEN_MARGIN * unit;
-    const margin = 6 * unit;
-    const stripWidth = Math.min(width - left - SCREEN_MARGIN * unit, 640 * unit);
-    return {
-      x: (width - stripWidth + left - SCREEN_MARGIN * unit) / 2,
-      y: margin,
-      width: stripWidth,
-      height: Math.max(0, board.y - 2 * margin),
-    };
-  }
-  const margin = SCREEN_MARGIN * unit;
-  return { x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin };
-}
-
-function itemHeight(panel: Panel): number {
-  return panel.items.some((item) => item.hint) ? ITEM_HEIGHT_WITH_HINT : ITEM_HEIGHT;
-}
-
-function statColumns(panel: Panel): number {
-  return Math.max(1, panel.stats.length <= 3 ? panel.stats.length : 2);
-}
-
-/** The sticker's height at unit 1. */
-function contentHeight(panel: Panel): number {
-  const header = panel.id === 'title' ? LOGO_BLOCK : TITLE_BLOCK;
-  const statRows = Math.ceil(panel.stats.length / statColumns(panel));
-  const stats = statRows > 0 ? statRows * STAT_ROW + STAT_GAP : 0;
-  const items = panel.items.length * itemHeight(panel) + Math.max(0, panel.items.length - 1) * ITEM_GAP;
-  return 2 * PAD + header + stats + items + ITEM_SHADOW;
-}
-
-/** A key that changes when anything but the cursor does. */
-function contentKey(panel: Panel): string {
-  return JSON.stringify({ ...panel, cursor: 0 });
-}
-
-/** The panel's size at `unit`, shrunk so it fits `area` in both directions. */
-function stickerSize(panel: Panel, area: Rect, unit: number): { width: number; height: number; unit: number } {
-  const wantedWidth = MAX_WIDTH * unit;
-  const fit = Math.min(1, area.width / wantedWidth, area.height / (contentHeight(panel) * unit));
-  const fitted = unit * fit;
-  return { width: Math.min(wantedWidth, area.width), height: contentHeight(panel) * fitted, unit: fitted };
-}
 
 /** Adds a closed polygon, moved `shift` down and right, to `g`'s current path. */
 function tracePolygon(g: Graphics, points: readonly { x: number; y: number }[], shift: number): void {
@@ -208,13 +162,20 @@ export class PanelView {
     if (!panel || !current) return;
     this.clear();
     const { layout, mode } = current;
-    const area = areaFor(layout, mode, layout.viewport.pixelRatio);
+    const pixelRatio = layout.viewport.pixelRatio;
+    const area = areaFor(layout, mode, pixelRatio);
     this.drawBacking(layout, mode, panel);
     const root = this.scene.add.container(0, 0).setDepth(PANEL_DEPTH);
     this.root = root;
-    const centre = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-    if (mode === 'strip') this.buildStrip(root, panel, area);
-    else this.buildSticker(root, panel, area, centre);
+    if (mode === 'strip') {
+      this.buildStrip(root, panel, area);
+    } else {
+      const size = stickerSize(panel, area, pixelRatio, mode);
+      const stack = panel.id === 'title' ? titleStack(layout, size) : null;
+      this.header = stack?.logo ?? null;
+      const centre = stack?.stickerCentre ?? { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+      this.buildSticker(root, panel, size, centre);
+    }
     this.select(panel.cursor, false);
     if (animate && !this.options.reducedMotion) this.dropIn(root);
   }
@@ -225,7 +186,7 @@ export class PanelView {
     this.backing.setVisible(mode === 'overlay' && panel.id === 'pause' && !!board);
     if (!this.backing.visible || !board) return;
     const unit = layout.viewport.pixelRatio;
-    const inset = (board.cell / 3) * 1;
+    const inset = board.cell / 3;
     drawSprinklePanel(
       this.backing,
       this.options.palette,
@@ -235,9 +196,8 @@ export class PanelView {
     this.backing.setScale(unit).setPosition(board.x + board.width / 2, board.y + board.height / 2);
   }
 
-  private buildSticker(root: Container, panel: Panel, area: Rect, centre: { x: number; y: number }): void {
+  private buildSticker(root: Container, panel: Panel, size: StickerSize, centre: { x: number; y: number }): void {
     const { palette } = this.options;
-    const size = stickerSize(panel, area, this.current?.layout.viewport.pixelRatio ?? 1);
     const { unit } = size;
     this.unit = unit;
     const left = -size.width / 2;
@@ -252,36 +212,36 @@ export class PanelView {
     root.add(body);
     const inner = size.width - 2 * PAD * unit;
     let y = top + PAD * unit;
-    if (panel.id === 'title') {
-      this.header = { x: centre.x + left + PAD * unit, y: centre.y + y, width: inner, height: LOGO_BLOCK * unit };
-      y += LOGO_BLOCK * unit;
-    } else {
-      this.header = null;
-      root.add(this.titleText(panel.title, unit, inner, y));
+    if (panel.id !== 'title') {
+      root.add(this.titleRow(panel.title, unit, inner, y));
       y += TITLE_BLOCK * unit;
     }
     y = this.buildStats(root, panel, { left: left + PAD * unit, width: inner, y, unit });
-    const height = itemHeight(panel) * unit;
-    panel.items.forEach((_item, index) => {
+    const height = itemHeightAt(panel, unit);
+    for (let index = 0; index < panel.items.length; index++) {
       const rect = { x: left + PAD * unit, y: y + index * (height + ITEM_GAP * unit), width: inner, height };
       this.addItem(root, panel, index, rect, unit);
-    });
-    if (panel.note)
-      this.buildStamp(root, panel.note, { x: size.width / 2 - (STAMP_RADIUS + 8) * unit, y: top - 4 * unit }, unit);
+    }
+    if (panel.note) this.buildStamp(root, panel.note, { x: size.width / 2 - STAMP_INSET * unit, y: top }, unit);
   }
 
-  private titleText(title: string, unit: number, maxWidth: number, y: number): Text {
+  /** The title as one text per word with real gaps between them, shrunk to fit `maxWidth`. */
+  private titleRow(title: string, unit: number, maxWidth: number, y: number): Container {
     const { palette } = this.options;
     const size = TITLE_PX * unit;
-    const text = this.scene.add.text(
-      0,
-      y + (TITLE_BLOCK * unit) / 2 - 4 * unit,
-      title,
-      popStyle(palette, size, palette.game.p),
+    const words = title
+      .split(' ')
+      .map((word) => this.scene.add.text(0, 0, word, popStyle(palette, size, palette.game.p)).setOrigin(0, 0.5));
+    const offsets = wordOffsets(
+      words.map((word) => word.width),
+      size,
     );
-    text.setOrigin(0.5);
-    fitWidth(text, maxWidth, (scale) => text.setStyle(popStyle(palette, size * scale, palette.game.p)));
-    return text;
+    for (const [index, word] of words.entries()) word.setX(offsets[index] ?? 0);
+    const row = this.scene.add.container(0, y + (TITLE_BLOCK * unit) / 2 - 4 * unit, words);
+    const last = words[words.length - 1];
+    const total = last ? last.x + last.width - (words[0]?.x ?? 0) : 0;
+    if (total > maxWidth) row.setScale(maxWidth / total);
+    return row;
   }
 
   /** Lays the stats out in a grid and returns the y below them. */
@@ -293,22 +253,20 @@ export class PanelView {
     const { palette } = this.options;
     const { unit } = spot;
     const columns = statColumns(panel);
-    const cell = spot.width / columns;
-    panel.stats.forEach((stat, index) => {
-      const x = spot.left + (index % columns) * cell + cell / 2;
-      const y = spot.y + Math.floor(index / columns) * STAT_ROW * unit;
+    for (const [index, stat] of panel.stats.entries()) {
+      const at = statCell(index, columns, spot);
       const numberPx = STAT_NUMBER_PX * unit;
       const number = this.scene.add
-        .text(x, y + 16 * unit, stat.value, popStyle(palette, numberPx, palette.game.y))
+        .text(at.x, at.numberY, stat.value, popStyle(palette, numberPx, palette.game.y))
         .setOrigin(0.5);
-      fitWidth(number, cell - 8 * unit, (scale) =>
+      fitWidth(number, at.width - 8 * unit, (scale) =>
         number.setStyle(popStyle(palette, numberPx * scale, palette.game.y)),
       );
       const label = this.scene.add
-        .text(x, y + 46 * unit, stat.label, labelStyle(palette, STAT_LABEL_PX * unit))
+        .text(at.x, at.labelY, stat.label, labelStyle(palette, STAT_LABEL_PX * unit))
         .setOrigin(0.5);
       root.add([number, label]);
-    });
+    }
     const rows = Math.ceil(panel.stats.length / columns);
     return spot.y + (rows > 0 ? rows * STAT_ROW + STAT_GAP : 0) * unit;
   }
@@ -316,27 +274,24 @@ export class PanelView {
   /** The tutorial strip: the prompt on the left, a skip button on the right. */
   private buildStrip(root: Container, panel: Panel, area: Rect): void {
     const { palette } = this.options;
-    const unit = Math.min(this.current?.layout.viewport.pixelRatio ?? 1, area.height / 56);
+    const { unit, skip, promptWidth } = stripLayout(area, this.current?.layout.viewport.pixelRatio ?? 1);
     this.unit = unit;
     const body = this.scene.add.graphics();
     body.fillStyle(palette.ink).fillRect(area.x + 5 * unit, area.y + 5 * unit, area.width, area.height);
     body.fillStyle(palette.paper).fillRect(area.x, area.y, area.width, area.height);
     body.lineStyle(Math.max(2, BORDER * unit), palette.ink).strokeRect(area.x, area.y, area.width, area.height);
-    const skipWidth = STRIP_SKIP_WIDTH * unit;
     const prompt = this.scene.add.text(area.x + 14 * unit, area.y + area.height / 2, panel.title, {
       ...labelStyle(palette, 17 * unit),
-      wordWrap: { width: area.width - skipWidth - 36 * unit },
+      wordWrap: { width: promptWidth },
     });
     prompt.setOrigin(0, 0.5);
     root.add([body, prompt]);
-    const height = Math.min(44 * unit, area.height - 8 * unit);
-    const rect = {
-      x: area.x + area.width - skipWidth - 8 * unit,
-      y: area.y + (area.height - height) / 2,
-      width: skipWidth,
-      height,
-    };
+    const rect = skip;
     for (let index = 0; index < panel.items.length; index++) this.addItem(root, panel, index, rect, unit);
+  }
+
+  private itemTextPx(): number {
+    return this.current?.mode === 'screen' ? MENU_ITEM_PX : OVERLAY_ITEM_PX;
   }
 
   /** One sticker button: label left, optional hint under it, value right in pink, and a tap zone. */
@@ -349,7 +304,7 @@ export class PanelView {
     const textX = 14 * unit;
     const labelY = item.hint ? rect.height * 0.36 : rect.height / 2;
     const label = this.scene.add
-      .text(textX, labelY, item.label, labelStyle(palette, ITEM_TEXT_PX * unit))
+      .text(textX, labelY, item.label, labelStyle(palette, this.itemTextPx() * unit))
       .setOrigin(0, 0.5);
     box.add([face, label]);
     if (item.hint) {
@@ -362,7 +317,7 @@ export class PanelView {
     let valueText: Text | null = null;
     if (item.value) {
       const value = this.scene.add.text(rect.width - textX, rect.height / 2, item.value, {
-        ...labelStyle(palette, ITEM_TEXT_PX * unit),
+        ...labelStyle(palette, this.itemTextPx() * unit),
         color: css(palette.game.p),
       });
       valueText = value;
@@ -424,11 +379,7 @@ export class PanelView {
     const { palette } = this.options;
     const stamp = this.scene.add.container(at.x, at.y).setRotation(-0.16);
     const burst = this.scene.add.graphics();
-    const points = Array.from({ length: 24 }, (_, index) => {
-      const radius = (index % 2 === 0 ? STAMP_RADIUS : STAMP_RADIUS * 0.8) * unit;
-      const angle = (index / 24) * Math.PI * 2;
-      return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-    });
+    const points = starburstPoints(STAMP_RADIUS * unit);
     for (const [shift, colour] of [
       [3 * unit, palette.ink],
       [0, palette.game.y],
@@ -441,9 +392,11 @@ export class PanelView {
     tracePolygon(burst, points, 0);
     burst.strokePath();
     const text = this.scene.add.text(0, 0, note, {
-      ...popStyle(palette, 15 * unit, palette.game.p),
+      fontFamily: DISPLAY_FONT,
+      fontSize: `${Math.round(17 * unit)}px`,
+      color: css(palette.ink),
       align: 'center',
-      wordWrap: { width: STAMP_RADIUS * 1.3 * unit },
+      wordWrap: { width: STAMP_RADIUS * 1.4 * unit },
     });
     stamp.add([burst, text.setOrigin(0.5)]);
     root.add(stamp);
