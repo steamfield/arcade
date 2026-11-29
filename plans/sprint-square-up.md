@@ -268,6 +268,7 @@ Lane a is one lane although it is large: its modules form one state machine with
 
 Demo: title with Solo and Settings, difficulty pick, the first-board tutorial once, pause, level and game-over panels with best scores, settings (pace, ghost, music track, sound, reduced motion, high contrast), on a phone and a desktop.
 Depends on: phase 1
+Scaffold: 05f5ce78d3348164e5ba1ba309a58fafe140a4b7
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
