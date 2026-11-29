@@ -11,9 +11,19 @@ import { linkCells, parseGrid } from '../logic/grid.ts';
 import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import type { CellPos, Colour, Grid } from '../logic/types.ts';
+import type { Panel } from './panels.ts';
 
 /** Every stage name `stagedMatch` knows. */
-export const STAGES = ['kit', 'clearing'] as const;
+export const STAGES = [
+  'kit',
+  'clearing',
+  'title',
+  'difficulty',
+  'settings',
+  'paused',
+  'levelClear',
+  'gameOver',
+] as const;
 
 /** A name from `STAGES`. */
 export type StageName = (typeof STAGES)[number];
@@ -67,7 +77,7 @@ const CLEARING_COLS = [0, 1, 2, 3];
 
 /** The frozen solo match for a stage, emitting nothing. */
 export function stagedMatch(stage: StageName, events: EventSink<GameEvent>): Match {
-  const seat = stage === 'kit' ? kitPlayfield(events) : clearingPlayfield(events);
+  const seat = stage === 'clearing' ? clearingPlayfield(events) : kitPlayfield(events);
   return {
     config: {
       mode: 'solo',
@@ -140,4 +150,115 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
     resolution: null,
     junkDue: 0,
   };
+}
+
+/** The scene a stage shows on, and its frozen panel when it has one. Hand-written so captures need no flow. */
+export function stagedPanel(stage: StageName): { scene: 'menu' | 'play'; panel: Panel | null } {
+  switch (stage) {
+    case 'title':
+      return {
+        scene: 'menu',
+        panel: {
+          id: 'title',
+          title: 'square up',
+          stats: [],
+          items: [
+            { id: 'solo', label: 'solo' },
+            { id: 'settings', label: 'settings' },
+          ],
+          cursor: 0,
+        },
+      };
+    case 'difficulty':
+      return {
+        scene: 'menu',
+        panel: {
+          id: 'difficulty',
+          title: 'pick a pace',
+          stats: [],
+          items: [
+            { id: 'chill', label: 'chill', value: 'level 1, low', hint: 'best 4,200' },
+            { id: 'fresh', label: 'fresh', value: 'level 4, low' },
+            { id: 'fly', label: 'fly', value: 'level 7, medium', hint: 'best 12,450' },
+            { id: 'rad', label: 'rad', value: 'level 10, medium' },
+            { id: 'wicked', label: 'wicked', value: 'level 14, high' },
+            { id: 'gnarly', label: 'gnarly', value: 'level 18, high' },
+          ],
+          cursor: 2,
+        },
+      };
+    case 'settings':
+      return {
+        scene: 'menu',
+        panel: {
+          id: 'settings',
+          title: 'settings',
+          stats: [],
+          items: [
+            { id: 'pace', label: 'pace', value: 'classic' },
+            { id: 'ghost', label: 'ghost', value: 'on' },
+            { id: 'track', label: 'music', value: 'track a' },
+            { id: 'sound', label: 'sound', value: 'on' },
+            { id: 'reducedMotion', label: 'reduced motion', value: 'off' },
+            { id: 'highContrast', label: 'high contrast', value: 'off' },
+            { id: 'tutorial', label: 'show tutorial' },
+            { id: 'back', label: 'back' },
+          ],
+          cursor: 2,
+        },
+      };
+    case 'paused':
+      return {
+        scene: 'play',
+        panel: {
+          id: 'pause',
+          title: 'paused',
+          stats: [],
+          items: [
+            { id: 'resume', label: 'resume' },
+            { id: 'retry', label: 'retry' },
+            { id: 'quit', label: 'quit' },
+          ],
+          cursor: 0,
+        },
+      };
+    case 'levelClear':
+      return {
+        scene: 'play',
+        panel: {
+          id: 'levelClear',
+          title: 'level 7 clear',
+          stats: [
+            { label: 'triangles', value: '32' },
+            { label: 'best chain', value: 'x3' },
+            { label: 'time', value: '2:41' },
+          ],
+          items: [{ id: 'next', label: 'next level' }],
+          cursor: 0,
+        },
+      };
+    case 'gameOver':
+      return {
+        scene: 'play',
+        panel: {
+          id: 'gameOver',
+          title: 'game over',
+          note: 'new best',
+          stats: [
+            { label: 'score', value: '12,400' },
+            { label: 'level', value: '9' },
+            { label: 'best chain', value: 'x4' },
+            { label: 'time', value: '6:08' },
+          ],
+          items: [
+            { id: 'retry', label: 'retry' },
+            { id: 'difficulty', label: 'change difficulty' },
+            { id: 'title', label: 'title' },
+          ],
+          cursor: 0,
+        },
+      };
+    default:
+      return { scene: 'play', panel: null };
+  }
 }

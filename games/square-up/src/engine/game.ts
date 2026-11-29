@@ -12,6 +12,7 @@ import { createAudio } from './audio/index.ts';
 import { debugState, debugSummary } from './debug.ts';
 import type { Viewport } from './layout.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
+import { MenuScene } from './scenes/menu.ts';
 import { PlayScene } from './scenes/play.ts';
 import { PALETTE, paletteFor } from './view/palette.ts';
 import { loadFonts } from './view/pop-text.ts';
@@ -83,7 +84,7 @@ function createPhaserGame(ctx: GameContext, rt: Runtime, viewport: () => Viewpor
     backgroundColor: PALETTE.sky,
     banner: false,
     scale: { mode: Phaser.Scale.NONE },
-    scene: [new BootScene(rt), new PlayScene(rt, viewport)],
+    scene: [new BootScene(rt), new MenuScene(rt, viewport), new PlayScene(rt, viewport)],
   });
 }
 

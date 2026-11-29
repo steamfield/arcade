@@ -189,6 +189,7 @@ The scaffold implements `types.ts`, `events.ts`, `grid.ts`, `scoring.ts`, `speed
 ### Phase 1: Solo board playable with the look and sound (MVP)
 
 Scaffold: 3b49f8e644bd59829a055518fcf3a0b46f5ad01e
+Tag: square-up-phase-1
 Demo: `pnpm arcade dev square-up`, open `/games/square-up/`: a level starts at once, pairs fall, lines and chains clear with the 90s look, sound plays, clearing the board starts the next level and topping out restarts. `pnpm arcade see square-up --mobile --query stage=kit` matches the phone mock.
 
 Test cases (logic; the scaffold's test-writing lane turns each into one Vitest case with inline ASCII boards):

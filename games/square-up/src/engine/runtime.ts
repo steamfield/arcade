@@ -18,11 +18,12 @@ import { NEW_GAME, type SaveData, type Settings } from '../logic/save.ts';
 import { mixSeed } from '../logic/seeds.ts';
 import { COLS, type Grid, type Intent, ROWS } from '../logic/types.ts';
 import type { AudioPort } from './audio/index.ts';
-import { type StageName, stagedMatch, stageFor } from './capture-stages.ts';
+import { type StageName, stagedMatch, stagedPanel, stageFor } from './capture-stages.ts';
 import { input } from './input.ts';
+import type { Panel } from './panels.ts';
 
 /** Phaser scene keys, one per screen. */
-export type SceneKey = 'boot' | 'play';
+export type SceneKey = 'boot' | 'menu' | 'play';
 
 /** Events the engine adds on top of the logic's. */
 export type EngineEvent =
@@ -66,6 +67,8 @@ export class Runtime {
   save: SaveData | null;
   /** The stage the current match was built from, or null for a real match. A staged match is frozen. */
   stage: StageName | null = null;
+  /** The menu on the menu scene, or the overlay on the play scene; null when there is none. */
+  panel: Panel | null = null;
   readonly ctx: GameContext;
 
   private readonly saves: SaveStore<SaveData>;
@@ -142,8 +145,16 @@ export class Runtime {
           this.events,
         );
     this.audio.setTrack(this.settings.track === 'off' ? null : this.settings.track);
-    this.goTo('play');
+    const staged = this.stage ? stagedPanel(this.stage) : { scene: 'play' as const, panel: null };
+    this.panel = staged.panel;
+    this.goTo(staged.scene);
   }
+
+  /** A pointer tap on the panel's item at `index`: moves the cursor there and confirms. */
+  press(_index: number): void {}
+
+  /** Opens the pause panel during play, or closes it. */
+  togglePause(): void {}
 
   /** Makes `data` the current save and starts a solo match from it, as when a save fixture is loaded. */
   loadSave(data: SaveData): void {
