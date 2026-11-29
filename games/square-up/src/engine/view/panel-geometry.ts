@@ -29,6 +29,10 @@ const OVERLAY_WIDTH_OVER_BOARD = 1.3;
 const ITEM_HEIGHT = 48;
 const ITEM_HEIGHT_WITH_HINT = 58;
 const TOUCH_INSET = 56;
+const TOUCH_CLEARANCE = 8;
+const STICKER_SHADOW_PX = 8;
+const STRIP_TOP = 4;
+const STRIP_SHADOW = 5;
 /** CSS pixels the touch controls cover at the bottom; mirrors `TOUCH_RESERVE` in layout.ts. */
 const TOUCH_RESERVE = 172;
 const LOGO_WIDTH = 520;
@@ -50,6 +54,30 @@ export interface TitleStack {
   stickerCentre: { x: number; y: number };
 }
 
+/**
+ * Where the tutorial strip goes. In portrait it spans the band above the board, starting right of
+ * the pause button on touch. In landscape it is no wider than the board and ends a quarter cell
+ * above the board's frame, so it never covers the board or the HUD cards beside it.
+ */
+function stripArea(layout: Layout, board: Rect & { cell: number }, unit: number): Rect {
+  const { width, touch } = layout.viewport;
+  const margin = SCREEN_MARGIN * unit;
+  const top = STRIP_TOP * unit;
+  if (!layout.portrait) {
+    const bottom = board.y - board.cell / 4 - STRIP_SHADOW * unit;
+    return { x: board.x, y: top, width: board.width, height: Math.max(0, bottom - top) };
+  }
+  const left = touch ? TOUCH_INSET * unit : margin;
+  const stripWidth = Math.min(width - left - margin, 640 * unit);
+  const stripMargin = 6 * unit;
+  return {
+    x: (width - stripWidth + left - margin) / 2,
+    y: stripMargin,
+    width: stripWidth,
+    height: Math.max(0, board.y - 2 * stripMargin),
+  };
+}
+
 /** The region a panel may use, in canvas pixels. */
 export function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
   const { width, height, touch } = layout.viewport;
@@ -60,16 +88,11 @@ export function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
     const wide = Math.min(board.width * OVERLAY_WIDTH_OVER_BOARD, width - 2 * margin);
     return { x: board.x + (board.width - wide) / 2, y: board.y + inset, width: wide, height: board.height - 2 * inset };
   }
-  if (mode === 'strip' && board) {
-    const left = touch ? TOUCH_INSET * unit : margin;
-    const stripWidth = Math.min(width - left - margin, 640 * unit);
-    const stripMargin = 6 * unit;
-    return {
-      x: (width - stripWidth + left - margin) / 2,
-      y: stripMargin,
-      width: stripWidth,
-      height: Math.max(0, board.y - 2 * stripMargin),
-    };
+  if (mode === 'strip' && board) return stripArea(layout, board, unit);
+  if (touch) {
+    // The sticker and its hard shadow end above the touch controls, with a gap.
+    const bottomClear = (TOUCH_RESERVE + TOUCH_CLEARANCE + STICKER_SHADOW_PX) * unit;
+    return { x: margin, y: margin, width: width - 2 * margin, height: height - margin - bottomClear };
   }
   return { x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin };
 }
@@ -116,7 +139,8 @@ export function stickerSize(panel: Panel, area: Rect, unit: number, mode: PanelM
 export function titleStack(layout: Layout, sticker: StickerSize): TitleStack {
   const { width, height, pixelRatio, touch } = layout.viewport;
   const top = SCREEN_MARGIN * pixelRatio;
-  const bottom = height - (touch ? TOUCH_RESERVE : SCREEN_MARGIN) * pixelRatio;
+  const bottomClear = touch ? TOUCH_RESERVE + TOUCH_CLEARANCE + STICKER_SHADOW_PX : SCREEN_MARGIN;
+  const bottom = height - bottomClear * pixelRatio;
   const logoWidth = Math.min(width * LOGO_PHONE_SHARE, LOGO_WIDTH * pixelRatio);
   const logoHeight = logoWidth * LOGO_HEIGHT_OVER_WIDTH;
   const gap = LOGO_GAP * pixelRatio;

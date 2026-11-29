@@ -49,6 +49,7 @@ export class PlayScene extends Phaser.Scene {
     if (match !== this.built) this.build();
     this.relayout(match);
     this.panelView?.show(this.rt.panel);
+    const tutorial = this.rt.panel?.id === 'tutorial';
     const drained = this.rt.events.drain(this.eventCursor);
     this.eventCursor = drained.cursor;
     const events = gameEvents(drained.events);
@@ -57,6 +58,7 @@ export class PlayScene extends Phaser.Scene {
     match.seats.forEach((pf, seat) => {
       this.boards[seat]?.onEvents(events);
       this.boards[seat]?.sync(pf);
+      this.huds[seat]?.setStatsHidden(tutorial);
       this.huds[seat]?.sync(match);
     });
   }
