@@ -95,7 +95,7 @@ function routeJunk(match: Match): void {
     const receiver = match.seats[receiverSeat] as Playfield;
     for (const batch of batches) {
       receiver.inbox.push(batch);
-      match.events.emit({ type: 'junk.queued', seat: receiverSeat, colours: batch.colours });
+      match.events.emit({ type: 'junk.queued', seat: receiverSeat, colours: [...batch.colours] });
     }
   });
 }
@@ -112,13 +112,14 @@ function endSoloLevel(match: Match, seat: Playfield): void {
 }
 
 /**
- * Versus: the game goes to the seat that cleared, or to the other seat when one topped out. Both
- * finishing on one tick is a draw.
+ * Versus: the game goes to the seat that cleared, or to the other seat when one topped out. When
+ * both finish on one tick, a clear beats a top-out, and two of the same outcome are a draw.
  */
 function gameWinner(finished: readonly Playfield[]): number | null {
+  const clearers = finished.filter((seat) => seat.phase === 'cleared');
+  if (clearers.length === 1) return (clearers[0] as Playfield).config.seat;
   if (finished.length !== 1) return null;
-  const [seat] = finished as [Playfield];
-  return seat.phase === 'cleared' ? seat.config.seat : 1 - seat.config.seat;
+  return 1 - (finished[0] as Playfield).config.seat;
 }
 
 function endVersusGame(match: Match, finished: readonly Playfield[]): void {
@@ -142,13 +143,14 @@ function endVersusGame(match: Match, finished: readonly Playfield[]): void {
 
 /**
  * Advances every seat one tick with its intent, moves junk from each outbox to the other seat's
- * inbox, and ends the game when a seat clears its board or tops out. Does nothing unless `playing`.
+ * inbox, and ends the game when a seat clears its board or tops out. Replica seats are skipped:
+ * only their records advance them. Does nothing unless `playing`.
  */
 export function stepMatch(match: Match, intents: readonly Intent[]): void {
   if (match.status !== 'playing') return;
   match.tick += 1;
   match.seats.forEach((seat, index) => {
-    stepPlayfield(seat, intents[index] ?? NO_INTENT);
+    if (!seat.config.replica) stepPlayfield(seat, intents[index] ?? NO_INTENT);
   });
   routeJunk(match);
   const finished = match.seats.filter((seat) => seat.phase === 'cleared' || seat.phase === 'toppedOut');

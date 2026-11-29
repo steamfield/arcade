@@ -1,18 +1,18 @@
 /**
  * What follows a lock: writing the pair onto the board, then clearing lines, letting squares fall,
- * counting the chain, scoring, sending junk and landing queued junk. Each step exists once and is
- * called both by the ticked playfield, which waits between steps, and by the instant path a replica
- * uses, so the two cannot disagree about the result.
+ * counting the chain, scoring, sending junk and landing queued junk. `nextSettleStep` is the one
+ * place that orders these steps; the ticked playfield walks it with a wait before each step's
+ * completion, and the instant paths (`settleLock`, the replica) walk it with no waiting, so the
+ * paths cannot disagree about the result.
  */
-
 import { enterNextPair } from './active.ts';
 import type { ClearedCell } from './events.ts';
 import { cellAt, setCell } from './grid.ts';
 import { hashPlayfield } from './hash.ts';
 import { junkColumns, junkFor } from './junk.ts';
-import { fits, pairCells } from './pair.ts';
+import { canRest, pairCells } from './pair.ts';
 import type { Playfield } from './playfield.ts';
-import { fallStep, findLines, removeCells } from './resolve.ts';
+import { canFall, fallStep, findLines, removeCells } from './resolve.ts';
 import { trianglePoints } from './scoring.ts';
 import { type CellPos, COLS, type Colour, type FinishRecord, type MoveRecord, type Placement } from './types.ts';
 
@@ -28,6 +28,12 @@ export interface Resolution {
   /** Triangles cleared so far, which sets what the next one scores. */
   triangles: number;
 }
+
+/**
+ * The next thing that happens after a lock: squares falling a row, a clear, a queued junk batch
+ * landing, the next pair entering, or nothing because the playfield has ended or has a pair in play.
+ */
+export type SettleStep = 'fall' | 'clear' | 'junk' | 'spawn' | 'done';
 
 /** True once the playfield has cleared its board or topped out. */
 export function isFinished(pf: Playfield): boolean {
@@ -49,17 +55,51 @@ export function lockPair(pf: Playfield, at: Placement, hard: boolean): void {
   const bothOnBoard = halves.every((half) => half.row >= 0);
   for (const half of halves) {
     if (half.row < 0) continue;
-    setCell(pf.grid, half.col, half.row, {
-      kind: 'square',
-      colour: half.colour,
-      link: bothOnBoard ? half.link : 'none',
-    });
+    const link = bothOnBoard ? half.link : 'none';
+    setCell(pf.grid, half.col, half.row, { kind: 'square', colour: half.colour, link });
   }
   pf.active = null;
   pf.piecesLocked += 1;
   pf.chain = 0;
   const move: LockedMove = { index, ...at, tick: pf.tick, junkApplied: pf.junkApplied };
   pf.resolution = { move, lineColours: [], triangles: 0 };
+}
+
+/**
+ * Decides the next step after a lock and does whatever happens at its start: a clear emits its
+ * events and marks its cells, and a stable board with no lines ends the resolution. The caller
+ * completes the step with `completeSettleStep`, at once or after the step's wait.
+ */
+export function nextSettleStep(pf: Playfield): SettleStep {
+  if (isFinished(pf) || pf.active) return 'done';
+  if (pf.resolution) {
+    if (canFall(pf.grid)) return 'fall';
+    if (startClearStep(pf, pf.resolution)) return 'clear';
+    finishResolution(pf, pf.resolution);
+    if (isFinished(pf)) return 'done';
+  }
+  return pf.junkDue > 0 && pf.inbox.length > 0 ? 'junk' : 'spawn';
+}
+
+/** Finishes a step `nextSettleStep` started. */
+export function completeSettleStep(pf: Playfield, step: Exclude<SettleStep, 'done'>): void {
+  if (step === 'fall') fallStep(pf.grid);
+  else if (step === 'clear') finishClearStep(pf);
+  else if (step === 'junk') dropBatch(pf);
+  else spawnOrTopOut(pf);
+}
+
+/**
+ * Runs falls and clears with no waiting until the board is stable with no lines.
+ *
+ * @returns The step that follows: a junk batch, the next spawn, or done.
+ */
+export function resolveBoard(pf: Playfield): 'junk' | 'spawn' | 'done' {
+  for (;;) {
+    const step = nextSettleStep(pf);
+    if (step !== 'fall' && step !== 'clear') return step;
+    completeSettleStep(pf, step);
+  }
 }
 
 function clearedCell(pf: Playfield, pos: CellPos): ClearedCell {
@@ -73,10 +113,9 @@ function clearedCell(pf: Playfield, pos: CellPos): ClearedCell {
  * `chain.step` (from the second step on) and one `line.cleared` per line, and marks their cells
  * as clearing.
  *
- * @returns False when the board has no lines, which ends the resolution's clearing.
+ * @returns False when the board has no lines.
  */
-export function startClearStep(pf: Playfield): boolean {
-  const resolution = currentResolution(pf);
+function startClearStep(pf: Playfield, resolution: Resolution): boolean {
   const lines = findLines(pf.grid);
   if (lines.length === 0) return false;
   pf.chain += 1;
@@ -95,8 +134,9 @@ export function startClearStep(pf: Playfield): boolean {
 }
 
 /** Removes the clearing cells and scores their triangles on the resolution's ladder. */
-export function finishClearStep(pf: Playfield): void {
-  const resolution = currentResolution(pf);
+function finishClearStep(pf: Playfield): void {
+  const resolution = pf.resolution;
+  if (!resolution) throw new Error(`finishClearStep: seat ${pf.config.seat} is not resolving a move or junk batch`);
   const triangles = removeCells(pf.grid, pf.clearing);
   for (let i = 0; i < triangles; i++) {
     resolution.triangles += 1;
@@ -107,49 +147,42 @@ export function finishClearStep(pf: Playfield): void {
 }
 
 /**
- * Ends the resolution once the board is stable with no lines. A move emits `move.settled`, sends
+ * Ends a resolution once the board is stable with no lines. A move emits `move.settled`, sends
  * junk for two or more lines, and fixes how many queued batches land before the next spawn. Then,
  * with no triangles left, the playfield is cleared.
- *
- * @returns The move's record, or null when the resolution was a junk batch.
  */
-export function finishResolution(pf: Playfield): MoveRecord | null {
-  const { move, lineColours, triangles } = currentResolution(pf);
-  pf.resolution = undefined;
+function finishResolution(pf: Playfield, { move, lineColours, triangles }: Resolution): void {
+  pf.resolution = null;
   pf.chain = 0;
-  let record: MoveRecord | null = null;
   if (move) {
     const seat = pf.config.seat;
-    record = { ...move, hash: hashPlayfield(pf) };
+    const record: MoveRecord = { ...move, hash: hashPlayfield(pf) };
     pf.events.emit({ type: 'move.settled', seat, record, lines: lineColours.length, triangles });
     const batch = junkFor(lineColours);
     if (batch) {
       pf.outbox.push(batch);
-      pf.events.emit({ type: 'junk.sent', seat, colours: batch.colours });
+      pf.events.emit({ type: 'junk.sent', seat, colours: [...batch.colours] });
     }
     pf.junkDue = pf.inbox.length;
   }
   if (pf.trianglesLeft === 0) finish(pf, 'cleared');
-  return record;
-}
-
-/** True when a queued batch is due to land before the next spawn. */
-export function junkWaiting(pf: Playfield): boolean {
-  return (pf.junkDue ?? 0) > 0 && pf.inbox.length > 0;
 }
 
 /**
  * Lands the oldest inbox batch: one loose square at row 0 of each of its columns, skipped where
- * that cell is taken. Emits `junk.dropped` and starts resolving the batch on a fresh scoring ladder.
+ * that cell is taken (the column is still drawn). Emits `junk.dropped` and starts resolving the
+ * batch on a fresh scoring ladder.
  *
- * @throws {Error} When the inbox is empty.
+ * @throws {Error} When the inbox is empty or the batch is not 2 to 4 squares; the inbox is left as it was.
  */
 export function dropBatch(pf: Playfield): void {
-  const batch = pf.inbox.shift();
+  const batch = pf.inbox[0];
   if (!batch) throw new Error(`dropBatch: seat ${pf.config.seat} has no junk queued`);
+  const drawn = junkColumns(batch.colours.length, pf.junk);
+  pf.inbox.shift();
   const columns: number[] = [];
   const colours: Colour[] = [];
-  junkColumns(batch.colours.length, pf.junk).forEach((col, i) => {
+  drawn.forEach((col, i) => {
     const colour = batch.colours[i] as Colour;
     if (cellAt(pf.grid, col, 0)) return;
     setCell(pf.grid, col, 0, { kind: 'square', colour, link: 'none' });
@@ -157,7 +190,7 @@ export function dropBatch(pf: Playfield): void {
     colours.push(colour);
   });
   pf.junkApplied += 1;
-  pf.junkDue = Math.max(0, (pf.junkDue ?? 0) - 1);
+  pf.junkDue = Math.max(0, pf.junkDue - 1);
   pf.chain = 0;
   pf.resolution = { move: null, lineColours: [], triangles: 0 };
   pf.events.emit({ type: 'junk.dropped', seat: pf.config.seat, columns, colours });
@@ -185,45 +218,20 @@ export function spawnOrTopOut(pf: Playfield): void {
 }
 
 /**
- * Runs the current resolution to its end with no waiting: falls, clears and chain steps until the
- * board is stable with no lines, then `finishResolution`.
- *
- * @returns The move's record, or null for a junk batch.
- */
-export function resolveNow(pf: Playfield): MoveRecord | null {
-  for (;;) {
-    while (fallStep(pf.grid));
-    if (!startClearStep(pf)) break;
-    finishClearStep(pf);
-  }
-  return finishResolution(pf);
-}
-
-/** Lands one queued batch and resolves it with no waiting. */
-export function landBatchNow(pf: Playfield): void {
-  dropBatch(pf);
-  resolveNow(pf);
-}
-
-/**
  * Places the playfield's active pair at `at` and resolves everything it causes with no waiting:
  * clears, falls, chains, score, `move.settled`, then queued junk, then the next spawn or a final
  * phase. Emits the same events the ticked path would.
  *
- * @throws {Error} When there is no active pair or the placement does not fit the board.
+ * @throws {Error} When there is no active pair, or the placement does not fit, could still fall,
+ * or has no half on the board.
  */
 export function settleLock(pf: Playfield, at: Placement): void {
   if (!pf.active) throw new Error(`settleLock: seat ${pf.config.seat} has no pair in play`);
-  if (!fits(pf.grid, at)) {
-    throw new Error(`settleLock: placement (${at.col}, ${at.row}, ${at.orientation}) does not fit the board`);
+  if (!canRest(pf.grid, at)) {
+    throw new Error(
+      `settleLock: placement (${at.col}, ${at.row}, ${at.orientation}) must fit, rest on something and be on the board`,
+    );
   }
   lockPair(pf, at, false);
-  resolveNow(pf);
-  while (!isFinished(pf) && junkWaiting(pf)) landBatchNow(pf);
-  if (!isFinished(pf)) spawnOrTopOut(pf);
-}
-
-function currentResolution(pf: Playfield): Resolution {
-  if (!pf.resolution) throw new Error(`settle: seat ${pf.config.seat} is not resolving a move or junk batch`);
-  return pf.resolution;
+  for (let step = nextSettleStep(pf); step !== 'done'; step = nextSettleStep(pf)) completeSettleStep(pf, step);
 }

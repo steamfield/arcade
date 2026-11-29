@@ -9,17 +9,14 @@ import type { GameEvent } from './events.ts';
 import { generateBoard } from './generate.ts';
 import { gridToAscii, setCell } from './grid.ts';
 import { dropRow, pairCells } from './pair.ts';
-import { canFall, fallStep } from './resolve.ts';
 import {
-  dropBatch,
-  finishClearStep,
-  finishResolution,
+  completeSettleStep,
   isFinished,
-  junkWaiting,
   lockPair,
+  nextSettleStep,
   type Resolution,
+  type SettleStep,
   spawnOrTopOut,
-  startClearStep,
 } from './settle.ts';
 import { CLEAR_TICKS, ENTRY_TICKS, FALL_STEP_TICKS } from './speed.ts';
 import type { CellPos, Grid, Intent, JunkBatch, Pace, PairColours, Placement, Speed } from './types.ts';
@@ -42,6 +39,11 @@ export interface PlayfieldConfig {
   junkSeed: number;
   /** Score carried in from earlier levels. Defaults to 0. */
   score?: number;
+  /**
+   * A copy of another browser's board, advanced only by `applyMove` and `applyFinish`, never by
+   * ticks. Defaults to false.
+   */
+  replica?: boolean;
 }
 
 /**
@@ -81,20 +83,14 @@ export interface Playfield {
   junkApplied: number;
   /** Ticks this playfield has been stepped. */
   tick: number;
-  /**
-   * The piece sequence stream. Not readonly because a replica rewinds it when it takes back a
-   * pair it spawned before learning that junk landed first.
-   */
-  sequence: Rng;
+  /** The piece sequence stream. */
+  readonly sequence: Rng;
   /** The junk column stream. */
   readonly junk: Rng;
-  /** The move or junk batch being resolved after a lock; absent otherwise. */
-  resolution?: Resolution;
-  /**
-   * Inbox batches that land before the next spawn: those queued when the last move settled, minus
-   * the ones landed since. Absent counts as 0.
-   */
-  junkDue?: number;
+  /** The move or junk batch being resolved after a lock, or null. */
+  resolution: Resolution | null;
+  /** Inbox batches that land before the next spawn: those queued when the last move settled, minus the ones landed since. */
+  junkDue: number;
 }
 
 /** The fields scenarios and the HUD read. */
@@ -134,79 +130,66 @@ export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameE
     tick: 0,
     sequence,
     junk: createRng(config.junkSeed),
+    resolution: null,
+    junkDue: 0,
   };
   spawnOrTopOut(pf);
   return pf;
 }
 
-/** Puts the playfield in a waiting phase for `ticks` steps. */
-function waitIn(pf: Playfield, phase: 'clearing' | 'settling' | 'entering', ticks: number): void {
-  pf.phase = phase;
-  pf.phaseTimer = ticks;
-}
+/** The phase a step waits in and for how long. A junk batch lands with no wait. */
+const STEP_WAITS: Record<Exclude<SettleStep, 'done' | 'junk'>, { phase: PlayfieldPhase; ticks: number }> = {
+  fall: { phase: 'settling', ticks: FALL_STEP_TICKS },
+  clear: { phase: 'clearing', ticks: CLEAR_TICKS },
+  spawn: { phase: 'entering', ticks: ENTRY_TICKS },
+};
 
-/**
- * Picks the next step of a resolution once the board has changed: squares falling, a clear, or,
- * when the board is stable with no lines, the end of the resolution followed by the next junk
- * batch or the wait before the next pair.
- */
-function continueResolution(pf: Playfield): void {
+/** The step a waiting phase completes when its timer runs out. */
+const PHASE_STEPS: Partial<Record<PlayfieldPhase, Exclude<SettleStep, 'done' | 'junk'>>> = {
+  settling: 'fall',
+  clearing: 'clear',
+  entering: 'spawn',
+};
+
+/** Walks `nextSettleStep` until a step needs waiting for, and starts that wait. */
+function startNextWait(pf: Playfield): void {
   for (;;) {
-    if (canFall(pf.grid)) {
-      waitIn(pf, 'settling', FALL_STEP_TICKS);
-      return;
+    const step = nextSettleStep(pf);
+    if (step === 'done') return;
+    if (step === 'junk') {
+      completeSettleStep(pf, step);
+      continue;
     }
-    if (startClearStep(pf)) {
-      waitIn(pf, 'clearing', CLEAR_TICKS);
-      return;
-    }
-    finishResolution(pf);
-    if (isFinished(pf)) return;
-    if (!junkWaiting(pf)) break;
-    dropBatch(pf);
+    pf.phase = STEP_WAITS[step].phase;
+    pf.phaseTimer = STEP_WAITS[step].ticks;
+    return;
   }
-  waitIn(pf, 'entering', ENTRY_TICKS);
-}
-
-/** True when the phase's wait ran out on this tick. */
-function waitOver(pf: Playfield): boolean {
-  pf.phaseTimer -= 1;
-  return pf.phaseTimer <= 0;
 }
 
 /**
- * Runs this tick's part of the current phase.
+ * Advances the playfield one tick. Does nothing once it is `cleared` or `toppedOut`.
  *
- * @returns True when the board changed in a way the resolution must follow up on.
+ * @throws {Error} When the playfield is a replica, which only records advance.
  */
-function advancePhase(pf: Playfield, intent: Intent): boolean {
-  switch (pf.phase) {
-    case 'falling': {
-      const locked = steerPair(pf, intent);
-      if (locked) lockPair(pf, locked.at, locked.hard);
-      return locked !== null;
-    }
-    case 'clearing':
-      if (!waitOver(pf)) return false;
-      finishClearStep(pf);
-      return true;
-    case 'settling':
-      if (!waitOver(pf)) return false;
-      fallStep(pf.grid);
-      return true;
-    case 'entering':
-      if (waitOver(pf)) spawnOrTopOut(pf);
-      return false;
-    default:
-      return false;
-  }
-}
-
-/** Advances the playfield one tick. Does nothing once it is `cleared` or `toppedOut`. */
 export function stepPlayfield(pf: Playfield, intent: Intent): void {
+  if (pf.config.replica) {
+    throw new Error(`stepPlayfield: seat ${pf.config.seat} is a replica; advance it with applyMove`);
+  }
   if (isFinished(pf)) return;
   pf.tick += 1;
-  if (advancePhase(pf, intent)) continueResolution(pf);
+  if (pf.phase === 'falling') {
+    const locked = steerPair(pf, intent);
+    if (!locked) return;
+    lockPair(pf, locked.at, locked.hard);
+    startNextWait(pf);
+    return;
+  }
+  const step = PHASE_STEPS[pf.phase];
+  if (!step) return;
+  pf.phaseTimer -= 1;
+  if (pf.phaseTimer > 0) return;
+  completeSettleStep(pf, step);
+  startNextWait(pf);
 }
 
 /** Where the pair in play would land if dropped now, or null when there is none. */

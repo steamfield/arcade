@@ -134,14 +134,14 @@ describe('a replica fed move records', () => {
 
   it('follows a scripted game piece for piece, reporting ok and the same hash after each', () => {
     const live = newPlayfield();
-    const liveHashes = playLive(live.pf, PIECES);
+    playLive(live.pf, PIECES);
     const records = recordsOf(live.log);
     expect(records).toHaveLength(PIECES);
 
     const { pf: replica } = newPlayfield();
     records.forEach((record, piece) => {
       expect(applyMove(replica, record), `piece ${piece}`).toEqual({ ok: true });
-      expect(hashPlayfield(replica), `piece ${piece}`).toBe(liveHashes[piece]);
+      expect(hashPlayfield(replica), `piece ${piece}`).toBe(record.hash);
     });
   });
 

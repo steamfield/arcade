@@ -89,6 +89,16 @@ export function rotated(grid: Grid, placement: Placement, dir: 'cw' | 'ccw'): Pl
   return fits(grid, kicked) ? kicked : null;
 }
 
+/**
+ * True when a pair could lock here: it fits, it cannot move down a row, and at least one half is
+ * on the board.
+ */
+export function canRest(grid: Grid, placement: Placement): boolean {
+  if (!fits(grid, placement)) return false;
+  if (fits(grid, { ...placement, row: placement.row + 1 })) return false;
+  return coveredCells(placement).some((cell) => cell.row >= 0);
+}
+
 /** The row the placement would come to rest on if it fell straight down. */
 export function dropRow(grid: Grid, placement: Placement): number {
   let row = placement.row;

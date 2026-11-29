@@ -3,7 +3,7 @@
  * one tick (sideways auto-repeat, rotation, gravity, soft and hard drop) until it locks under
  * Classic or Modern pace.
  */
-import { createRng, type Rng } from '@arcade/core';
+import type { Rng } from '@arcade/core';
 import { dropRow, fits, rotated, shifted } from './pair.ts';
 import type { Playfield } from './playfield.ts';
 import {
@@ -67,7 +67,7 @@ export function spawnPair(pf: Playfield, colours: PairColours): ActivePair {
  * @returns False when a spawn cell is occupied.
  */
 export function enterNextPair(pf: Playfield): boolean {
-  if (!fits(pf.grid, SPAWN)) return false;
+  if (!spawnCellsFree(pf)) return false;
   const colours = pf.next;
   pf.active = spawnPair(pf, colours);
   pf.next = drawPair(pf.sequence);
@@ -77,27 +77,9 @@ export function enterNextPair(pf: Playfield): boolean {
   return true;
 }
 
-/**
- * Takes the pair in play back out as if it had not spawned yet, rewinding the sequence stream. A
- * replica uses this when a move record says junk landed before that pair entered.
- *
- * @throws {Error} When there is no pair in play.
- */
-export function withdrawPair(pf: Playfield): void {
-  if (!pf.active) throw new Error(`withdrawPair: seat ${pf.config.seat} has no pair in play`);
-  pf.next = pf.active.colours;
-  pf.active = null;
-  pf.pieceIndex -= 1;
-  pf.phase = 'entering';
-  pf.phaseTimer = 0;
-  pf.sequence = sequenceAfter(pf.config.sequenceSeed, pf.pieceIndex + 1);
-}
-
-/** The sequence stream after `pairs` draws: the spawned pairs plus the one waiting as next. */
-function sequenceAfter(seed: number, pairs: number): Rng {
-  const sequence = createRng(seed);
-  for (let pair = 0; pair < pairs; pair++) drawPair(sequence);
-  return sequence;
+/** True when the next pair could enter now. */
+export function spawnCellsFree(pf: Playfield): boolean {
+  return fits(pf.grid, SPAWN);
 }
 
 /** -1 for left, 1 for right, 0 when neither or both are held. */
@@ -180,19 +162,31 @@ function applyFall(pf: Playfield, pair: ActivePair, intent: Intent): FallOutcome
   return stepDown(pf, pair);
 }
 
+/** What the pair did this tick that matters to the Modern lock delay. */
+interface TickMotion {
+  /** It slid or turned. */
+  steered: boolean;
+  /** It moved down a row, by gravity or soft drop. */
+  fell: boolean;
+}
+
 /**
- * Modern lock delay for the end of a tick: counts grounded time and the lock timer.
+ * Modern lock delay for the end of a tick: counts grounded time and the lock timer. Moving down
+ * restarts the timer without using one of the piece's restarts, so a pair that lands always gets
+ * the full delay.
  *
  * @returns True when the pair locks this tick.
  */
-function modernLockDue(pf: Playfield, pair: ActivePair, steered: boolean): boolean {
+function modernLockDue(pf: Playfield, pair: ActivePair, motion: TickMotion): boolean {
   const grounded = !fits(pf.grid, { ...pair.placement, row: pair.placement.row + 1 });
   if (!grounded) {
     pair.lockTimer = LOCK_DELAY_TICKS;
     return false;
   }
   pair.groundedTicks += 1;
-  if (steered && pair.lockResets < LOCK_RESETS) {
+  if (motion.fell) {
+    pair.lockTimer = LOCK_DELAY_TICKS;
+  } else if (motion.steered && pair.lockResets < LOCK_RESETS) {
     pair.lockTimer = LOCK_DELAY_TICKS;
     pair.lockResets += 1;
   } else {
@@ -220,5 +214,6 @@ export function steerPair(pf: Playfield, intent: Intent): { at: Placement; hard:
   }
   const fall = applyFall(pf, pair, intent);
   if (!modern) return fall === 'blocked' ? { at: pair.placement, hard: false } : null;
-  return modernLockDue(pf, pair, slid || turned) ? { at: pair.placement, hard: false } : null;
+  const motion = { steered: slid || turned, fell: fall === 'moved' };
+  return modernLockDue(pf, pair, motion) ? { at: pair.placement, hard: false } : null;
 }
