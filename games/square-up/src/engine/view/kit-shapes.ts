@@ -308,3 +308,38 @@ export function drawCheckerStrip(
 export function hasHudPanel(layout: Layout): boolean {
   return !layout.portrait && layout.boards.length === 1;
 }
+
+/**
+ * Adds a paper card to `g` (which the caller clears): an ink hard shadow, the paper face and an ink
+ * border, turned `degrees` about the card's centre. Cards and key caps share it.
+ */
+export function drawCard(
+  g: Graphics,
+  palette: Palette,
+  rect: { x: number; y: number; width: number; height: number },
+  degrees: number,
+  shadow: number,
+  border: number,
+): void {
+  const centreX = rect.x + rect.width / 2;
+  const centreY = rect.y + rect.height / 2;
+  const turn = (degrees * Math.PI) / 180;
+  const halfWidth = rect.width / 2;
+  const halfHeight = rect.height / 2;
+  const corners: Points = [
+    [-halfWidth, -halfHeight],
+    [halfWidth, -halfHeight],
+    [halfWidth, halfHeight],
+    [-halfWidth, halfHeight],
+  ];
+  const turned = (shift: number): Points =>
+    corners.map(([x, y]) => [
+      centreX + shift + x * Math.cos(turn) - y * Math.sin(turn),
+      centreY + shift + x * Math.sin(turn) + y * Math.cos(turn),
+    ]);
+  fillPolygon(g, turned(shadow), palette.ink);
+  fillPolygon(g, turned(0), palette.paper);
+  g.lineStyle(border, palette.ink);
+  polygonPath(g, turned(0));
+  g.strokePath();
+}

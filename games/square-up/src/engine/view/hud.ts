@@ -7,7 +7,7 @@
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
 import type { Layout, Rect } from '../layout.ts';
-import { hasHudPanel } from './kit-shapes.ts';
+import { drawCard, hasHudPanel } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
 
@@ -27,13 +27,33 @@ const PAIR_DEPTH = 11;
 const TEXT_DEPTH = 12;
 const COUNT_UP_MS = 450;
 const POP_SCALE = 0.25;
-/** Share of the HUD rectangle's height a number takes in a row, and of one stat's slot when stacked. */
+/** Share of the HUD rectangle's height a number takes when the stats sit in a row. */
 const ROW_NUMBER_SHARE = 0.3;
-const STACK_NUMBER_SHARE = 0.34;
-const LABEL_TO_NUMBER = 0.4;
+const ROW_LABEL_TO_NUMBER = 0.4;
 const MIN_LABEL_CSS_PX = 11;
-const STAT_COUNT = 3;
-const CARD_SHADOW = 6;
+/** The desktop card's measurements in mock units (a 48px cell); multiply by `unit` for pixels. */
+const CELL_IN_MOCK = 48;
+const CARD_SHADOW = 8;
+const CARD_BORDER = 3;
+const STAT_INSET = { x: 18, y: 20 };
+const STAT_STEP = 80;
+const STAT_NUMBER_PX = 34;
+const STAT_LABEL_PX = 13;
+const NEXT_PAIR_INSET = 12;
+const NEXT_PAIR_SIZE = 38;
+const NEXT_LABEL_TOP = 64;
+/** The key legend under the cards: rows 46 apart, 58 below the stats card, caps 30 square. */
+const LEGEND_TOP = 58;
+const LEGEND_STEP = 46;
+const LEGEND_KEY = 30;
+const LEGEND_LABEL_X = 44;
+const LEGEND: readonly (readonly [string, string])[] = [
+  ['\u2190', 'move left'],
+  ['\u2192', 'move right'],
+  ['\u2193', 'fall faster'],
+  ['Z', 'turn left'],
+  ['X', 'turn right'],
+];
 
 /** One number with its label that counts up to new values. */
 class Stat {
@@ -102,6 +122,9 @@ export class HudView {
   private current: Layout | null = null;
   private pairColours = { a: '', b: '' };
   private fit = 1;
+  /** Pixels per mock unit: the board's cell over the mock's 48. */
+  private unit = 1;
+  private legend: Text[] = [];
   /** Scratch for the three displayed values, so `sync` allocates nothing. */
   private readonly values = [0, 0, 0];
   private pairRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -109,7 +132,7 @@ export class HudView {
   constructor(scene: Phaser.Scene, options: HudOptions) {
     this.scene = scene;
     this.options = options;
-    this.stats = ['level', 'left', 'score'].map((name) => new Stat(scene, name));
+    this.stats = ['level', 'triangles', 'score'].map((name) => new Stat(scene, name));
     this.cards = scene.add.graphics().setDepth(CARD_DEPTH);
     this.pair = scene.add.graphics().setDepth(PAIR_DEPTH);
     this.nextLabel = scene.add.text(0, 0, 'next').setDepth(TEXT_DEPTH);
@@ -122,12 +145,15 @@ export class HudView {
     const board = layout.boards[this.options.seat];
     if (!hud || !next || !board) return;
     this.current = layout;
+    this.unit = board.cell / CELL_IN_MOCK;
     this.pairColours = { a: '', b: '' };
     const stacked = hasHudPanel(layout);
+    this.stats[1]?.label.setText(stacked ? 'triangles left' : 'triangles');
     this.styleStats(layout, hud, stacked);
     this.placeStats(hud, stacked);
     this.cards.clear();
-    if (stacked) this.drawCards(hud, next, board.cell);
+    if (stacked) this.drawCards(hud, next);
+    this.placeLegend(layout, hud);
     this.placeNext(next, board.cell, layout.viewport.pixelRatio, stacked);
   }
 
@@ -155,6 +181,7 @@ export class HudView {
   /** Removes everything the HUD created. */
   destroy(): void {
     for (const stat of this.stats) stat.destroy();
+    for (const text of this.legend) text.destroy();
     this.cards.destroy();
     this.pair.destroy();
     this.nextLabel.destroy();
@@ -163,8 +190,10 @@ export class HudView {
   private styleStats(layout: Layout, hud: Rect | undefined, stacked: boolean): void {
     if (!hud) return;
     const { palette } = this.options;
-    const numberPx = stacked ? (hud.height / STAT_COUNT) * STACK_NUMBER_SHARE : hud.height * ROW_NUMBER_SHARE;
-    const labelPx = Math.max(MIN_LABEL_CSS_PX * layout.viewport.pixelRatio, numberPx * LABEL_TO_NUMBER);
+    const numberPx = stacked ? STAT_NUMBER_PX * this.unit : hud.height * ROW_NUMBER_SHARE;
+    const labelPx = stacked
+      ? STAT_LABEL_PX * this.unit
+      : Math.max(MIN_LABEL_CSS_PX * layout.viewport.pixelRatio, numberPx * ROW_LABEL_TO_NUMBER);
     // On a paper card the numbers take colour; on the ground they stay paper, except the yellow score.
     const fills = stacked
       ? [palette.game.p, palette.mint, palette.game.y]
@@ -181,56 +210,58 @@ export class HudView {
     const gap = (this.stats[0]?.number.height ?? 0) * 0.5;
     const total = this.stats.reduce((sum, stat) => sum + Math.max(stat.number.width, stat.label.width), 0) + gap * 2;
     this.fit = stacked ? 1 : Math.min(1, hud.width / total);
-    const slot = hud.height / STAT_COUNT;
-    let x = hud.x;
+    let x = stacked ? hud.x + STAT_INSET.x * this.unit : hud.x;
     this.stats.forEach((stat, index) => {
-      const y = stacked ? hud.y + slot * index : hud.y;
+      const y = stacked ? hud.y + (STAT_INSET.y + STAT_STEP * index) * this.unit : hud.y;
       stat.number.setPosition(x, y);
       stat.label.setScale(this.fit).setPosition(x, y + stat.number.height * this.fit);
       if (!stacked) x += (Math.max(stat.number.width, stat.label.width) + gap) * this.fit;
     });
   }
 
-  /** The paper cards behind the next pair and the numbers, each turned a degree or two. */
-  private drawCards(hud: Rect, next: Rect, cell: number): void {
-    const pad = cell * 0.3;
-    this.drawCard({ x: hud.x - pad, y: hud.y - pad, width: hud.width + 2 * pad, height: hud.height + 2 * pad }, -1);
-    this.drawCard({ x: next.x - pad, y: next.y - pad / 2, width: cell * 3.5, height: next.height }, -2);
+  /** The stats card is the HUD rectangle and the next card the next rectangle, each turned a little. */
+  private drawCards(hud: Rect, next: Rect): void {
+    const { palette } = this.options;
+    drawCard(this.cards, palette, hud, -1, CARD_SHADOW * this.unit, CARD_BORDER);
+    drawCard(this.cards, palette, next, -2, CARD_SHADOW * this.unit, CARD_BORDER);
   }
 
-  private drawCard(rect: Rect, degrees: number): void {
+  /** The key legend under the cards: desktop with a keyboard only. */
+  private placeLegend(layout: Layout, hud: Rect): void {
+    for (const text of this.legend) text.destroy();
+    this.legend = [];
+    if (!hasHudPanel(layout) || layout.viewport.touch) return;
     const { palette } = this.options;
-    const { cards } = this;
-    const centreX = rect.x + rect.width / 2;
-    const centreY = rect.y + rect.height / 2;
-    const turn = (degrees * Math.PI) / 180;
-    const corners = [
-      [-rect.width / 2, -rect.height / 2],
-      [rect.width / 2, -rect.height / 2],
-      [rect.width / 2, rect.height / 2],
-      [-rect.width / 2, rect.height / 2],
-    ] as const;
-    const fill = (colour: number, shift: number): void => {
-      cards.fillStyle(colour).beginPath();
-      corners.forEach(([x, y], index) => {
-        const px = centreX + shift + x * Math.cos(turn) - y * Math.sin(turn);
-        const py = centreY + shift + x * Math.sin(turn) + y * Math.cos(turn);
-        if (index === 0) cards.moveTo(px, py);
-        else cards.lineTo(px, py);
-      });
-      cards.closePath().fillPath();
-    };
-    fill(palette.ink, CARD_SHADOW);
-    fill(palette.paper, 0);
-    cards.lineStyle(3, palette.ink).strokePath();
+    const u = this.unit;
+    const style = labelStyle(palette, STAT_LABEL_PX * u);
+    LEGEND.forEach(([glyph, action], row) => {
+      const cap = {
+        x: hud.x + STAT_INSET.x * u,
+        y: hud.y + hud.height + (LEGEND_TOP + LEGEND_STEP * row) * u,
+        width: LEGEND_KEY * u,
+        height: LEGEND_KEY * u,
+      };
+      drawCard(this.cards, palette, cap, 0, 3 * u, 2 * u);
+      const centreY = cap.y + cap.height / 2;
+      const key = this.scene.add
+        .text(cap.x + cap.width / 2, centreY, glyph, style)
+        .setOrigin(0.5)
+        .setDepth(TEXT_DEPTH);
+      const name = this.scene.add
+        .text(cap.x + LEGEND_LABEL_X * u, centreY, action, style)
+        .setOrigin(0, 0.5)
+        .setDepth(TEXT_DEPTH);
+      this.legend.push(key, name);
+    });
   }
 
   private placeNext(next: Rect, cell: number, pixelRatio: number, stacked: boolean): void {
-    const size = cell * 0.7;
-    const x = stacked ? next.x + cell * 0.1 : next.x + next.width - size * 2;
-    const y = next.y + next.height * (stacked ? 0.18 : 0.25);
+    const size = stacked ? NEXT_PAIR_SIZE * this.unit : cell * 0.7;
+    const x = stacked ? next.x + NEXT_PAIR_INSET * this.unit : next.x + next.width - size * 2;
+    const y = stacked ? next.y + NEXT_PAIR_INSET * this.unit : next.y + next.height * 0.25;
     this.pairRect = { x, y, width: size * 2, height: size };
-    this.nextLabel.setPosition(x, y + size + 4 * pixelRatio);
+    const labelY = stacked ? next.y + NEXT_LABEL_TOP * this.unit : y + size + 4 * pixelRatio;
+    this.nextLabel.setPosition(x, labelY);
   }
 
   /** Draws the next pair as two joined squares, only when its colours changed. */

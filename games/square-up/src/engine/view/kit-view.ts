@@ -5,16 +5,23 @@
  */
 import type Phaser from 'phaser';
 import type { GameEvent } from '../../logic/events.ts';
-import type { Colour } from '../../logic/types.ts';
 import type { Layout, Rect } from '../layout.ts';
 import {
+  DESKTOP,
+  groundColour,
+  kitTier,
+  LARGE_SHAPES,
+  type Mock,
+  PHONE,
+  place,
+  radians,
+  rotateGame,
+  type SmallSpec,
+} from './kit-layout.ts';
+import {
   drawCheckerStrip,
-  drawDisc,
-  drawDotPatch,
   drawSmall,
   drawSprinklePanel,
-  drawStripedDisc,
-  drawTriangle,
   hasHudPanel,
   SMALL_CENTRE,
   SMALL_REACH,
@@ -58,190 +65,10 @@ const BURST_MS = 1100;
 const BURST_COUNT = 18;
 const BURST_KINDS: readonly SmallKind[] = ['zigzag', 'squiggle', 'pill', 'dot', 'ring', 'zigzag'];
 const GOLDEN_ANGLE = 2.399963;
+/** The sprinkle panel's size and where its top left sits relative to the stats card's, in mock units. */
+const PANEL_SIZE = { width: 250, height: 420 };
+const PANEL_OFFSET = { x: -8, y: -136 };
 const GAME_ORDER = ['p', 'y', 'v'] as const;
-
-/** A small shape as the mock places it: SVG origin, rotation in degrees, scale and colour. */
-interface SmallSpec {
-  kind: SmallKind;
-  x: number;
-  y: number;
-  rotation: number;
-  scale: number;
-  tone: Colour | 'mint' | 'paper';
-}
-
-/** A large shape: where its origin goes in mock units and how to draw it in the three game colours. */
-interface LargeSpec {
-  x: number;
-  y: number;
-  rotation: number;
-  draw: (g: Graphics, palette: Palette, game: readonly number[]) => void;
-}
-
-/** One mock frame: its size, where its board sat and the small shapes around it. */
-interface Mock {
-  width: number;
-  height: number;
-  boardLeft: number;
-  boardRight: number;
-  small: readonly SmallSpec[];
-}
-
-const small = (
-  kind: SmallKind,
-  x: number,
-  y: number,
-  rotation: number,
-  scale: number,
-  tone: SmallSpec['tone'],
-): SmallSpec => ({
-  kind,
-  x,
-  y,
-  rotation,
-  scale,
-  tone,
-});
-
-const PHONE: Mock = {
-  width: 390,
-  height: 844,
-  boardLeft: 51,
-  boardRight: 339,
-  small: [
-    small('bolt', 8, 104, -12, 0.8, 'y'),
-    small('squiggle', 176, 800, -8, 0.5, 'p'),
-    small('zigzag', 32, 190, 90, 1, 'p'),
-    small('dot', 24, 300, 0, 0.9, 'y'),
-    small('pill', 10, 400, -50, 1, 'mint'),
-    small('dot', 22, 520, 0, 0.6, 'paper'),
-    small('zigzag', 34, 590, 80, 1, 'v'),
-    small('pill', 356, 230, 60, 1, 'p'),
-    small('dot', 366, 350, 0, 0.7, 'mint'),
-    small('zigzag', 376, 430, 100, 1, 'y'),
-    small('dot', 368, 560, 0, 1, 'p'),
-    small('pill', 354, 640, -40, 1, 'y'),
-  ],
-};
-
-const DESKTOP: Mock = {
-  width: 1440,
-  height: 900,
-  boardLeft: 528,
-  boardRight: 912,
-  small: [
-    small('zigzag', 380, 120, -12, 2, 'y'),
-    small('pill', 96, 420, -40, 2, 'mint'),
-    small('dot', 420, 300, 0, 1.6, 'y'),
-    small('dot', 60, 720, 0, 2.2, 'v'),
-    small('bolt', 1385, 470, 14, 2, 'y'),
-    small('squiggle', 300, 250, 8, 2, 'p'),
-    small('ring', 40, 520, -30, 1.6, 'mint'),
-    small('zigzag', 1000, 800, 8, 2, 'v'),
-    small('dot', 1390, 640, 0, 1.4, 'paper'),
-    small('pill', 330, 820, 20, 2, 'y'),
-  ],
-};
-
-const noRotation = 0;
-const dotPatchTurn = (24 * Math.PI) / 180;
-
-/** Large shapes by layout and tier parity; `game` is the three game colours, shifted per tier. */
-const LARGE_SHAPES: Record<'phone' | 'desktop', readonly [readonly LargeSpec[], readonly LargeSpec[]]> = {
-  phone: [
-    [{ x: 388, y: 4, rotation: noRotation, draw: (g, p) => drawStripedDisc(g, p.ink, 48, 12, 5) }],
-    [{ x: 388, y: 4, rotation: noRotation, draw: (g, _p, c) => drawStripedDisc(g, c[0] ?? 0, 48, 12, 5) }],
-  ],
-  desktop: [
-    [
-      {
-        x: -80,
-        y: 900,
-        rotation: noRotation,
-        draw: (g, p, c) =>
-          drawTriangle(
-            g,
-            p,
-            c[0] ?? 0,
-            [
-              [0, 0],
-              [330, -570],
-              [550, 0],
-            ],
-            12,
-          ),
-      },
-      {
-        x: 1040,
-        y: 900,
-        rotation: noRotation,
-        draw: (g, p, c) =>
-          drawTriangle(
-            g,
-            p,
-            c[1] ?? 0,
-            [
-              [460, -140],
-              [0, 0],
-              [460, -470],
-            ],
-            12,
-          ),
-      },
-      { x: 150, y: 150, rotation: noRotation, draw: (g, p) => drawStripedDisc(g, p.ink, 118, 12, 5) },
-      { x: 1390, y: 190, rotation: noRotation, draw: (g, p, c) => drawDisc(g, p, c[2] ?? 0, 104, 10) },
-      { x: 1440, y: 250, rotation: noRotation, draw: (g, _p, c) => drawStripedDisc(g, c[0] ?? 0, 96, 14, 6) },
-      { x: 1178, y: 700, rotation: dotPatchTurn, draw: (g, p, c) => drawDotPatch(g, p, c[1] ?? 0, 96, 216) },
-    ],
-    [
-      { x: 110, y: 930, rotation: noRotation, draw: (g, p, c) => drawDisc(g, p, c[2] ?? 0, 230, 12) },
-      { x: 1400, y: 900, rotation: noRotation, draw: (g, p, c) => drawDisc(g, p, c[0] ?? 0, 200, 12) },
-      { x: 150, y: 150, rotation: noRotation, draw: (g, _p, c) => drawStripedDisc(g, c[1] ?? 0, 118, 12, 5) },
-      { x: 1390, y: 190, rotation: noRotation, draw: (g, p, c) => drawDisc(g, p, c[0] ?? 0, 104, 10) },
-      { x: 1440, y: 250, rotation: noRotation, draw: (g, p) => drawStripedDisc(g, p.ink, 96, 14, 6) },
-      { x: 1178, y: 700, rotation: dotPatchTurn, draw: (g, p, c) => drawDotPatch(g, p, c[2] ?? 0, 96, 216) },
-    ],
-  ],
-};
-
-/** Levels per ground colour and large-shape set. */
-const LEVELS_PER_TIER = 5;
-const GROUND_TIERS = 3;
-
-/** Which five-level stretch a level belongs to, from 0. */
-function kitTier(level: number): number {
-  return Math.floor(Math.max(0, level - 1) / LEVELS_PER_TIER);
-}
-
-/** Sky blue first, then mint, then a pale sky: all light enough for pink, yellow, violet and ink. */
-function groundColour(palette: Palette, tier: number): number {
-  const grounds = [palette.sky, palette.mint, blend(palette.sky, palette.paper, 0.5)];
-  return grounds[tier % GROUND_TIERS] ?? palette.sky;
-}
-
-function blend(from: number, to: number, share: number): number {
-  const channel = (shift: number): number =>
-    Math.round(((from >> shift) & 0xff) * (1 - share) + ((to >> shift) & 0xff) * share);
-  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
-}
-
-/**
- * Where a mock point lands on the canvas. Left-hand points keep their distance from the left edge
- * and right-hand points from the right edge, but never come closer to the board than in the mock.
- */
-function place(mock: Mock, x: number, y: number, layout: Layout, unit: number): { x: number; y: number } {
-  const board = layout.boards[0] ?? { x: 0, width: 0 };
-  const { width, height } = layout.viewport;
-  const fromEdge = x < mock.width / 2 ? x * unit : width - (mock.width - x) * unit;
-  const fromBoard =
-    x < mock.width / 2 ? board.x + (x - mock.boardLeft) * unit : board.x + board.width + (x - mock.boardRight) * unit;
-  return {
-    x: x < mock.width / 2 ? Math.min(fromEdge, fromBoard) : Math.max(fromEdge, fromBoard),
-    y: y < mock.height / 2 ? y * unit : height - (mock.height - y) * unit,
-  };
-}
-
-const radians = (degrees: number): number => (degrees * Math.PI) / 180;
 
 /** The background kit for one scene. */
 export class KitView {
@@ -337,21 +164,17 @@ export class KitView {
     this.background.push(strip);
   }
 
-  /** The sprinkle card behind the next-pair slot and the numbers, a little larger than both. */
+  /** The sprinkle card behind the cards, 250 by 420 mock units, up and left of the stats card. */
   private drawPanel(layout: Layout): void {
     const hud = layout.huds[0];
-    const next = layout.nexts[0];
-    const board = layout.boards[0];
-    if (!hud || !next || !board) return;
-    const pad = board.cell * 0.5;
-    const left = Math.min(hud.x, next.x) - pad;
-    const top = Math.min(hud.y, next.y) - pad;
-    const right = Math.max(hud.x + hud.width, next.x + next.width) + pad;
-    const bottom = Math.max(hud.y + hud.height, next.y + next.height) + pad;
+    if (!hud) return;
     const graphics = this.newGraphics(KIT_DEPTH + 1);
-    drawSprinklePanel(graphics, this.options.palette, (right - left) / this.unit, (bottom - top) / this.unit);
+    drawSprinklePanel(graphics, this.options.palette, PANEL_SIZE.width, PANEL_SIZE.height);
     graphics.setScale(this.unit).setRotation(radians(2));
-    graphics.setPosition((left + right) / 2, (top + bottom) / 2);
+    graphics.setPosition(
+      hud.x + (PANEL_OFFSET.x + PANEL_SIZE.width / 2) * this.unit,
+      hud.y + (PANEL_OFFSET.y + PANEL_SIZE.height / 2) * this.unit,
+    );
     this.background.push(graphics);
   }
 
@@ -491,10 +314,4 @@ export class KitView {
 
 function easeOut(progress: number): number {
   return 1 - (1 - progress) ** 3;
-}
-
-/** The three game colours, shifted along by `tier` so each ground has a different large-shape palette. */
-function rotateGame(palette: Palette, tier: number): number[] {
-  const colours = GAME_ORDER.map((key) => palette.game[key]);
-  return colours.map((_, index) => colours[(index + tier) % colours.length] ?? 0);
 }
