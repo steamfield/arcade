@@ -1,26 +1,34 @@
 /**
  * The state the scenes share and the only place logic ticks. `Runtime` owns the event log, the
- * fixed step, the current scene, the match and the save, turns input into a seat's intent, and
- * hands each tick's events to the audio. It never imports Phaser: it asks for scene switches
- * through `startScene`, and scenes call `entered` once they are built, so the flow runs in Vitest.
- *
- * Flow today: boot, then straight into a solo match at the saved difficulty. Confirm starts the
- * next level after a clear and a new run after a top-out.
+ * fixed step, the current scene and panel, the match and the save. Each tick it reads input,
+ * moves the solo flow along (title, difficulty, tutorial, play, pause, results, settings) and
+ * hands the tick's events to the run's stats and the audio. It never imports Phaser: it asks for
+ * scene switches through `startScene`, and scenes call `entered` once they are built, so the flow
+ * runs in Vitest. The pieces of the flow are plain functions in `flow/`.
  */
 import { createLogger, EventLog, FixedStep, type Logger } from '@arcade/core';
 import type { SaveStore } from '@arcade/save';
 import type { GameContext } from '@arcade/shell';
-import { difficulty } from '../logic/difficulty.ts';
 import type { GameEvent } from '../logic/events.ts';
-import { cellAt } from '../logic/grid.ts';
-import { createMatch, type Match, nextGame, stepMatch } from '../logic/match.ts';
-import { NEW_GAME, type SaveData, type Settings } from '../logic/save.ts';
-import { mixSeed } from '../logic/seeds.ts';
-import { COLS, type Grid, type Intent, ROWS } from '../logic/types.ts';
+import type { Match } from '../logic/match.ts';
+import type { SaveData, Settings } from '../logic/save.ts';
 import type { AudioPort } from './audio/index.ts';
 import { type StageName, stagedMatch, stagedPanel, stageFor } from './capture-stages.ts';
+import { boardSetupFor } from './flow/board-setups.ts';
+import { clearPlay, createFlowState, type FlowEffect, type FlowState, settingsOf } from './flow/flow-state.ts';
+import { followRoute } from './flow/follow.ts';
+import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
+import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
+import { readMenuKeys, readSeatIntent } from './flow/read-input.ts';
+import { pauseRun, startRun, tickRun } from './flow/run-flow.ts';
+import { countEvents } from './flow/run-stats.ts';
+import { SaveQueue } from './flow/save-queue.ts';
+import { mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
+import { tickTutorial } from './flow/tutorial-flow.ts';
 import { input } from './input.ts';
 import type { Panel } from './panels.ts';
+
+export { SAVE_SLOT } from './flow/save-queue.ts';
 
 /** Phaser scene keys, one per screen. */
 export type SceneKey = 'boot' | 'menu' | 'play';
@@ -43,71 +51,94 @@ export interface RuntimeOptions {
   audio: AudioPort;
   /** Stops the running scenes and starts `scene`. Phaser does the switch; the runtime only asks for it. */
   startScene(scene: SceneKey): void;
-  /** The page's query string (`location.search`), read for `?stage=`. Empty when there is none. */
+  /** The page's query string (`location.search`), read for `?stage=` and `?setup=`. Empty when there is none. */
   search?: string;
+  /** Restyles anything outside the scenes (the touch controls) after the palette or motion setting changed. */
+  restyle?(settings: Settings): void;
 }
-
-/** The one save slot the game uses. */
-export const SAVE_SLOT = 'main';
 
 /** Room in the event log for the busiest stretch between two drains: a long chain on two boards. */
 const EVENT_CAPACITY = 4000;
 
-/** The stack height, as a share of the board, at which the music's tension starts to rise. */
-const DANGER_FROM = 0.5;
-
-/** Shared engine state. Logic changes only inside the FixedStep callback. */
+/** Shared engine state. Logic and flow change only inside the FixedStep callback. */
 export class Runtime {
   readonly events = new EventLog<RuntimeEvent>(EVENT_CAPACITY);
   readonly step = new FixedStep(() => this.tick());
   scene: SceneKey = 'boot';
   /** True between asking for a scene and that scene's create(); ticks wait while it is set. */
   loading = true;
-  match: Match | null = null;
-  save: SaveData | null;
-  /** The stage the current match was built from, or null for a real match. A staged match is frozen. */
+  /** The stage the current screen was built from, or null. A staged screen is frozen and ignores input. */
   stage: StageName | null = null;
-  /** The menu on the menu scene, or the overlay on the play scene; null when there is none. */
-  panel: Panel | null = null;
   readonly ctx: GameContext;
 
-  private readonly saves: SaveStore<SaveData>;
+  private readonly flow: FlowState;
+  private readonly saves: SaveQueue;
   private readonly audio: AudioPort;
   private readonly startScene: (scene: SceneKey) => void;
+  private readonly restyle: (settings: Settings) => void;
   private readonly search: string;
   private readonly log: Logger;
-  /** Solo runs started this session, mixed into the seed so a retry gets a new board. */
-  private runs = 0;
-  /** Where the audio has read the event log up to. */
-  private audioCursor = 0;
-  /** Save writes asked for and not yet settled. */
-  private writesPending = 0;
-  /** Where the write queue ends: each write starts once the one before it has settled. */
-  private writeQueue: Promise<void> = Promise.resolve();
+  /** Where the stats and audio have read the event log up to. */
+  private eventCursor = 0;
+  private readonly cursorRepeat = createKeyRepeat();
+  private readonly valueRepeat = createKeyRepeat();
+  /** A pointer tap on an item, as its index, waiting for the next tick. */
+  private queuedPress: number | null = null;
+  /** A tap on the pause button waiting for the next tick. */
+  private queuedPause = false;
 
   constructor(options: RuntimeOptions) {
     this.ctx = options.ctx;
-    this.saves = options.saves;
-    this.save = options.save;
     this.audio = options.audio;
     this.startScene = options.startScene;
+    this.restyle = options.restyle ?? (() => {});
     this.search = options.search ?? '';
     this.log = createLogger(options.ctx.manifest.id);
+    const setup = boardSetupFor(options.ctx.params, this.search, this.log);
+    this.flow = createFlowState(this.events, options.ctx.params.seed, setup, options.save);
+    this.saves = new SaveQueue(
+      options.saves,
+      {
+        written: () => this.events.emit({ type: 'save.written' }),
+        failed: (reason) => this.events.emit({ type: 'save.failed', reason }),
+      },
+      this.log,
+    );
+  }
+
+  /** The match on the play scene (a run's, the tutorial's or a stage's), or null on the menus. */
+  get match(): Match | null {
+    return this.flow.match;
+  }
+
+  /** The menu on the menu scene, or the overlay on the play scene; null when there is none. */
+  get panel(): Panel | null {
+    return this.flow.panel;
+  }
+
+  /** The save as the game knows it. It changes at once and is written behind; null until a first write. */
+  get save(): SaveData | null {
+    return this.flow.save;
   }
 
   /** The player's settings: the save's, or the defaults before anything is saved. */
   get settings(): Settings {
-    return (this.save ?? NEW_GAME).settings;
+    return settingsOf(this.flow);
   }
 
   /** True while any save write is queued or running. The test harness waits on it through idle(). */
   get saving(): boolean {
-    return this.writesPending > 0;
+    return this.saves.saving;
   }
 
-  /** Leaves boot for a solo match. */
+  /** Leaves boot for the `?stage=` screen, a run at the saved difficulty for `?scene=play`, or the title. */
   start(): void {
-    this.startSolo();
+    this.stage = stageFor(this.ctx.params, this.search, this.log);
+    this.audio.setMuted(mutedFor(this.settings));
+    if (this.stage) this.showStage(this.stage);
+    else if (this.ctx.params.scene === 'play') startRun(this.flow, this.settings.difficulty);
+    else openMenu(this.flow, 'title');
+    this.applyEffects();
   }
 
   /** Feeds one game step's wall time to the fixed step. Does nothing in test mode, where the shell calls advance(). */
@@ -115,7 +146,7 @@ export class Runtime {
     if (!this.ctx.params.testMode) this.step.frame(deltaMs / 1000);
   }
 
-  /** Switches scenes. Ticks pause until the new scene calls `entered`. */
+  /** Switches scenes, or restarts the current one. Ticks pause until the new scene calls `entered`. */
   goTo(scene: SceneKey): void {
     this.loading = true;
     this.startScene(scene);
@@ -128,98 +159,118 @@ export class Runtime {
     this.events.emit({ type: 'scene.started', scene });
   }
 
-  /** Builds a solo match at the saved difficulty and pace (or the `?stage=` one) and starts the play scene. */
-  startSolo(): void {
-    this.stage = stageFor(this.ctx.params, this.search, this.log);
-    this.match = this.stage
-      ? stagedMatch(this.stage, this.events)
-      : createMatch(
-          {
-            mode: 'solo',
-            seed: mixSeed(this.ctx.params.seed, this.runs++),
-            pace: this.settings.pace,
-            seats: [difficulty(this.settings.difficulty)],
-            winsNeeded: 1,
-            evenItOut: false,
-          },
-          this.events,
-        );
-    this.audio.setTrack(this.settings.track === 'off' ? null : this.settings.track);
-    const staged = this.stage ? stagedPanel(this.stage) : { scene: 'play' as const, panel: null };
-    this.panel = staged.panel;
-    this.goTo(staged.scene);
-  }
-
-  /** A pointer tap on the panel's item at `index`: moves the cursor there and confirms. */
-  press(_index: number): void {}
-
-  /** Opens the pause panel during play, or closes it. */
-  togglePause(): void {}
-
-  /** Makes `data` the current save and starts a solo match from it, as when a save fixture is loaded. */
-  loadSave(data: SaveData): void {
-    this.save = data;
-    this.startSolo();
-  }
-
   /**
-   * Queues a write of `data`, emitting `save.written` or `save.failed`. Writes run one at a time in
-   * the order asked for, so a slow older write can't land after a newer one. A write that fails,
-   * whether the store reports it or throws, is warned about and becomes `save.failed`; play carries
-   * on either way, so the promise never rejects.
+   * A pointer tap on the panel's item at `index`: on the next tick the cursor moves there and the
+   * item is confirmed. Ignored on a staged screen or with no panel up.
+   *
+   * @throws {Error} When `index` is not an item of the current panel.
    */
-  persist(data: SaveData): Promise<void> {
-    this.writesPending++;
-    this.writeQueue = this.writeQueue.then(() => this.write(data));
-    return this.writeQueue;
-  }
-
-  private async write(data: SaveData): Promise<void> {
-    try {
-      const outcome = await this.saves.save(SAVE_SLOT, data);
-      if (outcome.ok) {
-        this.save = data;
-        this.events.emit({ type: 'save.written' });
-      } else {
-        this.failWrite(outcome.reason);
-      }
-    } catch (error) {
-      this.failWrite(error instanceof Error ? error.message : String(error));
-    } finally {
-      this.writesPending--;
+  press(index: number): void {
+    const { panel } = this;
+    if (this.stage || !panel) return;
+    if (!Number.isInteger(index) || index < 0 || index >= panel.items.length) {
+      throw new Error(`Runtime.press: no item ${index} on the ${panel.id} panel, which has ${panel.items.length}`);
     }
+    this.queuedPress = index;
   }
 
-  private failWrite(reason: string): void {
-    this.log.warn(`progress not saved: ${reason}`);
-    this.events.emit({ type: 'save.failed', reason });
+  /** The pause button: on the next tick it does what the pause key does on the play scene. */
+  togglePause(): void {
+    if (!this.stage) this.queuedPause = true;
+  }
+
+  /** Opens the pause panel at once when a run is in play. The game calls it when the tab is hidden. */
+  suspend(): void {
+    if (!this.stage && this.scene === 'play') pauseRun(this.flow);
+  }
+
+  /** Makes `data` the current save and starts again from it, as when a save fixture is loaded. */
+  loadSave(data: SaveData): void {
+    this.flow.save = data;
+    this.start();
   }
 
   private tick(): void {
     if (this.loading) return;
     this.events.tick = this.step.tick;
     input.update();
-    if (this.scene === 'play') this.tickPlay();
-    this.feedAudio();
+    const moves = this.readMoves();
+    if (!this.stage) this.advanceFlow(moves);
+    this.applyEffects();
+    this.feedEvents();
   }
 
-  private tickPlay(): void {
-    const { match } = this;
-    if (!match || this.stage) return;
-    if (match.status === 'playing') {
-      stepMatch(match, [readIntent()]);
-      return;
+  /** This tick's menu input. The pause button counts as the pause key only on the play scene. */
+  private readMoves(): MenuMoves {
+    const keys = readMenuKeys();
+    const pauseTapped = this.queuedPause && this.scene === 'play';
+    this.queuedPause = false;
+    return {
+      cursor: stepKeyRepeat(this.cursorRepeat, keys.vertical),
+      cycle: stepKeyRepeat(this.valueRepeat, keys.horizontal),
+      confirm: keys.confirm,
+      turn: keys.turn,
+      back: keys.back || pauseTapped,
+    };
+  }
+
+  private advanceFlow(moves: MenuMoves): void {
+    const { flow } = this;
+    const tapped = this.queuedPress;
+    this.queuedPress = null;
+    if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
+    else if (this.scene === 'menu') followRoute(flow, navigate(flow, moves));
+    else if (this.scene !== 'play') return;
+    else if (flow.tutorial) tickTutorial(flow, moves.back || moves.confirm, readSeatIntent);
+    else if (flow.panel) followRoute(flow, navigate(flow, moves));
+    else tickRun(flow, moves.back, readSeatIntent);
+  }
+
+  /** Carries out what the flow asked for since the last call, in order. */
+  private applyEffects(): void {
+    for (const effect of this.flow.effects.splice(0)) this.applyEffect(effect);
+  }
+
+  private applyEffect(effect: FlowEffect): void {
+    switch (effect.type) {
+      case 'save':
+        void this.saves.write(effect.data);
+        break;
+      case 'track':
+        this.audio.setTrack(effect.track);
+        break;
+      case 'mute':
+        this.audio.setMuted(effect.muted);
+        break;
+      case 'show':
+        if (effect.restart || this.scene !== effect.scene) this.goTo(effect.scene);
+        break;
+      case 'rebuild':
+        this.goTo(this.scene);
+        break;
+      case 'restyle':
+        this.restyle(effect.settings);
+        break;
     }
-    if (!confirmPressed()) return;
-    if (match.status === 'between') nextGame(match);
-    else this.startSolo();
   }
 
-  private feedAudio(): void {
-    const drained = this.events.drain(this.audioCursor);
-    this.audioCursor = drained.cursor;
+  /** Shows a stage's frozen match and panel on its scene. */
+  private showStage(stage: StageName): void {
+    clearPlay(this.flow);
+    this.flow.match = stagedMatch(stage, this.events);
+    const staged = stagedPanel(stage);
+    this.flow.panel = staged.panel;
+    this.audio.setTrack(staged.scene === 'play' ? trackFor(this.settings) : null);
+    this.goTo(staged.scene);
+  }
+
+  /** Passes the tick's logic events to the run's stats and, with sound on, the audio. */
+  private feedEvents(): void {
+    const drained = this.events.drain(this.eventCursor);
+    this.eventCursor = drained.cursor;
     const logicEvents = gameEvents(drained.events);
-    if (logicEvents.length > 0) this.audio.onEvents(logicEvents);
+    if (this.flow.run) countEvents(this.flow.run.stats, logicEvents);
+    if (logicEvents.length > 0 && this.settings.sound) this.audio.onEvents(logicEvents);
     const seat = this.match?.seats[0];
     if (seat) this.audio.setIntensity(seat.chain, stackDanger(seat.grid));
   }
@@ -239,36 +290,4 @@ export function gameEvents(events: readonly RuntimeEvent[]): GameEvent[] {
     if (!isEngineEvent(event)) logic.push(event);
   }
   return logic;
-}
-
-/** Seat 1's intent from the input actions: directions held, rotates and hard drop on the press. */
-function readIntent(): Intent {
-  return {
-    left: input.isDown('left'),
-    right: input.isDown('right'),
-    down: input.isDown('down'),
-    rotateCw: input.justPressed('rotateCw'),
-    rotateCcw: input.justPressed('rotateCcw'),
-    hardDrop: input.justPressed('up'),
-  };
-}
-
-/** Confirm, or a rotate button, which is what a touch player has under their thumb. */
-function confirmPressed(): boolean {
-  return input.justPressed('confirm') || input.justPressed('rotateCw') || input.justPressed('rotateCcw');
-}
-
-/** 0 while the stack is in the lower half of the board, rising to 1 as it reaches the top row. */
-export function stackDanger(grid: Grid): number {
-  let top = ROWS;
-  for (let row = 0; row < ROWS && top === ROWS; row++) {
-    for (let col = 0; col < COLS; col++) {
-      if (cellAt(grid, col, row)?.kind === 'square') {
-        top = row;
-        break;
-      }
-    }
-  }
-  const height = (ROWS - top) / ROWS;
-  return Math.max(0, Math.min(1, (height - DANGER_FROM) / (1 - DANGER_FROM)));
 }
