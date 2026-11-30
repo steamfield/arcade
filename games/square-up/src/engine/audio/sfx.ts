@@ -31,6 +31,7 @@ const MOVE_PITCH = 76;
 const ROTATE_PITCH = 83;
 const SOFT_LOCK_PITCH = 52;
 const HARD_LOCK_PITCH = 40;
+const STREAK_BASE = 79;
 
 /** Semitones above the root of a major scale after `steps` scale steps, continuing past the octave. */
 export function scaleStepsUp(steps: number): number {
@@ -67,6 +68,16 @@ export function sfxFor(event: GameEvent): SoundSpec | null {
         duration: 0.3,
         gain: 0.3,
         intervals: [0, 4, 7, 12, 16],
+      };
+    case 'streak.changed':
+      // A quick two-note rise that starts a scale step higher for each streak step; a reset is silent.
+      if (event.streak < 1) return null;
+      return {
+        voice: 'blip',
+        pitch: STREAK_BASE + scaleStepsUp(event.streak - 1),
+        duration: 0.12,
+        gain: 0.28,
+        intervals: [0, 7],
       };
     case 'junk.sent':
       return { voice: 'zap', pitch: 60, duration: 0.18, gain: 0.3, intervals: [] };

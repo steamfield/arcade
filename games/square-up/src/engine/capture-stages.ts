@@ -10,7 +10,8 @@ import type { GameEvent } from '../logic/events.ts';
 import { linkCells, parseGrid } from '../logic/grid.ts';
 import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
-import type { CellPos, Colour, Grid } from '../logic/types.ts';
+import { findLines } from '../logic/resolve.ts';
+import { type CellPos, COLS, type Colour, type Grid } from '../logic/types.ts';
 import type { Panel } from './panels.ts';
 import { type SeatInfo, SOLO_SEATS } from './seats.ts';
 
@@ -25,6 +26,7 @@ export const STAGES = [
   'levelClear',
   'gameOver',
   'versus',
+  'heat',
 ] as const;
 
 /** A name from `STAGES`. */
@@ -70,6 +72,18 @@ const CLEARING_BOARD = `
   yyYy.Yvv
   Y..V.P.p
   vP.yy.Vy
+  Vpy.Pv.Y
+  yV.pPvyV`;
+
+/** `CLEARING_BOARD` with two more lines (yellow in row 13, violet down column 6): a triple. */
+const HEAT_BOARD = `
+  ..Pv...Y
+  ..yy.V..
+  .V.p.Yv.
+  Yp.pY.vP
+  yyYy.Yvv
+  Y..V.Pvp
+  vPyyyyVy
   Vpy.Pv.Y
   yV.pPvyV`;
 
@@ -144,7 +158,8 @@ function versusMatch(events: EventSink<GameEvent>): Match {
 /** The frozen match for a stage, emitting nothing: solo, or two seats for `versus`. */
 export function stagedMatch(stage: StageName, events: EventSink<GameEvent>): Match {
   if (stage === 'versus') return versusMatch(events);
-  const seat = stage === 'clearing' ? clearingPlayfield(events) : kitPlayfield(events);
+  const seat =
+    stage === 'clearing' ? clearingPlayfield(events) : stage === 'heat' ? heatPlayfield(events) : kitPlayfield(events);
   return {
     config: {
       mode: 'solo',
@@ -192,6 +207,25 @@ function clearingPlayfield(events: EventSink<GameEvent>): Playfield {
   return { ...basePlayfield(parseGrid(CLEARING_BOARD), events), phase: 'clearing', chain: 2, clearing, phaseTimer: 9 };
 }
 
+/** Three lines clearing from one lock (a triple) with the streak at 3 and its window half run out. */
+function heatPlayfield(events: EventSink<GameEvent>): Playfield {
+  const grid = parseGrid(HEAT_BOARD);
+  const lines = findLines(grid);
+  const clearing = new Map(lines.flatMap((line) => line.cells).map((pos) => [pos.row * COLS + pos.col, pos]));
+  const tick = 2000;
+  const move = { index: 11, col: 4, row: 13, orientation: 0 as const, tick, junkApplied: 0 };
+  return {
+    ...basePlayfield(grid, events),
+    phase: 'clearing',
+    chain: 1,
+    clearing: [...clearing.values()],
+    phaseTimer: 9,
+    tick,
+    resolution: { move, lineColours: lines.map((line) => line.colour), triangles: 0 },
+    streak: { streak: 3, expiresAt: tick + 240 },
+  };
+}
+
 function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
   const next: { a: Colour; b: Colour } = { a: 'p', b: 'y' };
   return {
@@ -216,6 +250,7 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
     junk: createRng(2),
     resolution: null,
     junkDue: 0,
+    streak: { streak: 0, expiresAt: 0 },
   };
 }
 

@@ -390,16 +390,20 @@ export class PlayfieldView {
     return row;
   }
 
-  /** Shows the chain callout while a chain of two or more resolves, beside its cleared line. */
+  /**
+   * Shows the callout beside the cleared line while a move resolves a chain of two or more, or has
+   * cleared two or more lines (a combo; junk clears never count).
+   */
   private showCallout(pf: Playfield): void {
     const resolving = pf.phase === 'clearing' || pf.phase === 'settling';
-    if (!resolving || pf.chain < 2) {
+    const lines = pf.resolution?.move ? pf.resolution.lineColours.length : 0;
+    if (!resolving || (pf.chain < 2 && lines < 2)) {
       this.fx.hideCallout();
       return;
     }
     let row = pf.clearing.length > 0 ? ROWS - 1 : this.clearedRow;
     for (const pos of pf.clearing) row = Math.min(row, pos.row);
-    this.fx.showCallout(pf.chain, row, this.rowIsEmpty);
+    this.fx.showCallout(pf.chain, lines, row, this.rowIsEmpty);
   }
 
   private isRowEmpty(row: number): boolean {

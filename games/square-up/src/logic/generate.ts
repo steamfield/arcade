@@ -1,4 +1,4 @@
-/** Places a level's triangles on an empty board from a seed. */
+/** Places a level's triangles, and on harder levels a few loose squares, on an empty board from a seed. */
 import { createRng, type Rng } from '@arcade/core';
 import { cellAt, createGrid, setCell } from './grid.ts';
 import { type CellPos, COLOURS, COLS, type Colour, type Grid, ROWS } from './types.ts';
@@ -7,6 +7,9 @@ import { type CellPos, COLOURS, COLS, type Colour, type Grid, ROWS } from './typ
 const TOP_LEVEL = 20;
 /** Random cells tried for one triangle before falling back to a scan of every cell. */
 const RANDOM_TRIES = 2000;
+/** The first level that starts with loose squares in the way, and the most it ever gets. */
+const FIRST_CLUTTER_LEVEL = 7;
+const MAX_CLUTTER = 12;
 
 /** How many triangles a level starts with: `4 * (level + 1)`, with the level capped at 20. */
 export function triangleCount(level: number): number {
@@ -80,6 +83,24 @@ function pickSpot(grid: Grid, topRow: number, index: number, rng: Rng): Spot | n
  * @throws {Error} When no legal cell is left for a triangle.
  */
 export function generateBoard(level: number, seed: number): Grid {
+  return placeTriangles(level, seed).grid;
+}
+
+/**
+ * The board a level starts on: `generateBoard`'s triangles, then `clutterCount(level)` loose
+ * squares drawn from the same rng after the last triangle (see `placeClutter`). Below level 7 it
+ * draws nothing more, so those boards are exactly `generateBoard`'s.
+ *
+ * @throws {Error} When no legal cell is left for a triangle or a loose square.
+ */
+export function generateLevelBoard(level: number, seed: number): Grid {
+  const { grid, rng } = placeTriangles(level, seed);
+  placeClutter(grid, level, seed, rng);
+  return grid;
+}
+
+/** The triangles of a level on an empty board, and the rng left where the last triangle left it. */
+function placeTriangles(level: number, seed: number): { grid: Grid; rng: Rng } {
   const grid = createGrid();
   const rng = createRng(seed);
   const topRow = ROWS - triangleRows(level);
@@ -93,5 +114,61 @@ export function generateBoard(level: number, seed: number): Grid {
     }
     setCell(grid, spot.pos.col, spot.pos.row, { kind: 'triangle', colour: spot.colour, link: 'none' });
   }
-  return grid;
+  return { grid, rng };
+}
+
+/** How many loose squares a level starts with: none below level 7, then `min(level - 5, 12)`. */
+export function clutterCount(level: number): number {
+  if (level < FIRST_CLUTTER_LEVEL) return 0;
+  return Math.min(level - 5, MAX_CLUTTER);
+}
+
+/**
+ * Places the level's `clutterCount` loose squares in its triangle rows, each drawn from every legal
+ * (cell, colour) choice: an empty cell resting on the floor or a filled cell, in a colour that makes
+ * no run of three. Draws nothing when the count is 0.
+ *
+ * @throws {Error} When the triangle rows have no legal choice left for a square.
+ */
+function placeClutter(grid: Grid, level: number, seed: number, rng: Rng): void {
+  const topRow = ROWS - triangleRows(level);
+  const count = clutterCount(level);
+  for (let placed = 0; placed < count; placed++) {
+    const choices = clutterChoices(grid, topRow);
+    if (choices.length === 0) {
+      throw new Error(
+        `generateLevelBoard: no legal cell in rows ${topRow} and below for loose square ${placed + 1} of ${count} (level ${level}, seed ${seed})`,
+      );
+    }
+    const { pos, colour } = rng.pick(choices);
+    setCell(grid, pos.col, pos.row, { kind: 'square', colour, link: 'none' });
+  }
+}
+
+/** Every legal place and colour for the next loose square from `topRow` down, top row first, left to right, in colour order. */
+function clutterChoices(grid: Grid, topRow: number): Spot[] {
+  const choices: Spot[] = [];
+  for (const pos of freeCells(grid, topRow)) {
+    if (!isSupported(grid, pos)) continue;
+    for (const colour of COLOURS) if (longestRunWith(grid, pos, colour) < 3) choices.push({ pos, colour });
+  }
+  return choices;
+}
+
+function isSupported(grid: Grid, { col, row }: CellPos): boolean {
+  return row === ROWS - 1 || cellAt(grid, col, row + 1) !== null;
+}
+
+/** The longest run of `colour` through `pos`, along its row or column, if `pos` held that colour. */
+function longestRunWith(grid: Grid, pos: CellPos, colour: Colour): number {
+  const runAlong = (dCol: number, dRow: number): number => {
+    let length = 1;
+    for (const sign of [1, -1]) {
+      let k = 1;
+      while (cellAt(grid, pos.col + sign * k * dCol, pos.row + sign * k * dRow)?.colour === colour) k++;
+      length += k - 1;
+    }
+    return length;
+  };
+  return Math.max(runAlong(1, 0), runAlong(0, 1));
 }

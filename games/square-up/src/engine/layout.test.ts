@@ -49,6 +49,11 @@ describe('computeLayout', () => {
     expect(layout.portrait).toBe(false);
     expect(board).toMatchObject({ cell: 48, x: (1440 - 48 * COLS) / 2 });
     expect(hud && board && hud.x).toBeGreaterThan((board?.x ?? 0) + (board?.width ?? 0));
+    // The mock's 214 by 266 card, 27 taller to hold the heat meter under the score.
+    expect(hud && { width: Math.round(hud.width), height: Math.round(hud.height) }).toEqual({
+      width: 214,
+      height: 293,
+    });
     expect(everyRect(layout).every((rect) => inside(rect, desktop))).toBe(true);
   });
 

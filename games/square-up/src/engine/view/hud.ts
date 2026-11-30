@@ -1,15 +1,18 @@
 /**
- * One seat's HUD: level, triangles left and score as pop-style numbers with small labels, and the
- * next pair as two joined squares. A lone landscape board gets paper cards behind them (over the
- * kit's sprinkle panel); otherwise the numbers sit in a row on the ground. Numbers that change
- * count up to the new value with a brief scale pop, unless reduced motion is on.
+ * One seat's HUD: level, triangles left and score as pop-style numbers with small labels
+ * (`hud-stat.ts`), the heat meter under the score (`heat-meter.ts`), and the next pair as two joined
+ * squares. A lone landscape board gets paper cards behind them (over the kit's sprinkle panel);
+ * otherwise the numbers sit in a row on the ground. Numbers that change count up to the new value
+ * with a brief scale pop, unless reduced motion is on.
  */
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
 import type { Layout, Rect } from '../layout.ts';
+import { HeatMeter, heatPlacementUnder } from './heat-meter.ts';
+import { Stat } from './hud-stat.ts';
 import { drawCard, hasHudPanel } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
-import { labelStyle, popStyle } from './pop-text.ts';
+import { labelStyle } from './pop-text.ts';
 
 /** How a HUD is set up. */
 export interface HudOptions {
@@ -25,8 +28,6 @@ type Text = Phaser.GameObjects.Text;
 const CARD_DEPTH = 10;
 const PAIR_DEPTH = 11;
 const TEXT_DEPTH = 12;
-const COUNT_UP_MS = 450;
-const POP_SCALE = 0.25;
 /** Share of the HUD rectangle's height a number takes when the stats sit in a row. */
 const ROW_NUMBER_SHARE = 0.3;
 const ROW_LABEL_TO_NUMBER = 0.4;
@@ -55,62 +56,6 @@ const LEGEND: readonly (readonly [string, string])[] = [
   ['X', 'turn right'],
 ];
 
-/** One number with its label that counts up to new values. */
-class Stat {
-  readonly number: Text;
-  readonly label: Text;
-  private target = Number.NaN;
-  private from = 0;
-  private shownText = '';
-  private changedAtMs = Number.NEGATIVE_INFINITY;
-
-  constructor(scene: Phaser.Scene, labelText: string) {
-    this.number = scene.add.text(0, 0, '0').setDepth(TEXT_DEPTH);
-    this.label = scene.add.text(0, 0, labelText).setDepth(TEXT_DEPTH);
-  }
-
-  /** Re-styles both texts for a size and number colour. */
-  style(palette: Palette, numberPx: number, labelPx: number, fill: number): void {
-    this.number.setStyle(popStyle(palette, numberPx, fill));
-    this.label.setStyle(labelStyle(palette, labelPx));
-  }
-
-  /**
-   * Moves toward `value`. The first value, and every value with `animate` false, shows at once.
-   *
-   * @returns True when the displayed text changed, so the caller should place it again.
-   */
-  show(value: number, nowMs: number, animate: boolean): boolean {
-    if (value !== this.target) {
-      const first = Number.isNaN(this.target);
-      this.from = animate && !first ? this.shownValue(nowMs) : value;
-      this.target = value;
-      this.changedAtMs = animate && !first ? nowMs : Number.NEGATIVE_INFINITY;
-    }
-    const text = Math.round(this.shownValue(nowMs)).toLocaleString('en-US');
-    if (text === this.shownText) return false;
-    this.shownText = text;
-    this.number.setText(text);
-    return true;
-  }
-
-  /** The scale pop at `nowMs`: 1 at rest, swelling and settling while counting. */
-  pop(nowMs: number): number {
-    const progress = (nowMs - this.changedAtMs) / COUNT_UP_MS;
-    return progress >= 1 ? 1 : 1 + Math.sin(progress * Math.PI) * POP_SCALE;
-  }
-
-  private shownValue(nowMs: number): number {
-    const progress = Math.min(1, (nowMs - this.changedAtMs) / COUNT_UP_MS);
-    return this.from + (this.target - this.from) * (1 - (1 - progress) ** 3);
-  }
-
-  destroy(): void {
-    this.number.destroy();
-    this.label.destroy();
-  }
-}
-
 /** The HUD for one seat. */
 export class HudView {
   private readonly scene: Phaser.Scene;
@@ -119,6 +64,7 @@ export class HudView {
   private readonly cards: Graphics;
   private readonly pair: Graphics;
   private readonly nextLabel: Text;
+  private readonly heat: HeatMeter;
   private current: Layout | null = null;
   private pairColours = { a: '', b: '' };
   private fit = 1;
@@ -133,10 +79,11 @@ export class HudView {
   constructor(scene: Phaser.Scene, options: HudOptions) {
     this.scene = scene;
     this.options = options;
-    this.stats = ['level', 'triangles', 'score'].map((name) => new Stat(scene, name));
+    this.stats = ['level', 'triangles', 'score'].map((name) => new Stat(scene, name, TEXT_DEPTH));
     this.cards = scene.add.graphics().setDepth(CARD_DEPTH);
     this.pair = scene.add.graphics().setDepth(PAIR_DEPTH);
     this.nextLabel = scene.add.text(0, 0, 'next').setDepth(TEXT_DEPTH);
+    this.heat = new HeatMeter(scene, { ...options, depth: TEXT_DEPTH });
   }
 
   /** Places the HUD from the layout's rectangles for its seat. */
@@ -177,6 +124,7 @@ export class HudView {
     }
     if (textChanged) this.placeStats(this.current.huds[this.options.seat], hasHudPanel(this.current));
     this.drawPair(playfield.next.a, playfield.next.b);
+    this.heat.sync(playfield.streak, playfield.tick, playfield.config.speed);
   }
 
   /**
@@ -190,6 +138,7 @@ export class HudView {
       stat.number.setVisible(!hidden);
       stat.label.setVisible(!hidden);
     }
+    this.heat.setVisible(!hidden);
     if (this.current) this.layout(this.current);
   }
 
@@ -197,6 +146,7 @@ export class HudView {
   destroy(): void {
     for (const stat of this.stats) stat.destroy();
     for (const text of this.legend) text.destroy();
+    this.heat.destroy();
     this.cards.destroy();
     this.pair.destroy();
     this.nextLabel.destroy();
@@ -232,6 +182,11 @@ export class HudView {
       stat.label.setScale(this.fit).setPosition(x, y + stat.number.height * this.fit);
       if (!stacked) x += (Math.max(stat.number.width, stat.label.width) + gap) * this.fit;
     });
+    const score = this.stats[2];
+    const { cell = 0 } = this.current?.boards[this.options.seat] ?? {};
+    const pixelRatio = this.current?.viewport.pixelRatio ?? 1;
+    const context = { stacked, cell, unit: this.unit, pixelRatio, fit: this.fit, right: hud.x + hud.width };
+    if (score) this.heat.place(heatPlacementUnder(score, context));
   }
 
   /** The stats card is the HUD rectangle and the next card the next rectangle, each turned a little. */

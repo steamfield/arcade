@@ -7,14 +7,14 @@ import { hold, TITLE_TO_PLAY, TUTORIAL_SEEN_SAVE, tap, wait } from '../scenarios
  * depend on the engine or the browser fails here. `src/engine/runtime.test.ts` pins the same run;
  * change both only together with a deliberate change to the rules or the run's seeding.
  */
-const SCRIPTED_RUN_HASH = 2649878372;
+const SCRIPTED_RUN_HASH = 408687790;
 
 /**
  * Both seats' `hashPlayfield` after `SCRIPTED_RUN` from `?scene=play&mode=cpu` with seed 1 and no
  * save: seat 0 steered by the script, seat 1 by the cpu at the default skill. Seat 1 follows the bot,
  * so a change to `src/logic/bot.ts` moves its number; re-pin both from this test's failure then.
  */
-const SCRIPTED_VERSUS_HASHES = [2649878372, 795925947];
+const SCRIPTED_VERSUS_HASHES = [408687790, 1569132937];
 
 /** 300 ticks: slide left, drop, turn, slide right, drop, then let the board play on. */
 const SCRIPTED_RUN = [
