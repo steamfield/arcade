@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeLayout } from '../layout.ts';
-import type { Panel } from '../panels.ts';
+import { type Panel, titlePanel } from '../panels.ts';
 import { areaFor, statColumns, stickerSize, titleStack } from './panel-geometry.ts';
 
 const PHONE = { width: 390, height: 844, pixelRatio: 1, touch: true };
@@ -36,12 +36,49 @@ describe('panel geometry on a touch layout', () => {
     expect(stickerSize(listPanel(12), area, 1, 'screen').unit).toBeLessThan(1);
     expect(stickerSize(listPanel(3), area, 1, 'screen').unit).toBe(1);
   });
+});
 
-  it('keeps the title screen group above the controls too', () => {
-    const layout = computeLayout(PHONE, 1);
-    const size = stickerSize(listPanel(2), areaFor(layout, 'screen', 1), 1, 'screen');
-    const stack = titleStack(layout, size);
-    expect(stack.stickerCentre.y + size.height / 2 + 8).toBeLessThanOrEqual(TOUCH_CONTROLS_TOP - 8);
+describe('title screen', () => {
+  /** The logo's box (with its 3% overhang on top) and the sticker with its 8px shadow, as one span. */
+  function titleSpan(viewport: typeof PHONE, touch: boolean) {
+    const layout = computeLayout(viewport, 1);
+    const stack = titleStack(layout, titlePanel(touch), areaFor(layout, 'screen', 1));
+    const { logo, sticker, stickerCentre } = stack;
+    return {
+      top: logo.y - logo.width * 0.03,
+      logoBottom: logo.y + logo.height,
+      logoWidth: logo.width,
+      stickerTop: stickerCentre.y - sticker.height / 2,
+      bottom: stickerCentre.y + sticker.height / 2 + 8 * sticker.unit,
+      unit: sticker.unit,
+    };
+  }
+
+  it('fits the five-item desktop title and the logo inside 960x540', () => {
+    const span = titleSpan({ width: 960, height: 540, pixelRatio: 1, touch: false }, false);
+    expect(span.top).toBeGreaterThanOrEqual(16);
+    expect(span.bottom).toBeLessThanOrEqual(540 - 16);
+    expect(span.logoBottom).toBeLessThan(span.stickerTop);
+    // The logo gave up size so the items keep theirs.
+    expect(span.unit).toBe(1);
+    expect(span.logoWidth).toBeLessThan(520);
+  });
+
+  it('keeps the touch title and the logo between the top margin and the touch controls on a 390x844 phone', () => {
+    const span = titleSpan(PHONE, true);
+    expect(span.top).toBeGreaterThanOrEqual(16);
+    expect(span.bottom).toBeLessThanOrEqual(TOUCH_CONTROLS_TOP - 8);
+    expect(span.logoBottom).toBeLessThan(span.stickerTop);
+    expect(span.unit).toBe(1);
+    expect(span.logoWidth).toBeCloseTo(390 * 0.8);
+  });
+
+  it('shrinks the sticker only once the logo is at its floor, and still stays on screen', () => {
+    const span = titleSpan({ width: 844, height: 390, pixelRatio: 1, touch: true }, true);
+    expect(span.logoWidth).toBe(220);
+    expect(span.unit).toBeLessThan(1);
+    expect(span.top).toBeGreaterThanOrEqual(16);
+    expect(span.bottom).toBeLessThanOrEqual(390 - 172 - 8);
   });
 });
 

@@ -110,7 +110,7 @@ export class BoardFx {
     if (this.options.reducedMotion) return;
     const x = (col + 0.5) * this.rect.cell;
     const y = (row + 0.5) * this.rect.cell;
-    const pop = this.pops.find((candidate) => candidate.age >= POP_MS);
+    const pop = this.freePop();
     if (pop) {
       pop.age = 0;
       pop.image
@@ -168,6 +168,15 @@ export class BoardFx {
   destroy(): void {
     this.particles.destroy();
     this.layer.destroy();
+  }
+
+  /** A pop that has finished, or undefined when all are showing. An index loop, so a clear allocates nothing. */
+  private freePop(): Pop | undefined {
+    for (let i = 0; i < this.pops.length; i++) {
+      const pop = this.pops[i];
+      if (pop && pop.age >= POP_MS) return pop;
+    }
+    return undefined;
   }
 
   private updatePops(deltaMs: number): void {

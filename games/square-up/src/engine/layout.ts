@@ -74,6 +74,9 @@ export interface VersusOptions {
   trays: 1 | 2;
 }
 
+/** The smallest label size in CSS pixels; every HUD label is floored at it, whatever the board's scale. */
+export const MIN_LABEL_CSS_PX = 13;
+
 /** CSS pixels the touch overlay covers at the bottom of the screen, at the scale `touch-skin.ts` gives it. */
 const TOUCH_RESERVE = 172;
 /** CSS pixels kept clear at the top in portrait for the HUD and the shell's back link. */
@@ -175,7 +178,7 @@ function landscapeVersus(viewport: Viewport, { trays }: VersusOptions): Layout {
     nexts: MOCK_BOARD_LEFT.map((left) => at(left + 288, 58, 60, 70)),
     versus: {
       unit,
-      labelPx: 13 * unit,
+      labelPx: Math.max(MIN_LABEL_CSS_PX * viewport.pixelRatio, 13 * unit),
       names: MOCK_BOARD_LEFT.map((left) => at(left, MOCK_CONTENT_TOP, 280, 58)),
       scoreCard: at(616, MOCK_BOARD_Y, 208, 330),
       scoreText: at(620, 176, 200, 64),
@@ -259,7 +262,7 @@ function portraitVersus(viewport: Viewport, { trays }: VersusOptions): Layout {
     nexts: [next, { x: columnX, y: mini.y, width: 0, height: 0 }],
     versus: {
       unit: px,
-      labelPx: 11 * px,
+      labelPx: MIN_LABEL_CSS_PX * px,
       names,
       scoreCard,
       scoreText: { x: scoreCard.x, y: scoreCard.y + 4 * px, width: scoreCard.width, height: 30 * px },

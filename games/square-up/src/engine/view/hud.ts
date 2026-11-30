@@ -7,8 +7,10 @@
  */
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
-import type { Layout, Rect } from '../layout.ts';
+import type { Colour } from '../../logic/types.ts';
+import { type Layout, MIN_LABEL_CSS_PX, type Rect } from '../layout.ts';
 import { HeatMeter, heatPlacementUnder } from './heat-meter.ts';
+import { drawPairChip } from './hud-pieces.ts';
 import { Stat } from './hud-stat.ts';
 import { drawCard, hasHudPanel } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
@@ -31,7 +33,6 @@ const TEXT_DEPTH = 12;
 /** Share of the HUD rectangle's height a number takes when the stats sit in a row. */
 const ROW_NUMBER_SHARE = 0.3;
 const ROW_LABEL_TO_NUMBER = 0.4;
-const MIN_LABEL_CSS_PX = 11;
 /** The desktop card's measurements in mock units (a 48px cell); multiply by `unit` for pixels. */
 const CELL_IN_MOCK = 48;
 const CARD_SHADOW = 8;
@@ -66,7 +67,7 @@ export class HudView {
   private readonly nextLabel: Text;
   private readonly heat: HeatMeter;
   private current: Layout | null = null;
-  private pairColours = { a: '', b: '' };
+  private pairColours: { a: Colour | ''; b: Colour | '' } = { a: '', b: '' };
   private fit = 1;
   private statsHidden = false;
   /** Pixels per mock unit: the board's cell over the mock's 48. */
@@ -156,17 +157,17 @@ export class HudView {
     if (!hud) return;
     const { palette } = this.options;
     const numberPx = stacked ? STAT_NUMBER_PX * this.unit : hud.height * ROW_NUMBER_SHARE;
-    const labelPx = stacked
-      ? STAT_LABEL_PX * this.unit
-      : Math.max(MIN_LABEL_CSS_PX * layout.viewport.pixelRatio, numberPx * ROW_LABEL_TO_NUMBER);
+    const wantedLabelPx = stacked ? STAT_LABEL_PX * this.unit : numberPx * ROW_LABEL_TO_NUMBER;
+    const labelPx = Math.max(MIN_LABEL_CSS_PX * layout.viewport.pixelRatio, wantedLabelPx);
     // On a paper card the numbers take colour; on the ground they stay paper, except the yellow score.
     const fills = stacked
       ? [palette.game.p, palette.mint, palette.game.y]
       : [palette.paper, palette.paper, palette.game.y];
+    const labelColour = stacked ? palette.ink : palette.groundText;
     this.stats.forEach((stat, index) => {
-      stat.style(palette, numberPx, labelPx, fills[index] ?? palette.paper);
+      stat.style(palette, { numberPx, labelPx, fill: fills[index] ?? palette.paper, labelColour });
     });
-    this.nextLabel.setStyle(labelStyle(palette, labelPx));
+    this.nextLabel.setStyle(labelStyle(palette, labelPx, labelColour));
   }
 
   /** Lays the stats out stacked down the rectangle, or side by side shrunk to fit its width. */
@@ -203,7 +204,10 @@ export class HudView {
     if (!hasHudPanel(layout) || layout.viewport.touch) return;
     const { palette } = this.options;
     const u = this.unit;
-    const style = labelStyle(palette, STAT_LABEL_PX * u);
+    const labelPx = Math.max(MIN_LABEL_CSS_PX * layout.viewport.pixelRatio, STAT_LABEL_PX * u);
+    // The key glyph sits on its paper cap; the action's name sits on the sky.
+    const style = labelStyle(palette, labelPx);
+    const nameStyle = labelStyle(palette, labelPx, palette.groundText);
     LEGEND.forEach(([glyph, action], row) => {
       const cap = {
         x: hud.x + STAT_INSET.x * u,
@@ -218,7 +222,7 @@ export class HudView {
         .setOrigin(0.5)
         .setDepth(TEXT_DEPTH);
       const name = this.scene.add
-        .text(cap.x + LEGEND_LABEL_X * u, centreY, action, style)
+        .text(cap.x + LEGEND_LABEL_X * u, centreY, action, nameStyle)
         .setOrigin(0, 0.5)
         .setDepth(TEXT_DEPTH);
       this.legend.push(key, name);
@@ -235,18 +239,10 @@ export class HudView {
   }
 
   /** Draws the next pair as two joined squares, only when its colours changed. */
-  private drawPair(a: keyof Palette['game'], b: keyof Palette['game']): void {
+  private drawPair(a: Colour, b: Colour): void {
     if (a === this.pairColours.a && b === this.pairColours.b) return;
-    this.pairColours = { a, b };
-    const { palette } = this.options;
-    const { x, y, height: size } = this.pairRect;
-    const outline = Math.max(2, size * 0.09);
-    const shadow = Math.max(2, size * 0.12);
-    this.pair.clear();
-    this.pair.fillStyle(palette.ink).fillRect(x + shadow, y + shadow, size * 2, size);
-    this.pair.fillStyle(palette.game[a]).fillRect(x, y, size, size);
-    this.pair.fillStyle(palette.game[b]).fillRect(x + size, y, size, size);
-    this.pair.lineStyle(outline, palette.ink).strokeRect(x, y, size * 2, size);
-    this.pair.lineStyle(outline * 0.6, palette.ink).lineBetween(x + size, y, x + size, y + size);
+    this.pairColours.a = a;
+    this.pairColours.b = b;
+    drawPairChip(this.pair, this.options.palette, this.pairRect, this.pairRect.height, a, b);
   }
 }

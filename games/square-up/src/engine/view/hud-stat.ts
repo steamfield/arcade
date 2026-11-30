@@ -17,7 +17,7 @@ export class Stat {
   readonly label: Text;
   private target = Number.NaN;
   private from = 0;
-  private shownText = '';
+  private shownNumber = Number.NaN;
   private changedAtMs = Number.NEGATIVE_INFINITY;
 
   constructor(scene: Phaser.Scene, labelText: string, depth: number) {
@@ -25,10 +25,10 @@ export class Stat {
     this.label = scene.add.text(0, 0, labelText).setDepth(depth);
   }
 
-  /** Re-styles both texts for a size and number colour. */
-  style(palette: Palette, numberPx: number, labelPx: number, fill: number): void {
-    this.number.setStyle(popStyle(palette, numberPx, fill));
-    this.label.setStyle(labelStyle(palette, labelPx));
+  /** Re-styles both texts: the number's size and fill, and the label's size and colour (ink on a card, ground text on the sky). */
+  style(palette: Palette, look: { numberPx: number; labelPx: number; fill: number; labelColour: number }): void {
+    this.number.setStyle(popStyle(palette, look.numberPx, look.fill));
+    this.label.setStyle(labelStyle(palette, look.labelPx, look.labelColour));
   }
 
   /**
@@ -43,10 +43,11 @@ export class Stat {
       this.target = value;
       this.changedAtMs = animate && !first ? nowMs : Number.NEGATIVE_INFINITY;
     }
-    const text = Math.round(this.shownValue(nowMs)).toLocaleString('en-US');
-    if (text === this.shownText) return false;
-    this.shownText = text;
-    this.number.setText(text);
+    // Compare the number first, so a frame that shows the same value formats no string.
+    const shown = Math.round(this.shownValue(nowMs));
+    if (shown === this.shownNumber) return false;
+    this.shownNumber = shown;
+    this.number.setText(shown.toLocaleString('en-US'));
     return true;
   }
 

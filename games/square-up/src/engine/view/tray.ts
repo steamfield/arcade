@@ -11,7 +11,9 @@ import type { Match } from '../../logic/match.ts';
 import type { Colour } from '../../logic/types.ts';
 import type { Layout, Rect } from '../layout.ts';
 import type { SeatInfo } from '../seats.ts';
+import { drawJunkSquare, fitWidth } from './hud-pieces.ts';
 import { drawCard } from './kit-shapes.ts';
+
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
 
@@ -59,8 +61,10 @@ interface Tray {
   titleHeight: number;
   squares: Graphics[];
   slots: Slot[];
-  /** The colours the squares show, as one string like "vpp", to skip redrawing an unchanged tray. */
-  shown: string;
+  /** The colours the squares show, oldest first, to skip redrawing an unchanged tray. */
+  shown: Colour[];
+  /** False until the tray has been drawn since the last layout. */
+  drawn: boolean;
 }
 
 /** Draws every incoming tray for a versus match. */
@@ -85,7 +89,8 @@ export class TrayView {
       titleHeight: 0,
       squares: [],
       slots: [],
-      shown: '',
+      shown: [],
+      drawn: false,
     }));
   }
 
@@ -104,7 +109,7 @@ export class TrayView {
       const rect = slots.trays[index];
       if (!rect) return;
       tray.rect = rect;
-      tray.shown = '';
+      tray.drawn = false;
       tray.card.clear();
       drawCard(tray.card, palette, rect, CARD_TILT, rect.width * 0.044, Math.max(2, rect.width * 0.017));
       const name = names[tray.seat]?.name ?? '';
@@ -134,9 +139,11 @@ export class TrayView {
   /** Shows what each tray's seat has coming. Call once per rendered frame. */
   sync(match: Match): void {
     for (const tray of this.trays) {
-      const colours = match.seats[tray.seat]?.inbox.flatMap((batch) => batch.colours) ?? [];
-      const key = colours.join('');
-      if (key !== tray.shown) this.redraw(tray, colours, key);
+      const inbox = match.seats[tray.seat]?.inbox ?? [];
+      if (tray.drawn && showsInbox(tray.shown, inbox)) continue;
+      tray.shown.length = 0;
+      for (const batch of inbox) for (const colour of batch.colours) tray.shown.push(colour);
+      this.redraw(tray);
     }
     this.popping.clear();
   }
@@ -157,7 +164,8 @@ export class TrayView {
     }
   }
 
-  private redraw(tray: Tray, colours: readonly Colour[], key: string): void {
+  private redraw(tray: Tray): void {
+    const colours = tray.shown;
     const { slots, hidden } = squareSlots(tray.rect, colours.length, tray.titleHeight);
     const popCount = this.popping.get(tray.seat) ?? 0;
     for (const square of tray.squares) {
@@ -167,13 +175,13 @@ export class TrayView {
     tray.squares = slots.map((slot, index) => {
       const colour = colours[index] as Colour;
       const square = this.scene.add.graphics().setDepth(SQUARE_DEPTH).setPosition(slot.x, slot.y);
-      drawSquare(square, this.options.palette, slot.size, this.options.palette.game[colour]);
+      drawJunkSquare(square, this.options.palette, slot.size, colour);
       if (popCount > 0 && index >= colours.length - hidden - popCount && !this.options.reducedMotion)
         this.popIn(square);
       return square;
     });
     tray.slots = slots;
-    tray.shown = key;
+    tray.drawn = true;
     tray.more.setVisible(hidden > 0).setText(`+${hidden}`);
     const last = slots[slots.length - 1];
     if (hidden > 0 && last) tray.more.setPosition(last.x + last.size * 1.1, last.y);
@@ -194,7 +202,7 @@ export class TrayView {
       const slot = tray.slots[index];
       if (!slot) return;
       const flyer = this.scene.add.graphics().setDepth(FLIGHT_DEPTH).setPosition(slot.x, slot.y);
-      drawSquare(flyer, palette, slot.size, palette.game[colour]);
+      drawJunkSquare(flyer, palette, slot.size, colour);
       this.flyers.add(flyer);
       this.scene.tweens.add({
         targets: flyer,
@@ -213,9 +221,16 @@ export class TrayView {
   }
 }
 
-/** Shrinks `text` to fit `maxWidth` pixels, never enlarging it. */
-function fitWidth(text: Text, maxWidth: number): void {
-  text.setScale(Math.min(1, maxWidth / Math.max(1, text.width)));
+/** True when `shown` lists exactly the inbox's colours, batch after batch. Allocates nothing. */
+function showsInbox(shown: readonly Colour[], inbox: readonly { colours: readonly Colour[] }[]): boolean {
+  let index = 0;
+  for (const batch of inbox) {
+    for (const colour of batch.colours) {
+      if (shown[index] !== colour) return false;
+      index++;
+    }
+  }
+  return index === shown.length;
 }
 
 /**
@@ -254,15 +269,4 @@ export function squareSlots(rect: Rect, count: number, titleHeight: number): { s
     });
   }
   return { slots, hidden: count - shownCount };
-}
-
-/** A junk square centred on the graphics origin: hard ink shadow, colour face, ink outline. */
-function drawSquare(g: Graphics, palette: Palette, size: number, fill: number): void {
-  const outline = Math.max(2, size * 0.09);
-  const shadow = Math.max(2, size * 0.1);
-  const half = size / 2;
-  g.clear();
-  g.fillStyle(palette.ink).fillRect(-half + shadow, -half + shadow, size, size);
-  g.fillStyle(fill).fillRect(-half, -half, size, size);
-  g.lineStyle(outline, palette.ink).strokeRect(-half, -half, size, size);
 }

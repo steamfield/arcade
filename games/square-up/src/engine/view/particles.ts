@@ -94,9 +94,18 @@ export class ParticlePool {
     for (const particle of this.particles) particle.image.destroy();
   }
 
+  /** A particle that has finished its flight, or undefined when all are in flight. An index loop, so a launch allocates nothing. */
+  private freeParticle(): Particle | undefined {
+    for (let i = 0; i < this.particles.length; i++) {
+      const particle = this.particles[i];
+      if (particle && particle.age >= particle.life) return particle;
+    }
+    return undefined;
+  }
+
   /** Starts a free particle with a velocity in cells per second. */
   private launch(key: string, x: number, y: number, vx: number, vy: number, lifeShare: number): void {
-    const particle = this.particles.find((candidate) => candidate.age >= candidate.life);
+    const particle = this.freeParticle();
     if (!particle) return;
     particle.vx = vx * this.cell;
     particle.vy = vy * this.cell;

@@ -169,6 +169,15 @@ describe('computeLayout', () => {
       expect(mine.cell / px).toBeGreaterThanOrEqual(30);
     }
   });
+
+  it.each([
+    { name: 'a 960x540 desktop', viewport: { width: 960, height: 540, pixelRatio: 1, touch: false } },
+    { name: 'a 1440x900 desktop', viewport: desktop },
+    { name: 'a 390 px phone at 2x', viewport: phone },
+  ])('never sizes versus labels under 13 CSS px, on $name', ({ viewport }) => {
+    const slots = computeLayout(viewport, 2).versus;
+    expect((slots?.labelPx ?? 0) / viewport.pixelRatio).toBeGreaterThanOrEqual(13);
+  });
 });
 
 /** The box around `rect` turned `degrees` about its centre, grown right and down by its hard shadow. */

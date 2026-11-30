@@ -8,7 +8,7 @@ import type Phaser from 'phaser';
 import type { Layout, Rect } from '../layout.ts';
 import type { Panel } from '../panels.ts';
 import { drawSprinklePanel } from './kit-shapes.ts';
-import { css, type Palette } from './palette.ts';
+import { css, cssAlpha, type Palette } from './palette.ts';
 import {
   areaFor,
   contentKey,
@@ -53,7 +53,7 @@ type Text = Phaser.GameObjects.Text;
 interface ItemView {
   box: Container;
   face: Graphics;
-  /** The right-aligned value; pink on paper, ink on the yellow selection for contrast. */
+  /** The right-aligned value; `valueText` on paper, ink on the yellow selection for contrast. */
   value: Text | null;
   rest: { x: number; y: number };
   size: { width: number; height: number };
@@ -64,6 +64,7 @@ const PANEL_DEPTH = 23;
 const STAT_NUMBER_PX = 28;
 const STAT_LABEL_PX = 13;
 const HINT_PX = 12;
+const HINT_ALPHA = 0.6;
 const NUDGE = 3;
 const STICKER_SHADOW = 8;
 const BORDER = 3;
@@ -99,6 +100,8 @@ export class PanelView {
   private root: Container | null = null;
   private items: ItemView[] = [];
   private tweens: Phaser.Tweens.Tween[] = [];
+  /** The cursor's hop, kept apart from `tweens` so each move replaces it rather than adding one. */
+  private hop: Phaser.Tweens.Tween | null = null;
   private panel: Panel | null = null;
   private key = '';
   private cursor = -1;
@@ -155,6 +158,8 @@ export class PanelView {
   private clear(): void {
     for (const tween of this.tweens) tween.remove();
     this.tweens = [];
+    this.hop?.remove();
+    this.hop = null;
     this.root?.destroy();
     this.root = null;
     this.items = [];
@@ -173,9 +178,9 @@ export class PanelView {
     if (mode === 'strip') {
       this.buildStrip(root, panel, area);
     } else {
-      const size = stickerSize(panel, area, pixelRatio, mode);
-      const stack = panel.id === 'title' ? titleStack(layout, size) : null;
+      const stack = panel.id === 'title' ? titleStack(layout, panel, area) : null;
       this.header = stack?.logo ?? null;
+      const size = stack?.sticker ?? stickerSize(panel, area, pixelRatio, mode);
       const centre = stack?.stickerCentre ?? { x: area.x + area.width / 2, y: area.y + area.height / 2 };
       this.buildSticker(root, panel, size, centre);
     }
@@ -325,15 +330,14 @@ export class PanelView {
     if (item.hint) {
       const hint = this.scene.add.text(textX, rect.height * 0.73, item.hint, {
         ...labelStyle(palette, HINT_PX * unit),
-        color: '#14121f99',
+        color: cssAlpha(palette.ink, HINT_ALPHA),
       });
       box.add(hint.setOrigin(0, 0.5));
     }
     let valueText: Text | null = null;
     if (item.value) {
       const value = this.scene.add.text(rect.width - textX, rect.height / 2, item.value, {
-        ...labelStyle(palette, this.itemTextPx() * unit),
-        color: css(palette.game.p),
+        ...labelStyle(palette, this.itemTextPx() * unit, palette.valueText),
       });
       valueText = value;
       box.add(value.setOrigin(1, 0.5));
@@ -365,28 +369,24 @@ export class PanelView {
       .clear()
       .fillStyle(palette.ink)
       .fillRect(shadow + nudge, shadow + nudge, width, height);
-    item.value?.setColor(css(selected ? palette.ink : palette.game.p));
+    item.value?.setColor(css(selected ? palette.ink : palette.valueText));
     item.face.fillStyle(selected ? palette.game.y : palette.paper).fillRect(0, 0, width, height);
     item.face.lineStyle(Math.max(2, BORDER * unit), palette.ink).strokeRect(0, 0, width, height);
     item.box.setPosition(item.rest.x - nudge, item.rest.y - nudge);
   }
 
-  /** Moves the highlight to `index`; a move the player sees hops the item. */
+  /** Moves the highlight to `index`; a seen move hops the item, stopping the last hop so none stays raised. */
+
   private select(index: number, hop: boolean): void {
     const unit = this.unit;
+    this.hop?.remove();
+    this.hop = null;
     for (const [itemIndex, item] of this.items.entries()) this.paintItem(item, unit, itemIndex === index);
     this.cursor = index;
     const item = this.items[index];
     if (!hop || !item || this.options.reducedMotion) return;
-    this.tweens.push(
-      this.scene.tweens.add({
-        targets: item.box,
-        y: item.box.y - HOP_PX * unit,
-        duration: HOP_MS,
-        yoyo: true,
-        ease: 'Sine.easeOut',
-      }),
-    );
+    const to = item.box.y - HOP_PX * unit;
+    this.hop = this.scene.tweens.add({ targets: item.box, y: to, duration: HOP_MS, yoyo: true, ease: 'Sine.easeOut' });
   }
 
   /** The new-best stamp: a yellow starburst with the note on it, slapped on at the sticker's top corner. */
