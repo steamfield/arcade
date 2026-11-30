@@ -40,6 +40,8 @@ export interface FlowState {
   /** The save as the game knows it; null until there is anything to write. */
   save: SaveData | null;
   panel: Panel | null;
+  /** Ticks left before a just-opened results panel takes input; 0 when it takes input now. */
+  panelHold: number;
   match: Match | null;
   /** Who sits at each of `match`'s boards. */
   seats: readonly SeatInfo[];
@@ -74,6 +76,7 @@ export function createFlowState({ events, seed, setup, save, touch }: FlowOption
     touch,
     save,
     panel: null,
+    panelHold: 0,
     match: null,
     seats: SOLO_SEATS,
     run: null,
@@ -111,6 +114,7 @@ export function writeSettings(state: FlowState, settings: Settings): void {
 export function clearPlay(state: FlowState): void {
   state.match = null;
   state.seats = SOLO_SEATS;
+  state.panelHold = 0;
   state.run = null;
   state.versus = null;
   state.tutorial = null;

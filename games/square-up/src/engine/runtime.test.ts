@@ -110,6 +110,20 @@ async function settled(rt: Runtime): Promise<void> {
   await vi.waitFor(() => expect(rt.saving).toBe(false));
 }
 
+/** Ticks a results panel ignores input after it opens, so a stray turn press can't dismiss it. */
+const PANEL_HOLD = 30;
+
+/**
+ * Taps `action` on the tick after a results panel opened, which it ignores, then taps it again so
+ * the press lands `PANEL_HOLD` ticks after the panel opened, which it takes.
+ */
+function tapThroughHold(rt: Runtime, action: Action, during: () => void): void {
+  tap(rt, action);
+  during();
+  rt.step.advance(PANEL_HOLD - 3);
+  tap(rt, action);
+}
+
 const selected = (rt: Runtime) => rt.panel?.items[rt.panel.cursor]?.id;
 const eventsOf = (rt: Runtime, type: string) => rt.events.all().filter((e) => e.type === type);
 
@@ -300,7 +314,7 @@ describe('a level clear', () => {
       ],
     });
 
-    tap(rt, 'confirm');
+    tapThroughHold(rt, 'rotateCw', () => expect(rt.panel?.id).toBe('levelClear'));
     expect(rt.panel).toBeNull();
     expect(rt.match).toMatchObject({ status: 'playing', game: 1, handicaps: [{ level: 2 }] });
     expect(rt.match?.seats[0]?.score).toBe(100);
@@ -358,7 +372,7 @@ describe('a top-out', () => {
     const { rt } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?setup=nearFull' });
     const firstSeed = rt.match?.seats[0]?.config.boardSeed;
     topOut(rt);
-    tap(rt, 'confirm');
+    tapThroughHold(rt, 'confirm', () => expect(rt.panel?.id).toBe('gameOver'));
     expect(rt.panel).toBeNull();
     expect(rt.match).toMatchObject({ status: 'playing', handicaps: [{ level: 1, speed: 'low' }] });
     expect(rt.match?.seats[0]?.config.boardSeed).not.toBe(firstSeed);
@@ -547,10 +561,10 @@ describe('versus', () => {
     expect(rt.match?.status).not.toBe('playing');
   }
 
-  /** Finishes the game and waits out the delay before its panel. */
+  /** Finishes the game, waits out the delay before its panel, then the ticks the panel ignores input. */
   function finishGameToPanel(rt: Runtime): void {
     finishGame(rt);
-    rt.step.advance(60);
+    rt.step.advance(60 + PANEL_HOLD);
   }
 
   /** A versus match straight from `?scene=play`; by default against the cpu on the one-triangle board. */
@@ -674,7 +688,7 @@ describe('versus', () => {
     expect(rt.panel).toMatchObject({ id: 'gameResult', title: 'you win' });
     expect(rt.panel?.stats[0]).toEqual({ label: 'games', value: '1 - 0' });
 
-    tap(rt, 'confirm');
+    tapThroughHold(rt, 'rotateCcw', () => expect(rt.panel?.id).toBe('gameResult'));
     expect(rt.panel).toBeNull();
     expect(rt.match).toMatchObject({ status: 'playing', game: 1, wins: [1, 0] });
     expect(rt.match?.seats[1]?.config.boardSeed).not.toBe(firstBoard);
@@ -749,12 +763,46 @@ describe('versus', () => {
     expect(rt.match?.seats.map((seat) => seat.tick)).toEqual(ticks?.map((tick) => tick + 1));
   });
 
-  it('never writes a best score', async () => {
-    const rt = await launch();
-    finishGameToPanel(rt);
-    await settled(rt);
-    expect(eventsOf(rt, 'save.written')).toHaveLength(0);
-    expect(rt.save?.solo.best).toEqual({});
+  it('never writes a best score, whether you win the match or lose it', async () => {
+    for (const [setup, winner] of [
+      ['oneTriangle', 0],
+      ['nearFull', 1],
+    ] as const) {
+      const rt = await launch(`?mode=cpu&setup=${setup}`);
+      for (let game = 0; game < 3; game++) {
+        finishGameToPanel(rt);
+        if (game < 2) tap(rt, 'confirm');
+      }
+      await settled(rt);
+      expect(rt.match).toMatchObject({ status: 'over', winner });
+      expect(rt.panel?.id).toBe('matchOver');
+      expect(eventsOf(rt, 'save.written')).toHaveLength(0);
+      expect(rt.save?.solo.best).toEqual({});
+    }
+  });
+
+  it("sends the audio only your board's events and the game's ending, never the cpu's moves", async () => {
+    const { rt, audio } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?mode=cpu&skill=5' });
+    rt.step.advance(300);
+    expect(cpuLocks(rt)).toBeGreaterThan(0);
+    const heard = audio.events.filter((e) => e.type.startsWith('piece.'));
+    expect(heard.filter((e) => e.seat === 1)).toEqual([]);
+    expect(heard.filter((e) => e.seat === 0).map((e) => e.type)).toContain('piece.spawned');
+  });
+
+  it('hears a game the cpu won end, but not the cpu board starting', async () => {
+    const { rt, audio } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?mode=cpu&setup=nearFull' });
+    finishGame(rt);
+    expect(audio.events.filter((e) => e.type === 'game.ended')).toMatchObject([{ seat: 1, winner: 1 }]);
+    expect(audio.events.filter((e) => e.type === 'level.started').map((e) => e.seat)).toEqual([0]);
+  });
+
+  it('launches versus cpu in place of local versus on a touch device, with a warning', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?mode=local', touch: true });
+    expect(rt.seats.map((seat) => seat.kind)).toEqual(['human', 'cpu']);
+    expect(logged.map((entry) => `${entry.level} ${entry.message}`)).toEqual([
+      'warn ?mode=local needs a keyboard for two players; this touch device gets versus cpu',
+    ]);
   });
 
   it('reaches the same hashes on both seats from the same seed and input', async () => {

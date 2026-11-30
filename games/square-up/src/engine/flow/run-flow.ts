@@ -11,6 +11,7 @@ import type { Intent } from '../../logic/types.ts';
 import * as panels from '../panels.ts';
 import { applyBoardSetup } from './board-setups.ts';
 import { type FlowState, saveDataOf, settingsOf, writeSave } from './flow-state.ts';
+import { showResultPanel } from './panel-hold.ts';
 import { countTick } from './run-stats.ts';
 import { advanceEnding, createSoloRun, type RunEnding, runResult, type SoloRun, startNextLevel } from './solo-run.ts';
 import { trackFor } from './sound-policy.ts';
@@ -84,11 +85,12 @@ export function retryRun(state: FlowState): void {
 /** Shows a results panel. Game over records the best and writes the save once. */
 function showResult(state: FlowState, run: SoloRun, match: Match, ending: RunEnding): void {
   if (ending === 'levelClear') {
-    state.panel = panels.levelClearPanel(runResult(run, match, 'level'));
+    showResultPanel(state, panels.levelClearPanel(runResult(run, match, 'level')));
     return;
   }
   const result = runResult(run, match, 'run');
   const recorded = recordBest(saveDataOf(state), result);
   writeSave(state, recorded.save);
-  state.panel = panels.gameOverPanel(result, recorded.save.solo.best[run.difficulty] ?? null, recorded.isBest);
+  const best = recorded.save.solo.best[run.difficulty] ?? null;
+  showResultPanel(state, panels.gameOverPanel(result, best, recorded.isBest));
 }

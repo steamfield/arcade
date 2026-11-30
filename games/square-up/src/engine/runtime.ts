@@ -20,12 +20,13 @@ import { followRoute } from './flow/follow.ts';
 import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
 import { playLaunchFor, startPlay } from './flow/launch.ts';
 import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
+import { holdingInput } from './flow/panel-hold.ts';
 import { tickPlay } from './flow/play-tick.ts';
 import { readMenuKeys } from './flow/read-input.ts';
 import { pauseRun } from './flow/run-flow.ts';
 import { countEvents } from './flow/run-stats.ts';
 import { SaveQueue } from './flow/save-queue.ts';
-import { mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
+import { heardEvents, mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
 import { input } from './input.ts';
 import type { Panel } from './panels.ts';
 import type { SeatInfo } from './seats.ts';
@@ -146,7 +147,8 @@ export class Runtime {
     this.stage = stageFor(this.ctx.params, this.search, this.log);
     this.audio.setMuted(mutedFor(this.settings));
     if (this.stage) this.showStage(this.stage);
-    else if (this.ctx.params.scene === 'play') startPlay(this.flow, playLaunchFor(this.search, this.log));
+    else if (this.ctx.params.scene === 'play')
+      startPlay(this.flow, playLaunchFor(this.search, this.log, this.flow.touch));
     else openMenu(this.flow, 'title');
     this.applyEffects();
   }
@@ -228,6 +230,7 @@ export class Runtime {
     const { flow } = this;
     const tapped = this.queuedPress;
     this.queuedPress = null;
+    if (holdingInput(flow)) return;
     if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
     else if (this.scene === 'menu') followRoute(flow, navigate(flow, moves));
     else if (this.scene === 'play') tickPlay(flow, moves);
@@ -278,7 +281,8 @@ export class Runtime {
     this.eventCursor = drained.cursor;
     const logicEvents = gameEvents(drained.events);
     if (this.flow.run) countEvents(this.flow.run.stats, logicEvents);
-    if (logicEvents.length > 0 && this.settings.sound) this.audio.onEvents(logicEvents);
+    const heard = heardEvents(logicEvents, this.seats);
+    if (heard.length > 0 && this.settings.sound) this.audio.onEvents(heard);
     const seat = this.match?.seats[0];
     if (seat) this.audio.setIntensity(seat.chain, stackDanger(seat.grid));
   }
