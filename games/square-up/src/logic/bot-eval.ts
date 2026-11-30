@@ -1,27 +1,23 @@
 /**
  * How the CPU judges a placement: lock the pair on a copy of the board, let it clear and fall as
- * `settleLock` would, and score what is left. Pure functions of a grid, so they never touch a
+ * the playfield's own lock and settle steps would (sharing their pair writing, line finding,
+ * clearing and falling), and score what is left. Pure functions of a grid, so they never touch a
  * live playfield.
  */
-import { cellAt, setCell } from './grid.ts';
-import { pairCells } from './pair.ts';
-import { fallStep, removeCells } from './resolve.ts';
-import { type CellPos, COLS, type Colour, type Grid, type PairColours, type Placement, ROWS } from './types.ts';
-
-/** Where every pair enters; a board where it cannot is a lost one. */
-export const SPAWN: Placement = { col: 3, row: 0, orientation: 0 };
-
-/** The shortest run that clears, as in `findLines`. */
-const MIN_LINE = 4;
+import { SPAWN } from './active.ts';
+import { cellAt } from './grid.ts';
+import { MAX_JUNK, MIN_ATTACK_LINES } from './junk.ts';
+import { fits, writePair } from './pair.ts';
+import { fallStep, findLines, removeCells } from './resolve.ts';
+import { COLS, type Colour, type Grid, type PairColours, type Placement, ROWS } from './types.ts';
 
 /** What a placement does to a board once everything has cleared and fallen. */
 export interface Outcome {
   grid: Grid;
   triangles: number;
+  /** Lines cleared across the whole move, every chain step; two or more is what sends junk. */
   lines: number;
   chainSteps: number;
-  /** The most lines one chain step cleared; two or more is what sends junk. */
-  bestStep: number;
 }
 
 /** A copy of the grid whose cells can be changed without touching the original. */
@@ -29,63 +25,22 @@ function copyGrid(grid: Grid): Grid {
   return grid.map((cell) => (cell ? { ...cell } : null));
 }
 
-/**
- * Marks every cell of every run of `MIN_LINE` or more along one row or column, given as the index
- * of its first cell, the step between cells and its length. Returns how many runs.
- */
-function markRuns(grid: Grid, marked: boolean[], first: number, step: number, length: number): number {
-  let runs = 0;
-  let colour: Colour | null = null;
-  let start = 0;
-  for (let at = 0; at <= length; at++) {
-    const cell = at < length ? grid[first + at * step] : null;
-    if (cell && cell.colour === colour) continue;
-    if (colour !== null && at - start >= MIN_LINE) {
-      runs += 1;
-      for (let inRun = start; inRun < at; inRun++) marked[first + inRun * step] = true;
-    }
-    colour = cell?.colour ?? null;
-    start = at;
-  }
-  return runs;
-}
-
-/** Marks the cells of every line on the board and returns how many lines there are. */
-function markLines(grid: Grid, marked: boolean[]): number {
-  let lines = 0;
-  for (let row = 0; row < ROWS; row++) lines += markRuns(grid, marked, row * COLS, 1, COLS);
-  for (let col = 0; col < COLS; col++) lines += markRuns(grid, marked, col, COLS, ROWS);
-  return lines;
-}
-
-/** The positions of the marked cells. */
-function markedPositions(marked: readonly boolean[]): CellPos[] {
-  const positions: CellPos[] = [];
-  marked.forEach((isMarked, index) => {
-    if (isMarked) positions.push({ col: index % COLS, row: Math.floor(index / COLS) });
-  });
-  return positions;
-}
-
-/** Locks the pair on a copy of the grid and clears and drops until it is stable, as `settleLock` does. */
+/** Locks the pair on a copy of the grid and clears and drops until it is stable, as a lock on the playfield does. */
 export function resolveOnCopy(grid: Grid, colours: PairColours, at: Placement): Outcome {
   const copy = copyGrid(grid);
-  const halves = pairCells(colours, at);
-  const bothOnBoard = halves.every((half) => half.row >= 0);
-  for (const half of halves) {
-    if (half.row < 0) continue;
-    setCell(copy, half.col, half.row, { kind: 'square', colour: half.colour, link: bothOnBoard ? half.link : 'none' });
-  }
-  const outcome: Outcome = { grid: copy, triangles: 0, lines: 0, chainSteps: 0, bestStep: 0 };
+  writePair(copy, colours, at);
+  const outcome: Outcome = { grid: copy, triangles: 0, lines: 0, chainSteps: 0 };
   for (;;) {
     while (fallStep(copy));
-    const marked: boolean[] = new Array<boolean>(COLS * ROWS).fill(false);
-    const lines = markLines(copy, marked);
-    if (lines === 0) return outcome;
+    const lines = findLines(copy);
+    if (lines.length === 0) return outcome;
     outcome.chainSteps += 1;
-    outcome.lines += lines;
-    outcome.bestStep = Math.max(outcome.bestStep, lines);
-    outcome.triangles += removeCells(copy, markedPositions(marked));
+    outcome.lines += lines.length;
+    // A cell where a row line crosses a column line is listed twice; the second removal finds it empty.
+    outcome.triangles += removeCells(
+      copy,
+      lines.flatMap((line) => line.cells),
+    );
   }
 }
 
@@ -93,7 +48,7 @@ export function resolveOnCopy(grid: Grid, colours: PairColours, at: Placement): 
 const TRIANGLE_WEIGHT = 1000;
 const LINE_WEIGHT = 120;
 const CHAIN_WEIGHT = 150;
-/** Per line of a move that clears two or more at once: it sends junk. */
+/** Per line, up to four, of a move that clears two or more lines across its chain: it sends junk. */
 const ATTACK_WEIGHT = 90;
 const TOP_OUT_PENALTY = 100000;
 const HEIGHT_WEIGHT = 3;
@@ -150,19 +105,15 @@ function runScore(grid: Grid): number {
   return score;
 }
 
-/** True when a pair could still enter at the spawn cells. */
-function spawnIsFree(grid: Grid): boolean {
-  return cellAt(grid, SPAWN.col, SPAWN.row) === null && cellAt(grid, SPAWN.col + 1, SPAWN.row) === null;
-}
-
 /**
- * How good a resolved board is: triangles and lines cleared first, a bonus for a step that clears
- * two or more lines at once (it sends junk), then a tidy low stack.
+ * How good a resolved board is: triangles and lines cleared first, a bonus for a move that clears
+ * two or more lines across its chain (it sends `min(lines, 4)` junk, as `junkFor` does), then a
+ * tidy low stack.
  */
-export function scoreOutcome({ grid, triangles, lines, chainSteps, bestStep }: Outcome): number {
+export function scoreOutcome({ grid, triangles, lines, chainSteps }: Outcome): number {
   const clearing = triangles * TRIANGLE_WEIGHT + lines * LINE_WEIGHT + Math.max(0, chainSteps - 1) * CHAIN_WEIGHT;
-  const attack = bestStep >= 2 ? Math.min(bestStep, 4) * ATTACK_WEIGHT : 0;
-  const blocked = spawnIsFree(grid) ? 0 : TOP_OUT_PENALTY;
+  const attack = lines >= MIN_ATTACK_LINES ? Math.min(lines, MAX_JUNK) * ATTACK_WEIGHT : 0;
+  const blocked = fits(grid, SPAWN) ? 0 : TOP_OUT_PENALTY;
   return (
     clearing + attack - blocked - stackHeight(grid) * HEIGHT_WEIGHT - holeCount(grid) * HOLE_WEIGHT + runScore(grid)
   );

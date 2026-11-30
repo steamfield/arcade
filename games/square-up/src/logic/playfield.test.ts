@@ -11,7 +11,6 @@ import {
   type PlayfieldConfig,
   playfieldToAscii,
   stepPlayfield,
-  summarizePlayfield,
 } from './playfield.ts';
 import {
   CLEAR_TICKS,
@@ -146,14 +145,7 @@ describe('a new playfield', () => {
     expect(eventsOf(log, 'piece.spawned')).toMatchObject([
       { seat: 0, index: 0, colours: { a: spawnRow[3], b: spawnRow[4] } },
     ]);
-    expect(summarizePlayfield(pf)).toEqual({
-      phase: 'falling',
-      level: 5,
-      trianglesLeft: 24,
-      score: 0,
-      pieceIndex: 1,
-      chain: 0,
-    });
+    expect(pf).toMatchObject({ phase: 'falling', config: { level: 5 }, score: 0, pieceIndex: 1, chain: 0 });
   });
 });
 

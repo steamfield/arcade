@@ -6,7 +6,7 @@ import { COLS, type Colour, type JunkBatch } from './types.ts';
 export const MAX_JUNK = 4;
 
 /** The fewest lines a move must clear to send anything. */
-const MIN_ATTACK_LINES = 2;
+export const MIN_ATTACK_LINES = 2;
 
 /** Columns between the squares of a batch, by batch size. */
 const SPACING: Readonly<Record<number, number>> = { 2: 4, 3: 2, 4: 2 };

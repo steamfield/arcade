@@ -159,6 +159,15 @@ describe('the chain step', () => {
     expect(log.all().some((event) => event.type === 'chain.step' && event.chain === 2)).toBe(true);
   });
 
+  it('starts with the streak at 0, so clearing triangles in two steps plays no streak blip', () => {
+    const { tutorial, log } = toStep('chain');
+    expect(seat(tutorial).streak).toEqual({ streak: 0, expiresAt: 0 });
+    slide(tutorial, RIGHT, 3);
+    dropPair(tutorial);
+    expect(tutorial.step.id).toBe('done');
+    expect(log.all().filter((event) => event.type === 'streak.changed')).toEqual([]);
+  });
+
   it('does not end on a drop that clears nothing, and puts the board back', () => {
     const { tutorial } = toStep('chain');
     slide(tutorial, LEFT, 3);

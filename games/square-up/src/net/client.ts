@@ -15,6 +15,7 @@ import type {
   OnlineSeat,
   OnlineSession,
 } from './contracts.ts';
+import { kickDue, type SentKick } from './kick-retry.ts';
 import { createLobby } from './lobby.ts';
 import {
   isLobbyMessageType,
@@ -22,27 +23,15 @@ import {
   RelayedLobbyMessageSchema,
   type StartMessage,
 } from './lobby-messages.ts';
+import { preview } from './preview.ts';
+import { checkStart, startInfoOf } from './start-check.ts';
 import type { ConnectionEvent } from './transport/types.ts';
 
 /** How far a ping must move, in ms, before the room is told: each lobby message wakes the room. */
 const PING_RESEND_MS = 8;
-/** At most this much of a malformed message goes into its warning. */
-const PREVIEW_CHARS = 80;
-/** Seats in a match. */
-const SEATS = 2;
 
 /** What a relayed message of any type carries: its type and the sender. */
 const RelayedFromSchema = RelayedSchema.extend({ from: z.number().int() });
-
-/** A short, printable form of whatever arrived, for a warning; never throws, whatever the value. */
-function preview(message: unknown): string {
-  try {
-    return (JSON.stringify(message) ?? String(message)).slice(0, PREVIEW_CHARS);
-  } catch {
-    // A cycle, a BigInt or a hostile toString: the type is all a warning needs.
-    return `a value of type ${typeof message}`;
-  }
-}
 
 /** What a client tracks between calls. */
 interface ClientState {
@@ -53,7 +42,10 @@ interface ClientState {
   opponent: number | null;
   opponentGone: boolean;
   endSent: boolean;
-  kickSent: boolean;
+  /** The last kick sent this match, or null before any. */
+  lastKick: SentKick | null;
+  /** Ticks this client has been stepped, for spacing kicks. */
+  ticks: number;
   /** The local tab is hidden; kept here too so a session started while hidden hears it. */
   away: boolean;
   /** The kinds of drop already warned about. */
@@ -73,7 +65,8 @@ export function createClient(options: ClientOptions): OnlineClient {
     opponent: null,
     opponentGone: false,
     endSent: false,
-    kickSent: false,
+    lastKick: null,
+    ticks: 0,
     away: false,
     warned: new Set(),
     sentPing: null,
@@ -112,22 +105,14 @@ export function createClient(options: ClientOptions): OnlineClient {
   }
 
   function beginMatch(start: StartMessage, localSeat: OnlineSeat, opponent: number): void {
-    const peers = Object.entries(start.slots)
-      .sort(([, a], [, b]) => a - b)
-      .map(([id]) => Number(id));
     state.session = options.createSession(
-      {
-        seed: start.seed,
-        pace: start.pace,
-        evenItOut: start.evenItOut,
-        peers: peers as [number, number],
-        picks: start.picks,
-      },
+      startInfoOf(start),
       localSeat,
       { send: (message) => connection.send(message) },
       options.events,
+      options.warn,
     );
-    const fresh = { opponentGone: false, endSent: false, kickSent: false, warned: new Set<string>() };
+    const fresh = { opponentGone: false, endSent: false, lastKick: null, warned: new Set<string>() };
     Object.assign(state, { ...fresh, opponent, status: 'playing' });
     if (state.away) state.session.setAway(true);
   }
@@ -140,34 +125,23 @@ export function createClient(options: ClientOptions): OnlineClient {
     sendEnd();
   }
 
-  /** After each tick: a desync ends our part so the other side is not left waiting, and a wanted kick goes to the room. */
+  /**
+   * After each tick: a desync ends our part so the other side is not left waiting, and a wanted
+   * kick goes to the room, again every so often while the room refuses it (see `kick-retry.ts`).
+   */
   function followSession(session: OnlineSession): void {
     if (session.view.status === 'desync') sendEnd();
-    if (session.view.wantsKick && !state.kickSent && state.opponent !== null && !isMatchOver()) {
-      state.kickSent = true;
-      connection.send({ type: 'kick', peer: state.opponent });
-    }
+    if (!session.view.wantsKick || state.opponent === null || isMatchOver()) return;
+    const { game } = session.view;
+    if (!kickDue(state.lastKick, game, state.ticks)) return;
+    state.lastKick = { game, tick: state.ticks };
+    connection.send({ type: 'kick', peer: state.opponent });
   }
 
   function handleStart(start: StartMessage, from: number): void {
-    const { you, host, peers } = lobby.view;
-    if (from !== host || start.slots[String(from)] !== 0) {
-      drop('start-not-host', `a start from peer ${from}, who is not host`);
-      return;
-    }
-    if (state.status !== 'lobby') {
-      drop('start-busy', `a start from peer ${from} during a match`);
-      return;
-    }
-    const localSeat = start.slots[String(you)];
-    if (localSeat === undefined) return;
-    const present = new Set(peers.map((peer) => peer.id));
-    const named = Object.keys(start.slots);
-    if (named.length !== SEATS || !named.every((id) => present.has(Number(id)))) {
-      drop('start-absent', `a start naming peers ${named.join(', ')} that are not all in the room`);
-      return;
-    }
-    beginMatch(start, localSeat, Number(named.find((id) => Number(id) !== you)));
+    const check = checkStart(start, from, lobby.view, state.status === 'lobby');
+    if (check.ok) beginMatch(start, check.localSeat, check.opponent);
+    else if (check.kind !== 'spectator') drop(check.kind, check.detail);
   }
 
   function handleRoomMessage(message: RoomMessage): void {
@@ -257,6 +231,7 @@ export function createClient(options: ClientOptions): OnlineClient {
       return state.session?.match ?? null;
     },
     tick(intent) {
+      state.ticks += 1;
       for (const event of connection.poll()) {
         if (!isOpen()) break;
         handle(event);

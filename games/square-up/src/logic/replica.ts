@@ -14,12 +14,16 @@ import type { Playfield } from './playfield.ts';
 import { completeSettleStep, finish, isFinished, lockPair, resolveBoard } from './settle.ts';
 import type { FinishRecord, MoveRecord } from './types.ts';
 
-/** Whether a record applied cleanly. `order` means it was not the next piece; `hash` means the boards differ. */
-export type ApplyResult = { ok: true } | { ok: false; reason: 'hash' | 'order' };
+/**
+ * Whether a record applied cleanly. `order` means it was not the next piece; `placement` means the
+ * piece cannot rest where the record puts it; `hash` means the boards differ.
+ */
+export type ApplyResult = { ok: true } | { ok: false; reason: 'hash' | 'order' | 'placement' };
 
 const OK: ApplyResult = { ok: true };
 const OUT_OF_ORDER: ApplyResult = { ok: false, reason: 'order' };
 const HASH_MISMATCH: ApplyResult = { ok: false, reason: 'hash' };
+const BAD_PLACEMENT: ApplyResult = { ok: false, reason: 'placement' };
 
 /** Puts the replica back at rest between records, with no pair in play. */
 function rest(pf: Playfield): void {
@@ -27,6 +31,12 @@ function rest(pf: Playfield): void {
   pf.active = null;
   pf.phase = 'entering';
   pf.phaseTimer = 0;
+}
+
+/** Leaves the replica at rest and reports why the record was refused. */
+function refuse(pf: Playfield, result: ApplyResult): ApplyResult {
+  rest(pf);
+  return result;
 }
 
 /**
@@ -52,18 +62,18 @@ function landJunkUpTo(pf: Playfield, junkApplied: number): void {
 
 /**
  * Applies one move record to a replica: lands inbox batches until `junkApplied` matches the
- * record, places the piece where the record says, resolves it, and compares hashes. On a mismatch
- * the replica is left at rest with no pair in play.
+ * record, places the piece where the record says, resolves it, and compares hashes. On any
+ * failure the replica is left at rest with no pair in play.
  */
 export function applyMove(pf: Playfield, record: MoveRecord): ApplyResult {
   if (isFinished(pf) || !followsOn(pf, record.index, record.junkApplied)) return OUT_OF_ORDER;
   pf.tick = record.tick;
   landJunkUpTo(pf, record.junkApplied);
   const at = { col: record.col, row: record.row, orientation: record.orientation };
-  if (isFinished(pf) || !canRest(pf.grid, at) || (!pf.active && !enterNextPair(pf))) {
-    rest(pf);
-    return HASH_MISMATCH;
-  }
+  // The live board went on to lock this piece, so junk ending the board or a blocked spawn means they differ.
+  if (isFinished(pf)) return refuse(pf, HASH_MISMATCH);
+  if (!canRest(pf.grid, at)) return refuse(pf, BAD_PLACEMENT);
+  if (!pf.active && !enterNextPair(pf)) return refuse(pf, HASH_MISMATCH);
   lockPair(pf, at, false);
   resolveBoard(pf);
   rest(pf);

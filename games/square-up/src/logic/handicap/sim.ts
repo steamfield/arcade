@@ -26,7 +26,7 @@ export interface GameConfig {
 }
 
 /** How a simulated game ended. `winner` is null for a draw or when `maxTicks` ran out. */
-export interface GameResult {
+export interface SimGameResult {
   winner: 0 | 1 | null;
   ticks: number;
 }
@@ -98,7 +98,7 @@ function versusMatch(config: Pick<GameConfig, 'seed' | 'pace' | 'seats'>, winsNe
 }
 
 /** Plays one game between two bots. A draw, or a game still going at `maxTicks`, has no winner. */
-export function simulateGame(config: GameConfig): GameResult {
+export function simulateGame(config: GameConfig): SimGameResult {
   const match = versusMatch(config, 1, false);
   const ticks = playCurrentGame(match, config.skills, config.maxTicks);
   const winner = match.status === 'playing' ? null : match.lastWinner;

@@ -4,7 +4,8 @@
  * the playfield it is given.
  */
 import { createRng, type Rng } from '@arcade/core';
-import { type Outcome, resolveOnCopy, SPAWN, scoreOutcome } from './bot-eval.ts';
+import { SPAWN } from './active.ts';
+import { type Outcome, resolveOnCopy, scoreOutcome } from './bot-eval.ts';
 import { canRest, dropRow, fits, rotated, shifted } from './pair.ts';
 import type { Playfield } from './playfield.ts';
 import { type Grid, type Intent, NO_INTENT, type PairColours, type Placement } from './types.ts';

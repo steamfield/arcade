@@ -11,7 +11,13 @@ export interface StreamSeeds {
   junkSeed: number;
 }
 
-/** Offset that keeps junk stream seeds apart from board seeds, which mix in a level from 0 to 20. */
+/**
+ * Offset that keeps junk stream seeds apart from board seeds, which mix in the level. Versus levels
+ * stop at `MAX_LEVEL` (20), so its streams never meet. Solo levels have no ceiling, and from level
+ * 100 a board seed can equal a junk seed of the same game; solo never lands junk, so its junk
+ * stream is never drawn from. Tagging each stream would rule this out but change every seed, and
+ * board hashes are pinned in smoke.
+ */
 const JUNK_STREAM = 100;
 
 /** A 32-bit seed from a list of integers. The same list always gives the same seed. */

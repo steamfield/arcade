@@ -47,6 +47,7 @@ function fakeSession(start: StartInfo, localSeat: OnlineSeat, port: SessionPort)
     opponentAway: false,
     nextReady: [false, false],
     wantsKick: false,
+    desyncReason: null,
   };
   const session: FakeSession = {
     start,
@@ -424,6 +425,51 @@ describe('a started match', () => {
     ]);
     expect(host.sessions[0]?.calls).toEqual(['opponentLeft']);
     expect(guest.client.view).toMatchObject({ status: 'closed', reason: 'kicked' });
+  });
+
+  it('sends the kick again while the room refuses it, so a freeze after a refused kick still ends the match', () => {
+    const room = createMemoryRoom(() => 0, { kickSilenceSteps: 20 });
+    const host = addPeer(room);
+    const guest = addPeer(room);
+    const both = [host, guest];
+    round(room, both, 6);
+    for (const peer of both) peer.client.setReady(true);
+    round(room, both, 6);
+    host.client.start(5);
+    round(room, both, 6);
+    const hostSession = host.sessions[0] as FakeSession;
+    const guestSession = guest.sessions[0] as FakeSession;
+    const kicks = () => host.sent.filter((message) => (message as { type?: string }).type === 'kick');
+    // The guest is still sending binary, so the room refuses the first kick.
+    hostSession.view.wantsKick = true;
+    for (let i = 0; i < 40; i++) {
+      guestSession.port.send(new Uint8Array([4, 0, 0, 0, 0]));
+      round(room, both);
+    }
+    expect(kicks()).toHaveLength(1);
+    expect(guest.client.view.status).toBe('playing');
+    // Then the guest freezes; the next kick, 300 ticks after the first, is honoured.
+    round(room, both, 300);
+
+    expect(kicks()).toEqual([
+      { type: 'kick', peer: 2 },
+      { type: 'kick', peer: 2 },
+    ]);
+    expect(hostSession.calls).toEqual(['opponentLeft']);
+    expect(guest.client.view).toMatchObject({ status: 'closed', reason: 'kicked' });
+  });
+
+  it("kicks afresh in a new game without waiting out the last game's spacing", () => {
+    const { room, host, guest, both } = startedPair();
+    const hostSession = host.sessions[0] as FakeSession;
+    const guestSession = guest.sessions[0] as FakeSession;
+    hostSession.view.wantsKick = true;
+    guestSession.port.send(new Uint8Array([4, 0, 0, 0, 0]));
+    round(room, both);
+    hostSession.view.game = 1;
+    round(room, both);
+
+    expect(host.sent.filter((message) => (message as { type?: string }).type === 'kick')).toHaveLength(2);
   });
 
   it('passes a tab hidden before the match to the session it starts', () => {

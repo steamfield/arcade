@@ -94,7 +94,10 @@ export interface MoveRecord {
   col: number;
   row: number;
   orientation: Orientation;
-  /** The playfield tick the piece locked on. Used only to compare finish times. */
+  /**
+   * The exact playfield tick the piece locked on. A replica rebuilds the streak from it (the
+   * window and the multiplier the move scores with), so it must match the live board's lock tick.
+   */
   tick: number;
   /** Junk batches the playfield had applied, in total, before this piece spawned. */
   junkApplied: number;
@@ -104,7 +107,7 @@ export interface MoveRecord {
 /**
  * How a playfield ended: cleared or topped out. It rides on the final event whether a lock or
  * landing junk caused the end, so a replica can reach the same end when no move record carries it.
- * This is the payload of the online `blocked` message and of a junk-caused clear.
+ * This is the payload of the online `finish` frame.
  */
 export interface FinishRecord {
   outcome: 'cleared' | 'toppedOut';

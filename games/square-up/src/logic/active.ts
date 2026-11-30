@@ -37,8 +37,8 @@ export interface ActivePair {
   groundedTicks: number;
 }
 
-/** Where every pair enters. */
-const SPAWN: Placement = { col: 3, row: 0, orientation: 0 };
+/** Where every pair enters; a board where it cannot is a lost one. */
+export const SPAWN: Placement = { col: 3, row: 0, orientation: 0 };
 
 /** Draws the colours of one pair from the sequence stream. */
 export function drawPair(sequence: Rng): PairColours {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clutterCount, generateBoard, generateLevelBoard, triangleCount, triangleRows } from './generate.ts';
+import { clutterCount, generateLevelBoard, triangleCount, triangleRows } from './generate.ts';
 import { cellAt, gridToAscii } from './grid.ts';
 import { COLOURS, COLS, type Colour, type Grid, ROWS } from './types.ts';
 
@@ -15,10 +15,15 @@ function trianglesOf(grid: Grid): Triangle[] {
     for (let col = 0; col < COLS; col++) {
       const cell = cellAt(grid, col, row);
       if (cell?.kind === 'triangle') found.push({ col, row, colour: cell.colour });
-      else if (cell) throw new Error(`generateBoard placed a ${cell.kind} at (${col}, ${row}); only triangles belong`);
+      else if (cell) throw new Error(`triangleBoard left a ${cell.kind} at (${col}, ${row}); only triangles belong`);
     }
   }
   return found;
+}
+
+/** A level's board with its loose squares taken out: the triangles as generation placed them. */
+function triangleBoard(level: number, seed: number): Grid {
+  return generateLevelBoard(level, seed).map((cell) => (cell?.kind === 'triangle' ? cell : null));
 }
 
 const TWO_AWAY = [
@@ -44,7 +49,7 @@ describe('triangle count', () => {
     { level: 25, count: 84 },
   ])('level $level has $count triangles', ({ level, count }) => {
     expect(triangleCount(level)).toBe(count);
-    expect(trianglesOf(generateBoard(level, 1))).toHaveLength(count);
+    expect(trianglesOf(triangleBoard(level, 1))).toHaveLength(count);
   });
 });
 
@@ -60,7 +65,7 @@ describe('triangle rows', () => {
     expect(triangleRows(level)).toBe(rows);
     const highestAllowedRow = ROWS - rows;
     for (const seed of [1, 2, 3, 4, 5]) {
-      const topmost = Math.min(...trianglesOf(generateBoard(level, seed)).map((triangle) => triangle.row));
+      const topmost = Math.min(...trianglesOf(triangleBoard(level, seed)).map((triangle) => triangle.row));
       expect(topmost).toBeGreaterThanOrEqual(highestAllowedRow);
     }
   });
@@ -71,7 +76,7 @@ describe('colours', () => {
 
   it.each([0, 10, 20])('level %i never puts a triangle two cells from one of its own colour', (level) => {
     for (const seed of SEEDS) {
-      const grid = generateBoard(level, seed);
+      const grid = triangleBoard(level, seed);
       const clashes = trianglesOf(grid).filter((triangle) => sharesColourTwoAway(grid, triangle));
       expect(clashes, `level ${level}, seed ${seed}:\n${gridToAscii(grid)}`).toEqual([]);
     }
@@ -79,7 +84,7 @@ describe('colours', () => {
 
   it.each([0, 10, 20])('level %i uses all three colours', (level) => {
     for (const seed of SEEDS) {
-      const used = new Set(trianglesOf(generateBoard(level, seed)).map((triangle) => triangle.colour));
+      const used = new Set(trianglesOf(triangleBoard(level, seed)).map((triangle) => triangle.colour));
       expect([...used].sort(), `level ${level}, seed ${seed}`).toEqual([...COLOURS].sort());
     }
   });
@@ -87,11 +92,11 @@ describe('colours', () => {
 
 describe('seeds', () => {
   it('gives the same board for the same level and seed', () => {
-    expect(gridToAscii(generateBoard(10, 7))).toBe(gridToAscii(generateBoard(10, 7)));
+    expect(gridToAscii(triangleBoard(10, 7))).toBe(gridToAscii(triangleBoard(10, 7)));
   });
 
   it('gives different boards for different seeds', () => {
-    expect(gridToAscii(generateBoard(10, 7))).not.toBe(gridToAscii(generateBoard(10, 8)));
+    expect(gridToAscii(triangleBoard(10, 7))).not.toBe(gridToAscii(triangleBoard(10, 8)));
   });
 });
 
@@ -147,18 +152,11 @@ describe('seeded squares', () => {
     }
   });
 
-  it('leaves boards below level 7 exactly as the triangles-only generator makes them', () => {
+  it('puts no squares on boards below level 7', () => {
     for (let level = 0; level <= 6; level++) {
       for (const seed of MANY_SEEDS.slice(0, 50)) {
-        expect(generateLevelBoard(level, seed), `level ${level}, seed ${seed}`).toEqual(generateBoard(level, seed));
+        expect(cellsOfKind(generateLevelBoard(level, seed), 'square'), `level ${level}, seed ${seed}`).toEqual([]);
       }
-    }
-  });
-
-  it('keeps the triangles where the triangles-only generator put them', () => {
-    const trianglesOnly = (grid: Grid) => gridToAscii(grid).replace(/[pyv]/g, '.');
-    for (const level of [7, 14, 20]) {
-      expect(trianglesOnly(generateLevelBoard(level, 9))).toBe(gridToAscii(generateBoard(level, 9)));
     }
   });
 

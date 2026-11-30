@@ -11,41 +11,35 @@ export interface Line {
 /** The shortest run of one colour that clears. */
 const MIN_LINE = 4;
 
-/** Collects the runs of `MIN_LINE` or more along one row or column, given as its cells in order. */
-function runsAlong(grid: Grid, cells: readonly CellPos[]): Line[] {
-  const lines: Line[] = [];
-  let run: CellPos[] = [];
+/**
+ * Collects the runs of `MIN_LINE` or more along one row or column, given as the grid index of its
+ * first cell, the index step between cells and its length. It walks indices rather than position
+ * lists because the CPU calls this for every placement it weighs.
+ */
+function runsAlong(grid: Grid, first: number, step: number, length: number, lines: Line[]): void {
   let runColour: Colour | null = null;
-  const closeRun = () => {
-    if (runColour && run.length >= MIN_LINE) lines.push({ colour: runColour, cells: run });
-  };
-  for (const pos of cells) {
-    const colour = cellAt(grid, pos.col, pos.row)?.colour ?? null;
-    if (colour !== null && colour === runColour) {
-      run.push(pos);
-      continue;
+  let runStart = 0;
+  for (let at = 0; at <= length; at++) {
+    const colour = at < length ? (grid[first + at * step]?.colour ?? null) : null;
+    if (colour !== null && colour === runColour) continue;
+    if (runColour !== null && at - runStart >= MIN_LINE) {
+      const cells: CellPos[] = [];
+      for (let inRun = runStart; inRun < at; inRun++) {
+        const index = first + inRun * step;
+        cells.push({ col: index % COLS, row: Math.floor(index / COLS) });
+      }
+      lines.push({ colour: runColour, cells });
     }
-    closeRun();
-    run = colour === null ? [] : [pos];
     runColour = colour;
+    runStart = at;
   }
-  closeRun();
-  return lines;
-}
-
-function rowCells(row: number): CellPos[] {
-  return Array.from({ length: COLS }, (_, col) => ({ col, row }));
-}
-
-function columnCells(col: number): CellPos[] {
-  return Array.from({ length: ROWS }, (_, row) => ({ col, row }));
 }
 
 /** Every line on the board, rows first from the top, then columns from the left. */
 export function findLines(grid: Grid): Line[] {
   const lines: Line[] = [];
-  for (let row = 0; row < ROWS; row++) lines.push(...runsAlong(grid, rowCells(row)));
-  for (let col = 0; col < COLS; col++) lines.push(...runsAlong(grid, columnCells(col)));
+  for (let row = 0; row < ROWS; row++) runsAlong(grid, row * COLS, 1, COLS, lines);
+  for (let col = 0; col < COLS; col++) runsAlong(grid, col, COLS, ROWS, lines);
   return lines;
 }
 

@@ -170,25 +170,19 @@ export function stepMatch(match: Match, intents: readonly Intent[]): void {
   else endVersusGame(match, gameWinner(finished));
 }
 
-/** Takes back the verdict of a game that has ended but not yet been followed by `nextGame`. */
-function withdrawVerdict(match: Match): void {
-  const winner = match.lastWinner;
-  if (winner !== null) match.wins[winner] = (match.wins[winner] ?? 0) - 1;
-  match.lastWinner = null;
-  match.winner = null;
-  match.status = 'playing';
-}
-
 /**
  * Ends the current versus game with `winner`, or null for a draw, for a match whose games are
- * decided outside it (online, where each browser sees one board live). Called again before
- * `nextGame`, it replaces the earlier verdict, reopening a match that verdict had ended.
+ * decided outside it (online, where each browser sees one board live). A game is decided once.
  *
- * @throws {Error} When the match is solo.
+ * @throws {Error} When the match is solo, or its game has already ended.
  */
 export function endGame(match: Match, winner: number | null): void {
   if (match.config.mode !== 'versus') throw new Error('endGame: only a versus match has games to decide');
-  if (match.status !== 'playing') withdrawVerdict(match);
+  if (match.status !== 'playing') {
+    throw new Error(
+      `endGame: game ${match.game} has already ended (match is ${match.status}); start the next with nextGame`,
+    );
+  }
   endVersusGame(match, winner);
 }
 
