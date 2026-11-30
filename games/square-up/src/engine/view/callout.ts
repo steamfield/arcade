@@ -47,6 +47,23 @@ export function calloutLabel(chain: number, lines: number): CalloutLabel | null 
   return word ? { main: word, sub: '' } : null;
 }
 
+/**
+ * Which side of a board the callout goes, given the room it needs (`reach` pixels out from the
+ * board's edge): the side away from the screen's centre first, so a right-hand board's callout
+ * stays off the column between the boards, then the other side. Null when neither side has room.
+ */
+export function calloutSide(
+  board: { x: number; width: number },
+  screenWidth: number,
+  reach: number,
+): 'left' | 'right' | null {
+  const roomLeft = board.x >= reach;
+  const roomRight = screenWidth - (board.x + board.width) >= reach;
+  const rightOfCentre = board.x + board.width / 2 > screenWidth / 2;
+  if (rightOfCentre) return roomRight ? 'right' : roomLeft ? 'left' : null;
+  return roomLeft ? 'left' : roomRight ? 'right' : null;
+}
+
 /** One board's callout. Positions are in board pixels inside the effects layer. */
 export class Callout {
   private readonly palette: Palette;
@@ -167,15 +184,16 @@ export class Callout {
 
   /**
    * Where the callout's centre goes, in board pixels: just outside the board beside the row when
-   * the screen has room on the left or right, otherwise over the nearest run of empty rows above
-   * it, otherwise the top.
+   * the screen has room on a side (see `calloutSide`), otherwise over the nearest run of empty rows
+   * above it, otherwise the top.
    */
   private spot(row: number, radius: number, rowIsEmpty: RowIsEmpty): { x: number; y: number } {
     const { rect } = this;
     const rowY = (row + 0.5) * rect.cell;
     const gap = rect.cell * 0.15;
-    if (rect.x >= 2 * radius + gap) return { x: -radius - gap, y: rowY };
-    if (this.screenWidth - (rect.x + rect.width) >= 2 * radius + gap) return { x: rect.width + radius + gap, y: rowY };
+    const side = calloutSide(rect, this.screenWidth, 2 * radius + gap);
+    if (side === 'left') return { x: -radius - gap, y: rowY };
+    if (side === 'right') return { x: rect.width + radius + gap, y: rowY };
     const rowsNeeded = Math.ceil((2 * radius) / rect.cell);
     let run = 0;
     for (let r = Math.min(row, ROWS) - 1; r >= 0; r--) {

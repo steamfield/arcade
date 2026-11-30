@@ -6,6 +6,6 @@
   "genre": "puzzle",
   "engine": "phaser",
   "inputs": ["keyboard", "touch"],
-  "orientation": "any",
+  "orientation": "portrait",
   "status": "draft"
 }

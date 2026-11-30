@@ -6,12 +6,14 @@
  */
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
-import type { Speed } from '../../logic/types.ts';
+import type { Colour, Speed } from '../../logic/types.ts';
 import type { Layout, Rect } from '../layout.ts';
 import type { SeatInfo } from '../seats.ts';
+import { drawPairChip, fitWidth } from './hud-pieces.ts';
 import { drawCard, drawSprinklePanel } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
+import { drawKeyLegends } from './versus-legend.ts';
 
 /** How the versus HUD is set up. */
 export interface VersusHudOptions {
@@ -33,17 +35,6 @@ const CARD_TILT_DEGREES = -2;
 const NAME_SHARE = 0.52;
 const COUNT_SHARE = 0.54;
 const PACE_WORDS: Record<Speed, string> = { low: 'slow', medium: 'medium', high: 'fast' };
-/** Key legends: the keys for moving and for turning, per board. */
-const LEGENDS: readonly (readonly (readonly [readonly string[], string])[])[] = [
-  [
-    [['A', 'S', 'D'], 'move'],
-    [['F', 'G'], 'turn'],
-  ],
-  [
-    [['←', '↓', '→'], 'move'],
-    [['K', 'L'], 'turn'],
-  ],
-];
 
 /** The HUD for both seats and the space between the boards. */
 export class VersusHud {
@@ -61,8 +52,11 @@ export class VersusHud {
   private readonly sprinkle: Graphics;
   private legend: Text[] = [];
   private current: Layout | null = null;
-  private pairKeys: string[];
-  private shownScore = '';
+  /** What each seat's texts and pair last showed, so `sync` builds no string for an unchanged value. */
+  private readonly seen: SeatShown[];
+  /** The wins and wins needed the score and sticker last showed; -1 forces a redraw. */
+  private readonly shownWins = [-1, -1];
+  private shownWinsNeeded = -1;
   private pairRects: Rect[] = [];
 
   constructor(scene: Phaser.Scene, options: VersusHudOptions) {
@@ -73,7 +67,7 @@ export class VersusHud {
     this.sprinkle = scene.add.graphics().setDepth(CARD_DEPTH);
     this.cards = scene.add.graphics().setDepth(CARD_DEPTH + 1);
     this.pairs = seats.map(() => scene.add.graphics().setDepth(TEXT_DEPTH));
-    this.pairKeys = seats.map(() => '');
+    this.seen = seats.map(() => ({ level: -1, speed: '', triangles: -1, a: '', b: '' }));
     this.names = seats.map(() => text());
     this.levels = seats.map(() => text());
     this.nextLabels = seats.map(() => text().setText('next'));
@@ -90,8 +84,7 @@ export class VersusHud {
     this.current = layout;
     const { palette, seats } = this.options;
     const { unit } = slots;
-    this.shownScore = '';
-    this.pairKeys = this.pairKeys.map(() => '');
+    this.forgetShown();
     this.drawScoreCard(slots.scoreCard, unit);
     this.cards.clear();
     drawCard(this.cards, palette, slots.sticker, 0, 3 * unit, 2 * unit);
@@ -101,29 +94,49 @@ export class VersusHud {
     seats.forEach((_, seat) => {
       this.layoutSeat(layout, seat);
     });
-    this.placeLegends(slots.legends, unit);
+    this.placeLegends(layout);
   }
 
   /** Shows the names, levels, pairs, triangle counts and score. Call once per rendered frame. */
   sync(match: Match): void {
-    const slots = this.current?.versus;
-    if (!slots) return;
-    this.options.seats.forEach((_, index) => {
+    const current = this.current;
+    if (!current?.versus) return;
+    for (let index = 0; index < this.seen.length; index++) {
       const playfield = match.seats[index];
       const handicap = match.handicaps[index];
-      if (!playfield || !handicap) return;
-      // The phone's miniature caption has no room for the pace.
-      const short = this.current?.portrait && index === 1;
-      this.levels[index]?.setText(
-        short ? `level ${handicap.level}` : `level ${handicap.level}, ${PACE_WORDS[handicap.speed]} pace`,
-      );
-      this.counts[index]?.setText(String(playfield.trianglesLeft));
+      const seen = this.seen[index];
+      if (!playfield || !handicap || !seen) continue;
+      if (handicap.level !== seen.level || handicap.speed !== seen.speed) {
+        seen.level = handicap.level;
+        seen.speed = handicap.speed;
+        // The phone's miniature caption has no room for the pace.
+        const short = current.portrait && index === 1;
+        this.levels[index]?.setText(
+          short ? `level ${handicap.level}` : `level ${handicap.level}, ${PACE_WORDS[handicap.speed]} pace`,
+        );
+      }
+      if (playfield.trianglesLeft !== seen.triangles) {
+        seen.triangles = playfield.trianglesLeft;
+        this.counts[index]?.setText(String(playfield.trianglesLeft));
+      }
       this.drawPair(index, playfield.next.a, playfield.next.b);
-      this.pairKeys[index] = `${playfield.next.a}${playfield.next.b}`;
-    });
+    }
     this.showScore(match);
-    this.sticker.setText(this.stickerText(match.config.winsNeeded, slots.scoreCard.width));
-    this.placeSticker(slots.sticker);
+    this.showSticker(match.config.winsNeeded);
+  }
+
+  /** Forgets everything `sync` last showed, so the next one draws it all again. */
+  private forgetShown(): void {
+    for (const seen of this.seen) {
+      seen.level = -1;
+      seen.speed = '';
+      seen.triangles = -1;
+      seen.a = '';
+      seen.b = '';
+    }
+    this.shownWins[0] = -1;
+    this.shownWins[1] = -1;
+    this.shownWinsNeeded = -1;
   }
 
   /** Removes everything the HUD created. */
@@ -164,7 +177,7 @@ export class VersusHud {
     nameText.setPosition(name.x, name.y);
     const level = this.levels[seat] as Text;
     level
-      .setStyle(labelStyle(palette, slots.labelPx))
+      .setStyle(labelStyle(palette, slots.labelPx, palette.groundText))
       .setPosition(name.x, name.y + namePx + (layout.portrait ? 6 : 14) * slots.unit);
     this.placeNext(next, seat, slots.labelPx, slots.unit);
     this.placeCount(count, seat, slots);
@@ -178,7 +191,11 @@ export class VersusHud {
       return;
     }
     const size = Math.min(next.width / 2, 30 * unit);
-    label.setVisible(true).setStyle(labelStyle(this.options.palette, labelPx)).setPosition(next.x, next.y);
+    const { palette } = this.options;
+    label
+      .setVisible(true)
+      .setStyle(labelStyle(palette, labelPx, palette.groundText))
+      .setPosition(next.x, next.y);
     this.pairRects[seat] = { x: next.x, y: next.y + next.height - size, width: size * 2, height: size };
   }
 
@@ -193,14 +210,14 @@ export class VersusHud {
       .setPosition(right ? rect.x + rect.width : rect.x, rect.y);
     const who = seats[seat]?.name === 'you' ? 'your' : `${seats[seat]?.name}'s`;
     label
-      .setStyle({
-        ...labelStyle(palette, slots.labelPx),
-        wordWrap: { width: rect.width },
-        align: right ? 'right' : 'left',
-      })
+      .setStyle({ ...labelStyle(palette, slots.labelPx, palette.groundText), align: right ? 'right' : 'left' })
       .setText(this.current?.portrait ? (seats[seat]?.name ?? '') : `${who} triangles`)
+      .setScale(1)
       .setOrigin(right ? 1 : 0, 0)
       .setPosition(right ? rect.x + rect.width : rect.x, rect.y + rect.height * COUNT_SHARE + 6 * slots.unit);
+    // Too wide for one line: break before "triangles", and shrink only if a line still does not fit.
+    if (label.width > rect.width && !this.current?.portrait) label.setText(`${who}\ntriangles`);
+    fitWidth(label, rect.width);
   }
 
   private drawScoreCard(card: Rect, unit: number): void {
@@ -213,13 +230,13 @@ export class VersusHud {
   /** The score as "2–1", stamped in when it changes after the first showing. */
   private showScore(match: Match): void {
     const slots = this.current?.versus;
-    if (!slots) return;
-    const text = `${match.wins[0] ?? 0}–${match.wins[1] ?? 0}`;
-    if (text === this.shownScore) return;
-    const first = this.shownScore === '';
-    this.shownScore = text;
+    const [left = 0, right = 0] = match.wins;
+    if (!slots || (left === this.shownWins[0] && right === this.shownWins[1])) return;
+    const first = this.shownWins[0] === -1;
+    this.shownWins[0] = left;
+    this.shownWins[1] = right;
     const box = slots.scoreText;
-    this.score.setText(text).setScale(1);
+    this.score.setText(`${left}–${right}`).setScale(1);
     fitWidth(this.score, box.width);
     const rest = this.score.scale;
     this.score.setOrigin(0.5).setPosition(box.x + box.width / 2, box.y + box.height / 2);
@@ -229,71 +246,47 @@ export class VersusHud {
     this.scene.tweens.add({ targets: this.score, scale: rest, duration: STAMP_MS, ease: 'Back.easeOut' });
   }
 
-  private stickerText(winsNeeded: number, cardWidth: number): string {
+  /**
+   * The "games won, first to 3" sticker, shortened to "first to 3" when the long form would have to
+   * shrink under the label size; placed only when the target changes.
+   */
+  private showSticker(winsNeeded: number): void {
     const slots = this.current?.versus;
-    const narrow = slots ? cardWidth < 140 * slots.unit : false;
-    return narrow ? `first to ${winsNeeded}` : `games won, first to ${winsNeeded}`;
-  }
-
-  private placeSticker(box: Rect): void {
-    this.sticker.setScale(1).setOrigin(0.5);
+    if (!slots || winsNeeded === this.shownWinsNeeded) return;
+    this.shownWinsNeeded = winsNeeded;
+    const box = slots.sticker;
+    this.sticker.setScale(1).setOrigin(0.5).setText(`games won, first to ${winsNeeded}`);
+    if (this.sticker.width > box.width * 0.92) this.sticker.setText(`first to ${winsNeeded}`);
     fitWidth(this.sticker, box.width * 0.92);
     this.sticker.setPosition(box.x + box.width / 2, box.y + box.height / 2);
   }
 
   /** Draws the next pair as two joined squares, only when its colours changed. */
-  private drawPair(seat: number, a: keyof Palette['game'], b: keyof Palette['game']): void {
-    const key = `${a}${b}`;
+  private drawPair(seat: number, a: Colour, b: Colour): void {
     const rect = this.pairRects[seat];
     const g = this.pairs[seat];
-    if (!rect || !g || key === this.pairKeys[seat]) return;
-    const { palette } = this.options;
-    const size = rect.height;
-    const outline = Math.max(2, size * 0.09);
-    const shadow = Math.max(2, size * 0.12);
-    g.clear();
-    if (rect.width === 0) return;
-    g.fillStyle(palette.ink).fillRect(rect.x + shadow, rect.y + shadow, size * 2, size);
-    g.fillStyle(palette.game[a]).fillRect(rect.x, rect.y, size, size);
-    g.fillStyle(palette.game[b]).fillRect(rect.x + size, rect.y, size, size);
-    g.lineStyle(outline, palette.ink).strokeRect(rect.x, rect.y, size * 2, size);
-    g.lineStyle(outline * 0.6, palette.ink).lineBetween(rect.x + size, rect.y, rect.x + size, rect.y + size);
+    const seen = this.seen[seat];
+    if (!rect || !g || !seen || (a === seen.a && b === seen.b)) return;
+    seen.a = a;
+    seen.b = b;
+    if (rect.width === 0) g.clear();
+    else drawPairChip(g, this.options.palette, rect, rect.height, a, b);
   }
 
   /** One small legend per board when two people share a keyboard. */
-  private placeLegends(rects: readonly Rect[], unit: number): void {
+  private placeLegends(layout: Layout): void {
     for (const text of this.legend) text.destroy();
-    this.legend = [];
     const { palette, seats } = this.options;
-    if (!seats.every((seat) => seat.kind === 'human')) return;
-    const style = labelStyle(palette, 11 * unit);
-    const cap = 20 * unit;
-    rects.forEach((rect, seat) => {
-      (LEGENDS[seat] ?? []).forEach(([keys, action], row) => {
-        const y = rect.y + row * (cap + 6 * unit);
-        keys.forEach((glyph, col) => {
-          const box = { x: rect.x + col * (cap + 3 * unit), y, width: cap, height: cap };
-          drawCard(this.cards, palette, box, 0, 2 * unit, 1.5 * unit);
-          this.legend.push(
-            this.scene.add
-              .text(box.x + cap / 2, y + cap / 2, glyph, style)
-              .setOrigin(0.5)
-              .setDepth(TEXT_DEPTH),
-          );
-        });
-        const labelX = rect.x + keys.length * (cap + 3 * unit) + 3 * unit;
-        this.legend.push(
-          this.scene.add
-            .text(labelX, y + cap / 2, action, style)
-            .setOrigin(0, 0.5)
-            .setDepth(TEXT_DEPTH),
-        );
-      });
-    });
+    const local = seats.every((seat) => seat.kind === 'human');
+    this.legend = local ? drawKeyLegends(this.scene, this.cards, palette, layout, TEXT_DEPTH) : [];
   }
 }
 
-/** Shrinks `text` to fit `maxWidth` pixels, never enlarging it. */
-function fitWidth(text: Text, maxWidth: number): void {
-  text.setScale(Math.min(1, maxWidth / Math.max(1, text.width)));
+/** What a seat's texts and next pair last showed; -1 and '' mean nothing yet. */
+interface SeatShown {
+  level: number;
+  speed: Speed | '';
+  triangles: number;
+  a: Colour | '';
+  b: Colour | '';
 }

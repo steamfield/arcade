@@ -42,6 +42,10 @@ const LOGO_WIDTH = 520;
 const LOGO_PHONE_SHARE = 0.8;
 const LOGO_HEIGHT_OVER_WIDTH = 0.5;
 const LOGO_GAP = 24;
+/** The narrowest the logo shrinks to, in CSS px, before the sticker shrinks instead. */
+const LOGO_MIN_WIDTH = 220;
+/** How far the logo's tilted corner square reaches above its box, as a share of its width. */
+const LOGO_OVERHANG = 0.03;
 const WORD_GAP_SHARE = 0;
 
 /** A sticker's size at the unit it was fitted to. */
@@ -51,9 +55,10 @@ export interface StickerSize {
   unit: number;
 }
 
-/** Where the title screen's logo and sticker go: the logo's rectangle and the sticker's centre. */
+/** Where the title screen's logo and sticker go: the logo's rectangle, the sticker's size and its centre. */
 export interface TitleStack {
   logo: Rect;
+  sticker: StickerSize;
   stickerCentre: { x: number; y: number };
 }
 
@@ -158,20 +163,32 @@ export function stickerSize(panel: Panel, area: Rect, unit: number, mode: PanelM
 }
 
 /**
- * Where the logo and the items sticker go on the title screen: stacked, with the pair centred in
- * the space above the touch controls. The logo is 80% of a phone's width and 520 CSS px on desktop.
+ * Where the logo and the items sticker go on the title screen, stacked and centred in the space
+ * above the touch controls (or the bottom margin), hard shadow included. The logo is 80% of a
+ * phone's width and 520 CSS px on desktop; when the pair does not fit, the logo shrinks first, down
+ * to `LOGO_MIN_WIDTH`, and then the sticker shrinks into the height left under it. The group never
+ * starts above the top margin, with room for the logo's corner square that pokes above its box.
  */
-export function titleStack(layout: Layout, sticker: StickerSize): TitleStack {
+export function titleStack(layout: Layout, panel: Panel, area: Rect): TitleStack {
   const { width, height, pixelRatio, touch } = layout.viewport;
-  const top = SCREEN_MARGIN * pixelRatio;
-  const bottomClear = touch ? TOUCH_RESERVE + TOUCH_CLEARANCE + STICKER_SHADOW_PX : SCREEN_MARGIN;
+  const bottomClear = touch ? TOUCH_RESERVE + TOUCH_CLEARANCE + STICKER_SHADOW_PX : SCREEN_MARGIN + STICKER_SHADOW_PX;
   const bottom = height - bottomClear * pixelRatio;
-  const logoWidth = Math.min(width * LOGO_PHONE_SHARE, LOGO_WIDTH * pixelRatio);
-  const logoHeight = logoWidth * LOGO_HEIGHT_OVER_WIDTH;
+  const margin = SCREEN_MARGIN * pixelRatio;
   const gap = LOGO_GAP * pixelRatio;
-  const groupTop = top + (bottom - top - (logoHeight + gap + sticker.height)) / 2;
+  const wanted = Math.min(width * LOGO_PHONE_SHARE, LOGO_WIDTH * pixelRatio);
+  // The widest logo whose box, overhang and gap still leave the sticker its natural height.
+  const natural = contentHeight(panel) * pixelRatio;
+  const roomForLogo = (bottom - margin - gap - natural) / (LOGO_HEIGHT_OVER_WIDTH + LOGO_OVERHANG);
+  const floor = Math.min(wanted, LOGO_MIN_WIDTH * pixelRatio);
+  const logoWidth = Math.max(floor, Math.min(wanted, roomForLogo));
+  const logoHeight = logoWidth * LOGO_HEIGHT_OVER_WIDTH;
+  const top = margin + logoWidth * LOGO_OVERHANG;
+  const under = { ...area, y: top + logoHeight + gap, height: Math.max(0, bottom - top - logoHeight - gap) };
+  const sticker = stickerSize(panel, under, pixelRatio, 'screen');
+  const groupTop = top + Math.max(0, (bottom - top - (logoHeight + gap + sticker.height)) / 2);
   return {
     logo: { x: (width - logoWidth) / 2, y: groupTop, width: logoWidth, height: logoHeight },
+    sticker,
     stickerCentre: { x: width / 2, y: groupTop + logoHeight + gap + sticker.height / 2 },
   };
 }

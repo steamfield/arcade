@@ -40,7 +40,14 @@ export function popStyle(palette: Palette, sizePx: number, fill: number): Phaser
   };
 }
 
-/** A label-face text style in ink. Pass lower-case text. */
-export function labelStyle(palette: Palette, sizePx: number): Phaser.Types.GameObjects.Text.TextStyle {
-  return { fontFamily: LABEL_FONT, fontStyle: '600', fontSize: `${Math.round(sizePx)}px`, color: css(palette.ink) };
+/**
+ * A label-face text style, in ink by default. Pass `palette.groundText` for a label that sits on
+ * the sky rather than on a card or panel. Pass lower-case text.
+ */
+export function labelStyle(
+  palette: Palette,
+  sizePx: number,
+  colour: number = palette.ink,
+): Phaser.Types.GameObjects.Text.TextStyle {
+  return { fontFamily: LABEL_FONT, fontStyle: '600', fontSize: `${Math.round(sizePx)}px`, color: css(colour) };
 }

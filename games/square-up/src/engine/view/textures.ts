@@ -9,11 +9,14 @@
  */
 import type Phaser from 'phaser';
 import type { Colour, Link } from '../../logic/types.ts';
-import { css, type Palette } from './palette.ts';
+import { paintMark } from './colour-mark.ts';
+import { css, greyOf, type Palette } from './palette.ts';
 
 /** Every link a square can have. */
 export const LINKS: readonly Link[] = ['none', 'left', 'right', 'up', 'down'];
 const COLOURS: readonly Colour[] = ['p', 'y', 'v'];
+/** A cell's game colour (for its high-contrast mark) and the fill it is drawn in. */
+type Face = { colour: Colour; fill: number };
 
 /** The cell size the mocks are drawn at; mock coordinates below are in these units. */
 const MOCK_CELL = 36;
@@ -23,6 +26,8 @@ const OUTLINE = 2;
 const TRIANGLE = { apexX: 18, apexY: 5.04, baseY: 30.24, halfBase: 14.04 };
 const GHOST_FILL_ALPHA = 0.22;
 const GHOST_DASH = 4;
+/** High-contrast marks: sized from a square's 28 body and a triangle's width at its centroid (y 21.84). */
+const MARK = { square: 28, triangle: 18, triangleY: 21.84, ghostAlpha: 0.6 };
 /** Board shadow stripes: ink bands 5 wide every 12, at 45 degrees. */
 const PANEL_STRIPE = { period: 12, band: 5 };
 /** Clearing stripes: ink bands a third of the period, about four across a cell. */
@@ -107,15 +112,15 @@ export function ensureCellTextures(scene: Phaser.Scene, cell: number, palette: P
   const side = cell + 2 * padding(u);
   for (const colour of COLOURS) {
     const fill = palette.game[colour];
+    const face = { colour, fill };
+    const grey = { colour, fill: greyOf(fill) };
     for (const link of LINKS) {
-      paint(manager, squareKeys[colour][link], side, side, (ctx) => drawSquare(ctx, u, cell, link, fill, palette));
-      paint(manager, greySquareKeys[colour][link], side, side, (ctx) =>
-        drawSquare(ctx, u, cell, link, greyOf(fill), palette),
-      );
+      paint(manager, squareKeys[colour][link], side, side, (ctx) => drawSquare(ctx, u, cell, link, face, palette));
+      paint(manager, greySquareKeys[colour][link], side, side, (ctx) => drawSquare(ctx, u, cell, link, grey, palette));
     }
-    paint(manager, triangleKeys[colour], side, side, (ctx) => drawTriangle(ctx, u, cell, fill, palette));
-    paint(manager, greyTriangleKeys[colour], side, side, (ctx) => drawTriangle(ctx, u, cell, greyOf(fill), palette));
-    paint(manager, ghostKeys[colour], side, side, (ctx) => drawGhost(ctx, u, cell, fill, palette));
+    paint(manager, triangleKeys[colour], side, side, (ctx) => drawTriangle(ctx, u, face, palette));
+    paint(manager, greyTriangleKeys[colour], side, side, (ctx) => drawTriangle(ctx, u, grey, palette));
+    paint(manager, ghostKeys[colour], side, side, (ctx) => drawGhost(ctx, u, cell, face, palette));
     paintConfetti(manager, u, colour, fill, palette);
   }
   for (const link of LINKS) {
@@ -214,14 +219,15 @@ function drawSquare(
   u: number,
   cell: number,
   link: Link,
-  fill: number,
+  face: Face,
   palette: Palette,
 ): void {
   toCell(ctx, u);
   squarePath(ctx, u, cell, link, 0);
-  ctx.fillStyle = css(fill);
+  ctx.fillStyle = css(face.fill);
   ctx.fill();
   outline(ctx, u, palette);
+  paintMark(ctx, palette, face.colour, { x: cell / 2, y: cell / 2 }, MARK.square * u);
 }
 
 function drawSquareShadow(ctx: CanvasRenderingContext2D, u: number, cell: number, link: Link, palette: Palette): void {
@@ -231,12 +237,13 @@ function drawSquareShadow(ctx: CanvasRenderingContext2D, u: number, cell: number
   ctx.fill();
 }
 
-function drawTriangle(ctx: CanvasRenderingContext2D, u: number, _cell: number, fill: number, palette: Palette): void {
+function drawTriangle(ctx: CanvasRenderingContext2D, u: number, face: Face, palette: Palette): void {
   toCell(ctx, u);
   trianglePath(ctx, u);
-  ctx.fillStyle = css(fill);
+  ctx.fillStyle = css(face.fill);
   ctx.fill();
   outline(ctx, u, palette);
+  paintMark(ctx, palette, face.colour, { x: TRIANGLE.apexX * u, y: MARK.triangleY * u }, MARK.triangle * u);
 }
 
 function drawTriangleShadow(ctx: CanvasRenderingContext2D, u: number, _cell: number, palette: Palette): void {
@@ -247,15 +254,16 @@ function drawTriangleShadow(ctx: CanvasRenderingContext2D, u: number, _cell: num
   outline(ctx, u, palette);
 }
 
-function drawGhost(ctx: CanvasRenderingContext2D, u: number, cell: number, fill: number, palette: Palette): void {
+function drawGhost(ctx: CanvasRenderingContext2D, u: number, cell: number, face: Face, palette: Palette): void {
   toCell(ctx, u);
   squarePath(ctx, u, cell, 'none', 0);
   ctx.globalAlpha = GHOST_FILL_ALPHA;
-  ctx.fillStyle = css(fill);
+  ctx.fillStyle = css(face.fill);
   ctx.fill();
   ctx.globalAlpha = 1;
   ctx.setLineDash([GHOST_DASH * u, GHOST_DASH * u]);
   outline(ctx, u, palette);
+  paintMark(ctx, palette, face.colour, { x: cell / 2, y: cell / 2 }, MARK.square * u, MARK.ghostAlpha);
 }
 
 function drawClearing(
@@ -348,15 +356,6 @@ function drawDust(ctx: CanvasRenderingContext2D, u: number, size: number, palett
   ctx.lineWidth = CONFETTI.outline * u;
   ctx.strokeStyle = css(palette.ink);
   ctx.stroke();
-}
-
-/** A colour with its hue removed, keeping its perceived lightness. */
-function greyOf(colour: number): number {
-  const r = (colour >> 16) & 0xff;
-  const g = (colour >> 8) & 0xff;
-  const b = colour & 0xff;
-  const level = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-  return (level << 16) | (level << 8) | level;
 }
 
 function colourTable<T>(make: (colour: Colour) => T): Record<Colour, T> {

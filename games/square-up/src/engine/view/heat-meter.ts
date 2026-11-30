@@ -8,7 +8,7 @@
 import type Phaser from 'phaser';
 import { MAX_STREAK, type StreakState, streakAt, streakWindow } from '../../logic/scoring.ts';
 import type { Speed } from '../../logic/types.ts';
-import type { Rect } from '../layout.ts';
+import { MIN_LABEL_CSS_PX, type Rect } from '../layout.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
 
@@ -33,6 +33,8 @@ export interface HeatPlacement {
   textRight: number;
   /** Size of the "streak" label; the multiplier is drawn a little larger. */
   labelPx: number;
+  /** True when the label sits on the sky (the phone's row), false on the stats card. */
+  onGround: boolean;
 }
 
 /** The score's number and label, which the meter sits under. */
@@ -89,7 +91,8 @@ export function heatPlacementUnder(score: ScoreTexts, context: HeatContext): Hea
       width: CARD_METER_WIDTH * context.unit,
       segment: context.cell * SEGMENT_CELLS,
       textRight: context.right - CARD_INSET * context.unit,
-      labelPx: CARD_LABEL_PX * context.unit,
+      labelPx: Math.max(MIN_LABEL_CSS_PX * context.pixelRatio, CARD_LABEL_PX * context.unit),
+      onGround: false,
     };
   }
   return {
@@ -98,7 +101,8 @@ export function heatPlacementUnder(score: ScoreTexts, context: HeatContext): Hea
     width: Math.max(0, Math.min(context.cell * ROW_METER_CELLS, context.right - number.x)),
     segment: Math.max(MIN_SEGMENT_CSS_PX * context.pixelRatio, context.cell * SEGMENT_CELLS),
     textRight: context.right,
-    labelPx: labelHeight * 0.8,
+    labelPx: Math.max(MIN_LABEL_CSS_PX * context.pixelRatio, labelHeight * 0.8),
+    onGround: true,
   };
 }
 
@@ -113,10 +117,12 @@ export class HeatMeter {
   private readonly graphics: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
   private readonly multiplier: Phaser.GameObjects.Text;
-  private placement: HeatPlacement = { x: 0, y: 0, width: 0, segment: 0, textRight: 0, labelPx: 1 };
+  private placement: HeatPlacement = { x: 0, y: 0, width: 0, segment: 0, textRight: 0, labelPx: 0, onGround: false };
   private visible = true;
   /** What was last drawn: the lit count, the bar fill in pixels and the popping segment. */
-  private shown = { lit: -1, fill: -1, popping: -1 };
+  private readonly shown = { lit: -1, fill: -1, popping: -1 };
+  /** The streak the multiplier text was last set for. */
+  private textStreak = -1;
   /** The streak the meter has caught up with (-1 before the first frame); a higher one pops its new segment once. */
   private seenStreak = -1;
 
@@ -127,20 +133,35 @@ export class HeatMeter {
     this.multiplier = scene.add.text(0, 0, '').setDepth(options.depth);
   }
 
-  /** Places and sizes the meter. */
+  /**
+   * Places and sizes the meter. The HUD calls this on every frame its score counts up, so the texts
+   * are restyled (which re-rasterises them) only when their size or ground changed.
+   */
   place(placement: HeatPlacement): void {
+    const last = this.placement;
+    if (samePlacement(last, placement)) return;
     const { palette } = this.options;
+    if (placement.labelPx !== last.labelPx || placement.onGround !== last.onGround) {
+      const colour = placement.onGround ? palette.groundText : palette.ink;
+      this.label.setStyle(labelStyle(palette, placement.labelPx, colour));
+      this.multiplier.setStyle(popStyle(palette, placement.labelPx * MULTIPLIER_TO_LABEL, palette.game.p));
+    }
     this.placement = placement;
-    this.label.setStyle(labelStyle(palette, placement.labelPx));
-    this.multiplier.setStyle(popStyle(palette, placement.labelPx * MULTIPLIER_TO_LABEL, palette.game.p));
-    this.shown = { lit: -1, fill: -1, popping: -1 };
+    this.forget();
   }
 
   /** Shows or hides the meter and its text. */
   setVisible(visible: boolean): void {
     this.visible = visible;
     this.graphics.setVisible(visible);
-    this.shown = { lit: -1, fill: -1, popping: -1 };
+    this.forget();
+  }
+
+  /** Forgets what was drawn, so the next `sync` draws again. */
+  private forget(): void {
+    this.shown.lit = -1;
+    this.shown.fill = -1;
+    this.shown.popping = -1;
   }
 
   /** Draws the streak as it stands at `tick`. Call once per rendered frame. */
@@ -152,7 +173,9 @@ export class HeatMeter {
     const popping = !this.options.reducedMotion && this.seenStreak >= 0 && lit > this.seenStreak ? lit - 1 : -1;
     this.seenStreak = lit;
     if (lit === this.shown.lit && fill === this.shown.fill && popping === this.shown.popping) return;
-    this.shown = { lit, fill, popping };
+    this.shown.lit = lit;
+    this.shown.fill = fill;
+    this.shown.popping = popping;
     this.draw();
     this.placeText(lit);
   }
@@ -167,7 +190,10 @@ export class HeatMeter {
   /** Puts "streak" over the multiplier beside the segments, hidden at 0 or when it would not fit. */
   private placeText(lit: number): void {
     const { x, y, width, segment, textRight } = this.placement;
-    this.multiplier.setText(multiplierText(lit));
+    if (lit !== this.textStreak) {
+      this.textStreak = lit;
+      this.multiplier.setText(multiplierText(lit));
+    }
     const left = x + width + segment * 0.6;
     const fits = left + Math.max(this.label.width, this.multiplier.width) <= textRight;
     const show = this.visible && lit > 0 && fits;
@@ -199,6 +225,19 @@ export class HeatMeter {
       g.lineStyle(line, palette.ink).strokeRect(bar.x, bar.y, bar.width, bar.height);
     }
   }
+}
+
+/** True when two placements put the meter in the same spot at the same sizes. */
+function samePlacement(a: HeatPlacement, b: HeatPlacement): boolean {
+  return (
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.segment === b.segment &&
+    a.textRight === b.textRight &&
+    a.labelPx === b.labelPx &&
+    a.onGround === b.onGround
+  );
 }
 
 /** The hard shadow's offset for a segment height. */

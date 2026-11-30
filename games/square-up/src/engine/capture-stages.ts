@@ -12,7 +12,7 @@ import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { findLines } from '../logic/resolve.ts';
 import { type CellPos, COLS, type Colour, type Grid } from '../logic/types.ts';
-import type { Panel } from './panels.ts';
+import { type Panel, titlePanel } from './panels.ts';
 import { type SeatInfo, SOLO_SEATS } from './seats.ts';
 
 /** Every stage name `stagedMatch` knows. */
@@ -91,7 +91,11 @@ const HEAT_BOARD = `
 const CLEARING_ROW = 11;
 const CLEARING_COLS = [0, 1, 2, 3];
 
-/** The opponent's board in the versus mock: a taller stack with a pink and violet pair falling. */
+/**
+ * The opponent's board in the versus mock, a taller stack, here mid-chain: a violet line of four in
+ * row `RIVAL_CLEARING_ROW` clears as the chain's second step, so the stage shows the right-hand
+ * board's callout.
+ */
 const VERSUS_RIVAL_BOARD = `
   ....y...
   ...Pv...
@@ -99,12 +103,13 @@ const VERSUS_RIVAL_BOARD = `
   .V.yP.v.
   P.Vy.Y.V
   vY.pV.pY
-  Y.Pvy.P.
+  vvvvy.P.
   pV.Y.vYp
   .YvP.V.y
   V.pYvP.Y
   yP.V.Yv.
   PvY.pV.P`;
+const RIVAL_CLEARING_ROW = 10;
 
 /** Who sits where on a stage: the versus stage is you against the CPU. */
 export function stagedSeats(stage: StageName): readonly SeatInfo[] {
@@ -116,7 +121,10 @@ export function stagedSeats(stage: StageName): readonly SeatInfo[] {
     : SOLO_SEATS;
 }
 
-/** The versus mock: game four of a first to 3 at 2 wins to 1, with three junk squares on their way to seat 0. */
+/**
+ * The versus mock: game four of a first to 3 at 2 wins to 1, with three junk squares on their way
+ * to seat 0 and the rival's board clearing a line as chain step 2.
+ */
 function versusMatch(events: EventSink<GameEvent>): Match {
   const you: Playfield = { ...kitPlayfield(events), inbox: [{ colours: ['v', 'p', 'p'] }] };
   const rivalGrid = parseGrid(VERSUS_RIVAL_BOARD);
@@ -125,18 +133,12 @@ function versusMatch(events: EventSink<GameEvent>): Match {
     config: { seat: 1, level: 12, speed: 'high', pace: 'classic', boardSeed: 1, sequenceSeed: 1, junkSeed: 2 },
     next: { a: 'y', b: 'y' },
     score: 9800,
-    active: {
-      colours: { a: 'p', b: 'v' },
-      placement: { col: 2, row: 1, orientation: 0 },
-      gravityTimer: 10,
-      repeatDir: 0,
-      repeatTimer: 0,
-      softDropTimer: 0,
-      lockTimer: 0,
-      lockResets: 0,
-      groundedTicks: 0,
-    },
+    phase: 'clearing',
+    chain: 2,
+    clearing: [0, 1, 2, 3].map((col) => ({ col, row: RIVAL_CLEARING_ROW })),
+    phaseTimer: 9,
   };
+
   const handicaps = [
     { level: 7, speed: 'medium' as const },
     { level: 12, speed: 'high' as const },
@@ -254,25 +256,15 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
   };
 }
 
-/** The scene a stage shows on, and its frozen panel when it has one. Hand-written so captures need no flow. */
-export function stagedPanel(stage: StageName): { scene: 'menu' | 'play'; panel: Panel | null } {
+/**
+ * The scene a stage shows on, and its frozen panel when it has one. The title is the real title
+ * panel for the device (`touch` leaves out versus on one keyboard); the rest are hand-written so
+ * captures need no flow.
+ */
+export function stagedPanel(stage: StageName, touch = false): { scene: 'menu' | 'play'; panel: Panel | null } {
   switch (stage) {
     case 'title':
-      return {
-        scene: 'menu',
-        panel: {
-          id: 'title',
-          title: 'square up',
-          stats: [],
-          items: [
-            { id: 'solo', label: 'solo' },
-            { id: 'versusCpu', label: 'versus cpu' },
-            { id: 'versusLocal', label: 'versus' },
-            { id: 'settings', label: 'settings' },
-          ],
-          cursor: 0,
-        },
-      };
+      return { scene: 'menu', panel: titlePanel(touch) };
     case 'difficulty':
       return {
         scene: 'menu',
