@@ -10,7 +10,7 @@ import type { Palette } from './palette.ts';
 
 type Graphics = Phaser.GameObjects.Graphics;
 
-/** The small decorative shapes that hop, spin and change colour. */
+/** The small decorative shapes scattered around the boards. */
 export type SmallKind = 'bolt' | 'zigzag' | 'squiggle' | 'pill' | 'dot' | 'ring';
 
 type Point = readonly [number, number];
@@ -276,6 +276,35 @@ export function drawSprinklePanel(g: Graphics, palette: Palette, width: number, 
     for (let tx = 0; tx < width; tx += SPRINKLE_TILE) drawSprinkleTile(g, palette, tx, ty, width, height);
   }
   g.lineStyle(3, palette.ink).strokeRect(0, 0, width, height);
+}
+
+/**
+ * Paints the sprinkle card once, at `scale`, onto a new canvas texture under `key`, so it can be
+ * shown as an image instead of a Graphics rebuilt every frame. `originX` and `originY` put the
+ * image's origin at the card's centre, which is where `drawSprinklePanel` puts the Graphics origin.
+ */
+export function bakeSprinklePanel(
+  scene: Phaser.Scene,
+  key: string,
+  palette: Palette,
+  width: number,
+  height: number,
+  scale: number,
+): { texture: Phaser.Textures.CanvasTexture; originX: number; originY: number } {
+  // The border's outer half reaches 1.5 past the card; the shadow 8 past its bottom right; 2 pixels spare.
+  const before = 1.5 * scale + 2;
+  const textureWidth = Math.ceil(before + (width + 8) * scale + 2);
+  const textureHeight = Math.ceil(before + (height + 8) * scale + 2);
+  const texture = scene.textures.createCanvas(key, textureWidth, textureHeight);
+  if (!texture) throw new Error(`bakeSprinklePanel: the texture manager refused ${key}`);
+  const centreX = before + (width / 2) * scale;
+  const centreY = before + (height / 2) * scale;
+  const brush = scene.make.graphics({}, false).setPosition(centreX, centreY).setScale(scale);
+  drawSprinklePanel(brush, palette, width, height);
+  brush.generateTexture(texture.getCanvas(), textureWidth, textureHeight);
+  brush.destroy();
+  texture.refresh();
+  return { texture, originX: centreX / textureWidth, originY: centreY / textureHeight };
 }
 
 /** Draws one tile's strokes, skipping any stroke that would leave the card. */

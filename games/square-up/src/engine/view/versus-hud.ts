@@ -10,7 +10,7 @@ import type { Colour, Speed } from '../../logic/types.ts';
 import type { Layout, Rect } from '../layout.ts';
 import type { SeatInfo } from '../seats.ts';
 import { drawPairChip, fitWidth } from './hud-pieces.ts';
-import { drawCard, drawSprinklePanel } from './kit-shapes.ts';
+import { bakeSprinklePanel, drawCard } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
 import { drawKeyLegends } from './versus-legend.ts';
@@ -27,6 +27,9 @@ type Graphics = Phaser.GameObjects.Graphics;
 type Text = Phaser.GameObjects.Text;
 
 const CARD_DEPTH = 10;
+/** Under every card at CARD_DEPTH, the incoming trays' included, since it is made after them. */
+const SPRINKLE_DEPTH = CARD_DEPTH - 1;
+let sprinkleSerial = 0;
 const TEXT_DEPTH = 12;
 const STAMP_MS = 320;
 const STAMP_SCALE = 1.7;
@@ -49,7 +52,8 @@ export class VersusHud {
   private readonly countLabels: Text[];
   private readonly score: Text;
   private readonly sticker: Text;
-  private readonly sprinkle: Graphics;
+  /** The sprinkle card, baked once per layout. */
+  private sprinkle: { image: Phaser.GameObjects.Image; texture: Phaser.Textures.CanvasTexture } | null = null;
   private legend: Text[] = [];
   private current: Layout | null = null;
   /** What each seat's texts and pair last showed, so `sync` builds no string for an unchanged value. */
@@ -64,7 +68,6 @@ export class VersusHud {
     this.options = options;
     const seats = options.seats.map((_, index) => index);
     const text = (depth = TEXT_DEPTH) => scene.add.text(0, 0, '').setDepth(depth);
-    this.sprinkle = scene.add.graphics().setDepth(CARD_DEPTH);
     this.cards = scene.add.graphics().setDepth(CARD_DEPTH + 1);
     this.pairs = seats.map(() => scene.add.graphics().setDepth(TEXT_DEPTH));
     this.seen = seats.map(() => ({ level: -1, speed: '', triangles: -1, a: '', b: '' }));
@@ -144,7 +147,6 @@ export class VersusHud {
     this.scene.tweens.killTweensOf(this.score);
     for (const object of [
       this.cards,
-      this.sprinkle,
       this.score,
       this.sticker,
       ...this.pairs,
@@ -157,6 +159,7 @@ export class VersusHud {
     ]) {
       object.destroy();
     }
+    this.dropSprinkle();
   }
 
   private layoutSeat(layout: Layout, seat: number): void {
@@ -221,10 +224,29 @@ export class VersusHud {
   }
 
   private drawScoreCard(card: Rect, unit: number): void {
-    const { palette } = this.options;
-    this.sprinkle.setScale(unit).setRotation((CARD_TILT_DEGREES * Math.PI) / 180);
-    this.sprinkle.setPosition(card.x + card.width / 2, card.y + card.height / 2);
-    drawSprinklePanel(this.sprinkle, palette, card.width / unit, card.height / unit);
+    this.dropSprinkle();
+    const key = `su-versus-card-${sprinkleSerial++}`;
+    const { texture, originX, originY } = bakeSprinklePanel(
+      this.scene,
+      key,
+      this.options.palette,
+      card.width / unit,
+      card.height / unit,
+      unit,
+    );
+    const image = this.scene.add
+      .image(card.x + card.width / 2, card.y + card.height / 2, texture)
+      .setOrigin(originX, originY)
+      .setRotation((CARD_TILT_DEGREES * Math.PI) / 180)
+      .setDepth(SPRINKLE_DEPTH);
+    this.sprinkle = { image, texture };
+  }
+
+  private dropSprinkle(): void {
+    if (!this.sprinkle) return;
+    this.sprinkle.image.destroy();
+    this.scene.textures.remove(this.sprinkle.texture);
+    this.sprinkle = null;
   }
 
   /** The score as "2–1", stamped in when it changes after the first showing. */
