@@ -1,10 +1,13 @@
 /**
  * What the runtime tells the audio port given the player's settings and the board: which track
- * plays, whether everything is muted, and how close the stack is to the top. Pure.
+ * plays, whether everything is muted, which events a person at this screen hears, and how close
+ * the stack is to the top. Pure.
  */
+import type { GameEvent } from '../../logic/events.ts';
 import { cellAt } from '../../logic/grid.ts';
 import type { Settings } from '../../logic/save.ts';
 import { COLS, type Grid, ROWS } from '../../logic/types.ts';
+import type { SeatInfo } from '../seats.ts';
 
 /** The stack height, as a share of the board, at which the music's tension starts to rise. */
 const DANGER_FROM = 0.5;
@@ -32,4 +35,16 @@ export function stackDanger(grid: Grid): number {
   }
   const height = (ROWS - top) / ROWS;
   return Math.max(0, Math.min(1, (height - DANGER_FROM) / (1 - DANGER_FROM)));
+}
+
+/** Events heard whoever's seat they carry: the game and the match ending. */
+const ENDINGS: ReadonlySet<GameEvent['type']> = new Set(['game.ended', 'match.ended']);
+
+/**
+ * The events the audio plays: those on a human seat's board (junk queued for or dropped on it
+ * included) and the endings. The cpu's moves, locks and top-out stay silent, so they neither
+ * sound like yours nor use up the effect gate your own moves need.
+ */
+export function heardEvents(events: readonly GameEvent[], seats: readonly SeatInfo[]): GameEvent[] {
+  return events.filter((event) => ENDINGS.has(event.type) || seats[event.seat]?.kind === 'human');
 }

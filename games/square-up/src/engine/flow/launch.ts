@@ -1,7 +1,8 @@
 /**
  * Where `?scene=play` starts: a solo run at the saved difficulty, or with `?mode=cpu` or
  * `?mode=local` a versus match (`&skill=1..5` picks the cpu's skill). Like `?scene=`, these work
- * outside debug and test mode. An unknown mode or skill is warned about and left out.
+ * outside debug and test mode. An unknown mode or skill is warned about and left out, and a touch
+ * device asking for `local` (two people on one keyboard it doesn't have) gets versus cpu instead.
  */
 import type { Logger } from '@arcade/core';
 import { BOT_SKILLS } from '../../logic/bot.ts';
@@ -20,7 +21,7 @@ export interface PlayLaunch {
 const MODES: readonly PlayLaunch['mode'][] = ['solo', 'cpu', 'local'];
 
 /** The launch `search` (a `location.search` string) asks for, warning about values it can't use. */
-export function playLaunchFor(search: string, log: Logger): PlayLaunch {
+export function playLaunchFor(search: string, log: Logger, touch: boolean): PlayLaunch {
   const query = new URLSearchParams(search);
   const modeParam = query.get('mode');
   const mode = MODES.find((candidate) => candidate === modeParam);
@@ -29,7 +30,9 @@ export function playLaunchFor(search: string, log: Logger): PlayLaunch {
   const skill = skillParam === null ? null : Number(skillParam);
   const validSkill = skill !== null && isSkill(skill);
   if (skillParam !== null && !validSkill) log.warn(`unknown ?skill=${skillParam}; use 1 to ${BOT_SKILLS.length}`);
-  return { mode: mode ?? 'solo', skill: validSkill ? skill : null };
+  const noKeyboard = mode === 'local' && touch;
+  if (noKeyboard) log.warn('?mode=local needs a keyboard for two players; this touch device gets versus cpu');
+  return { mode: noKeyboard ? 'cpu' : (mode ?? 'solo'), skill: validSkill ? skill : null };
 }
 
 /** Starts the play scene the way `launch` says. */
