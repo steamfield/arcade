@@ -12,6 +12,7 @@ import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import type { CellPos, Colour, Grid } from '../logic/types.ts';
 import type { Panel } from './panels.ts';
+import { type SeatInfo, SOLO_SEATS } from './seats.ts';
 
 /** Every stage name `stagedMatch` knows. */
 export const STAGES = [
@@ -23,6 +24,7 @@ export const STAGES = [
   'paused',
   'levelClear',
   'gameOver',
+  'versus',
 ] as const;
 
 /** A name from `STAGES`. */
@@ -75,8 +77,73 @@ const CLEARING_BOARD = `
 const CLEARING_ROW = 11;
 const CLEARING_COLS = [0, 1, 2, 3];
 
-/** The frozen solo match for a stage, emitting nothing. */
+/** The opponent's board in the versus mock: a taller stack with a pink and violet pair falling. */
+const VERSUS_RIVAL_BOARD = `
+  ....y...
+  ...Pv...
+  .Y.vV.P.
+  .V.yP.v.
+  P.Vy.Y.V
+  vY.pV.pY
+  Y.Pvy.P.
+  pV.Y.vYp
+  .YvP.V.y
+  V.pYvP.Y
+  yP.V.Yv.
+  PvY.pV.P`;
+
+/** Who sits where on a stage: the versus stage is you against the CPU. */
+export function stagedSeats(stage: StageName): readonly SeatInfo[] {
+  return stage === 'versus'
+    ? [
+        { name: 'you', kind: 'human' },
+        { name: 'cpu', kind: 'cpu' },
+      ]
+    : SOLO_SEATS;
+}
+
+/** The versus mock: game four of a first to 3 at 2 wins to 1, with three junk squares on their way to seat 0. */
+function versusMatch(events: EventSink<GameEvent>): Match {
+  const you: Playfield = { ...kitPlayfield(events), inbox: [{ colours: ['v', 'p', 'p'] }] };
+  const rivalGrid = parseGrid(VERSUS_RIVAL_BOARD);
+  const rival: Playfield = {
+    ...basePlayfield(rivalGrid, events),
+    config: { seat: 1, level: 12, speed: 'high', pace: 'classic', boardSeed: 1, sequenceSeed: 1, junkSeed: 2 },
+    next: { a: 'y', b: 'y' },
+    score: 9800,
+    active: {
+      colours: { a: 'p', b: 'v' },
+      placement: { col: 2, row: 1, orientation: 0 },
+      gravityTimer: 10,
+      repeatDir: 0,
+      repeatTimer: 0,
+      softDropTimer: 0,
+      lockTimer: 0,
+      lockResets: 0,
+      groundedTicks: 0,
+    },
+  };
+  const handicaps = [
+    { level: 7, speed: 'medium' as const },
+    { level: 12, speed: 'high' as const },
+  ];
+  return {
+    config: { mode: 'versus', seed: 1, pace: 'classic', seats: handicaps, winsNeeded: 3, evenItOut: true },
+    events,
+    seats: [you, rival],
+    handicaps,
+    game: 3,
+    wins: [2, 1],
+    status: 'playing',
+    lastWinner: 0,
+    winner: null,
+    tick: 0,
+  };
+}
+
+/** The frozen match for a stage, emitting nothing: solo, or two seats for `versus`. */
 export function stagedMatch(stage: StageName, events: EventSink<GameEvent>): Match {
+  if (stage === 'versus') return versusMatch(events);
   const seat = stage === 'clearing' ? clearingPlayfield(events) : kitPlayfield(events);
   return {
     config: {

@@ -9,6 +9,7 @@ import type { Match } from '../../logic/match.ts';
 import { NEW_GAME, type SaveData, type Settings } from '../../logic/save.ts';
 import type { Tutorial, TutorialStepId } from '../../logic/tutorial.ts';
 import type { Panel } from '../panels.ts';
+import { type SeatInfo, SOLO_SEATS } from '../seats.ts';
 import type { BoardSetup } from './board-setups.ts';
 import type { SoloRun } from './solo-run.ts';
 
@@ -35,6 +36,8 @@ export interface FlowState {
   save: SaveData | null;
   panel: Panel | null;
   match: Match | null;
+  /** Who sits at each of `match`'s boards. */
+  seats: readonly SeatInfo[];
   run: SoloRun | null;
   tutorial: Tutorial | null;
   /** The tutorial step the panel shows. */
@@ -59,6 +62,7 @@ export function createFlowState(
     save,
     panel: null,
     match: null,
+    seats: SOLO_SEATS,
     run: null,
     tutorial: null,
     tutorialShown: null,
@@ -91,6 +95,7 @@ export function writeSettings(state: FlowState, settings: Settings): void {
 /** Drops the match and whatever run or tutorial was using it. */
 export function clearPlay(state: FlowState): void {
   state.match = null;
+  state.seats = SOLO_SEATS;
   state.run = null;
   state.tutorial = null;
   state.tutorialShown = null;

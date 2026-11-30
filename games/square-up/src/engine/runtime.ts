@@ -13,7 +13,7 @@ import type { GameEvent } from '../logic/events.ts';
 import type { Match } from '../logic/match.ts';
 import type { SaveData, Settings } from '../logic/save.ts';
 import type { AudioPort } from './audio/index.ts';
-import { type StageName, stagedMatch, stagedPanel, stageFor } from './capture-stages.ts';
+import { type StageName, stagedMatch, stagedPanel, stagedSeats, stageFor } from './capture-stages.ts';
 import { boardSetupFor } from './flow/board-setups.ts';
 import { clearPlay, createFlowState, type FlowEffect, type FlowState, settingsOf } from './flow/flow-state.ts';
 import { followRoute } from './flow/follow.ts';
@@ -27,6 +27,7 @@ import { mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
 import { tickTutorial } from './flow/tutorial-flow.ts';
 import { input } from './input.ts';
 import type { Panel } from './panels.ts';
+import type { SeatInfo } from './seats.ts';
 
 export { SAVE_SLOT } from './flow/save-queue.ts';
 
@@ -109,6 +110,11 @@ export class Runtime {
   /** The match on the play scene (a run's, the tutorial's or a stage's), or null on the menus. */
   get match(): Match | null {
     return this.flow.match;
+  }
+
+  /** Who sits at each of the match's boards, by seat. */
+  get seats(): readonly SeatInfo[] {
+    return this.flow.seats;
   }
 
   /** The menu on the menu scene, or the overlay on the play scene; null when there is none. */
@@ -258,6 +264,7 @@ export class Runtime {
   private showStage(stage: StageName): void {
     clearPlay(this.flow);
     this.flow.match = stagedMatch(stage, this.events);
+    this.flow.seats = stagedSeats(stage);
     const staged = stagedPanel(stage);
     this.flow.panel = staged.panel;
     this.audio.setTrack(staged.scene === 'play' ? trackFor(this.settings) : null);
