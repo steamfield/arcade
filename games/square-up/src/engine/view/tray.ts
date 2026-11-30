@@ -40,7 +40,6 @@ const BIG_SQUARE = 0.2;
 const SMALL_SQUARE = 0.13;
 const GAP = 0.044;
 const PADDING = 0.078;
-const TITLE_LINE = 1.3;
 
 /** Where one square goes inside the card, as its centre and side. */
 interface Slot {
@@ -56,6 +55,8 @@ interface Tray {
   card: Graphics;
   title: Text;
   more: Text;
+  /** The title's height after wrapping and fitting, so squares sit under it. */
+  titleHeight: number;
   squares: Graphics[];
   slots: Slot[];
   /** The colours the squares show, as one string like "vpp", to skip redrawing an unchanged tray. */
@@ -81,6 +82,7 @@ export class TrayView {
       card: scene.add.graphics().setDepth(CARD_DEPTH),
       title: scene.add.text(0, 0, '').setDepth(SQUARE_DEPTH).setOrigin(0.5, 0),
       more: scene.add.text(0, 0, '').setDepth(SQUARE_DEPTH).setOrigin(0.5),
+      titleHeight: 0,
       squares: [],
       slots: [],
       shown: '',
@@ -106,8 +108,14 @@ export class TrayView {
       tray.card.clear();
       drawCard(tray.card, palette, rect, CARD_TILT, rect.width * 0.044, Math.max(2, rect.width * 0.017));
       const name = names[tray.seat]?.name ?? '';
-      tray.title.setStyle(labelStyle(palette, slots.labelPx)).setText(`incoming for ${name}`);
-      fitWidth(tray.title, rect.width * (1 - 2 * PADDING));
+      const inner = rect.width * (1 - 2 * PADDING);
+      // A phone column is too narrow for one line at a readable size, so the title wraps instead of shrinking.
+      tray.title
+        .setStyle({ ...labelStyle(palette, slots.labelPx), wordWrap: { width: inner }, align: 'center' })
+        .setText(`incoming for ${name}`)
+        .setScale(1);
+      if (!layout.portrait) fitWidth(tray.title, inner);
+      tray.titleHeight = tray.title.height * tray.title.scaleY;
       tray.title.setPosition(rect.x + rect.width / 2, rect.y + rect.width * PADDING * 0.85);
       tray.more.setStyle(popStyle(palette, rect.width * 0.12, palette.paper));
     });
@@ -150,7 +158,7 @@ export class TrayView {
   }
 
   private redraw(tray: Tray, colours: readonly Colour[], key: string): void {
-    const { slots, hidden } = squareSlots(tray.rect, colours.length, this.layoutNow?.versus?.labelPx ?? 12);
+    const { slots, hidden } = squareSlots(tray.rect, colours.length, tray.titleHeight);
     const popCount = this.popping.get(tray.seat) ?? 0;
     for (const square of tray.squares) {
       this.scene.tweens.killTweensOf(square);
@@ -215,10 +223,10 @@ function fitWidth(text: Text, maxWidth: number): void {
  * rows, centred in the space under the title. Squares that do not fit are counted in `hidden`, and
  * the last slot is left for a "+n" tag.
  */
-export function squareSlots(rect: Rect, count: number, labelPx: number): { slots: Slot[]; hidden: number } {
+export function squareSlots(rect: Rect, count: number, titleHeight: number): { slots: Slot[]; hidden: number } {
   const pad = rect.width * PADDING;
   const gap = rect.width * GAP;
-  const top = rect.y + pad * 0.85 + labelPx * TITLE_LINE + pad * 0.6;
+  const top = rect.y + pad * 0.85 + titleHeight + pad * 0.6;
   const innerWidth = rect.width - 2 * pad;
   const innerHeight = rect.y + rect.height - pad - top;
   const fits = (size: number) => {

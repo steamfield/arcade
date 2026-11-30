@@ -187,40 +187,57 @@ function landscapeVersus(viewport: Viewport, { trays }: VersusOptions): Layout {
 
 /** CSS pixels at the top that the pause button and the shell's back link use. */
 const PHONE_TOP_BAR = 56;
+/** CSS pixels the score card's top must clear: below the shell's back link. */
+const PHONE_CARD_TOP = 52;
 /** The smallest cell, in CSS pixels, the opponent's miniature may have before seat 0's board shrinks. */
-const PHONE_MINI_CELL = 12;
+const PHONE_MINI_CELL = 10;
 const PHONE_GAP = 10;
+/** CSS pixels kept between the board's hatched shadow and the column, and between the column and the canvas edge. */
+const PHONE_COLUMN_CLEARANCE = 8;
+/** A board's hatched shadow sits this share of a cell down and right of it. */
+const SHADOW_SHARE = 1 / 3;
+/** What a tilted card with its hard shadow adds on its right and bottom, in CSS pixels. */
+const CARD_OVERHANG = 10;
 
 function portraitVersus(viewport: Viewport, { trays }: VersusOptions): Layout {
   const px = viewport.pixelRatio;
   const margin = MARGIN * px;
   const gap = PHONE_GAP * px;
+  const clearance = PHONE_COLUMN_CLEARANCE * px;
   const top = PORTRAIT_HUD * px;
   const bottom = (viewport.touch ? TOUCH_RESERVE : MARGIN) * px;
   const barBottom = PHONE_TOP_BAR * px;
+  // The column holds a miniature and its shadow, which together are 8 + 1/3 cells wide.
+  const miniWidth = PHONE_MINI_CELL * px * COLS * (1 + SHADOW_SHARE);
   const cell = Math.max(
     4,
     Math.floor(
       Math.min(
         (viewport.height - top - bottom) / ROWS,
-        (viewport.width - 2 * margin - gap - PHONE_MINI_CELL * px * COLS) / COLS,
+        (viewport.width - margin - 2 * clearance - miniWidth) / (COLS + SHADOW_SHARE),
       ),
     ),
   );
   const mine = board(margin, top, cell);
-  const columnX = mine.x + mine.width + gap;
-  const columnWidth = viewport.width - margin - columnX;
-  const miniCell = Math.max(2, Math.floor(columnWidth / COLS));
+  const columnX = mine.x + mine.width + cell * SHADOW_SHARE + clearance;
+  const columnWidth = viewport.width - clearance - columnX;
+  const miniCell = Math.max(2, Math.floor(columnWidth / (COLS * (1 + SHADOW_SHARE))));
   const mini = board(columnX, mine.y + mine.height - miniCell * ROWS, miniCell);
   const nameHeight = 36 * px;
-  const trayHeight = (trays === 1 ? 74 : 58) * px;
-  const scoreCard: Rect = { x: columnX, y: barBottom, width: columnWidth, height: 56 * px };
+  const trayHeight = (trays === 1 ? 84 : 66) * px;
+  const overhang = CARD_OVERHANG * px;
+  const scoreCard: Rect = {
+    x: columnX + px,
+    y: PHONE_CARD_TOP * px,
+    width: columnWidth - overhang,
+    height: 56 * px,
+  };
   const nextTop = scoreCard.y + scoreCard.height + gap;
   const next: Rect = { x: columnX, y: nextTop, width: columnWidth, height: 46 * px };
   const trayRects = Array.from({ length: trays }, (_, index) => ({
-    x: columnX,
+    x: columnX + 2 * px,
     y: nextTop + next.height + gap + index * (trayHeight + 6 * px),
-    width: columnWidth,
+    width: columnWidth - overhang - 2 * px,
     height: trayHeight,
   }));
   const last = trayRects[trays - 1] as Rect;

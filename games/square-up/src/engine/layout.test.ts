@@ -114,7 +114,7 @@ describe('computeLayout', () => {
       expect(mine && mini && mini.x >= mine.x + mine.width).toBe(true);
       for (const rect of versusRects(layout)) {
         expect(inside(rect, viewport)).toBe(true);
-        expect(rect.y).toBeGreaterThanOrEqual(56 * px);
+        expect(rect.y).toBeGreaterThanOrEqual(48 * px);
         expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.height - 172 * px);
       }
     }
@@ -136,4 +136,48 @@ describe('computeLayout', () => {
       }
     });
   });
+
+  it('keeps everything in the phone column inside it, clear of the board shadow and the canvas edge', () => {
+    for (const viewport of [phoneCss, phone]) {
+      const px = viewport.pixelRatio;
+      const layout = computeLayout(viewport, 2);
+      const [mine, mini] = layout.boards;
+      const slots = layout.versus;
+      if (!mine || !mini || !slots) throw new Error('expected two boards and versus slots');
+      const left = mine.x + mine.width + mine.cell / 3 + 8 * px;
+      const right = viewport.width - 8 * px;
+      const card = tilted(slots.scoreCard, -2, 8 * px);
+      const inColumn = (rect: Rect) => rect.x >= left - 0.5 && rect.x + rect.width <= right + 0.5;
+      const pieces: Rect[] = [
+        card,
+        slots.sticker,
+        layout.nexts[0] as Rect,
+        ...slots.trays.map((tray) => tilted(tray, 1, tray.width * 0.044)),
+        ...slots.triangles,
+        { ...mini, width: mini.width + mini.cell / 3, height: mini.height + mini.cell / 3 },
+        slots.names[1] as Rect,
+      ];
+      pieces.forEach((rect) => {
+        expect(inColumn(rect)).toBe(true);
+      });
+      expect(card.y).toBeGreaterThanOrEqual(48 * px);
+      expect(mine.cell / px).toBeGreaterThanOrEqual(30);
+    }
+  });
 });
+
+/** The box around `rect` turned `degrees` about its centre, grown right and down by its hard shadow. */
+function tilted(rect: Rect, degrees: number, shadow: number): Rect {
+  const turn = (degrees * Math.PI) / 180;
+  const halfWidth = rect.width / 2;
+  const halfHeight = rect.height / 2;
+  const reachX = Math.abs(halfWidth * Math.cos(turn)) + Math.abs(halfHeight * Math.sin(turn));
+  const reachY = Math.abs(halfWidth * Math.sin(turn)) + Math.abs(halfHeight * Math.cos(turn));
+  const centre = { x: rect.x + halfWidth, y: rect.y + halfHeight };
+  return {
+    x: centre.x - reachX,
+    y: centre.y - reachY,
+    width: 2 * reachX + shadow,
+    height: 2 * reachY + shadow,
+  };
+}

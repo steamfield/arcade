@@ -112,7 +112,11 @@ export class VersusHud {
       const playfield = match.seats[index];
       const handicap = match.handicaps[index];
       if (!playfield || !handicap) return;
-      this.levels[index]?.setText(`level ${handicap.level}, ${PACE_WORDS[handicap.speed]} pace`);
+      // The phone's miniature caption has no room for the pace.
+      const short = this.current?.portrait && index === 1;
+      this.levels[index]?.setText(
+        short ? `level ${handicap.level}` : `level ${handicap.level}, ${PACE_WORDS[handicap.speed]} pace`,
+      );
       this.counts[index]?.setText(String(playfield.trianglesLeft));
       this.drawPair(index, playfield.next.a, playfield.next.b);
       this.pairKeys[index] = `${playfield.next.a}${playfield.next.b}`;
@@ -194,7 +198,7 @@ export class VersusHud {
         wordWrap: { width: rect.width },
         align: right ? 'right' : 'left',
       })
-      .setText(`${who} triangles`)
+      .setText(this.current?.portrait ? (seats[seat]?.name ?? '') : `${who} triangles`)
       .setOrigin(right ? 1 : 0, 0)
       .setPosition(right ? rect.x + rect.width : rect.x, rect.y + rect.height * COUNT_SHARE + 6 * slots.unit);
   }
