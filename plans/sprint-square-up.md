@@ -269,6 +269,7 @@ Lane a is one lane although it is large: its modules form one state machine with
 Demo: title with Solo and Settings, difficulty pick, the first-board tutorial once, pause, level and game-over panels with best scores, settings (pace, ghost, music track, sound, reduced motion, high contrast), on a phone and a desktop.
 Depends on: phase 1
 Scaffold: 05f5ce78d3348164e5ba1ba309a58fafe140a4b7
+Tag: square-up-phase-2
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -374,14 +375,68 @@ Test cases:
 
 Demo: from the title, Versus CPU and Versus (this device): two boards, junk flying to the incoming tray, first to 3, difficulty per seat, Even it out, CPU skill 1 to 5.
 Depends on: phase 2
+Scaffold: a0d053b55985fc5202c491b7c7b61e217b99d479
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/seats.ts, games/square-up/src/engine/input.ts | | | opus | pending | | |
-| b | M | games/square-up/src/engine/view/tray.ts, games/square-up/src/engine/view/versus-hud.ts, games/square-up/src/engine/layout.ts, games/square-up/src/engine/scenes/play.ts | | | opus | pending | | |
-| c | M | games/square-up/src/logic/handicap/ | | | sonnet | pending | | |
+| a | M | games/square-up/src/engine/runtime.ts, games/square-up/src/engine/runtime.test.ts, games/square-up/src/engine/flow/, games/square-up/src/engine/seats.ts, games/square-up/src/engine/input.ts, games/square-up/src/engine/panels.ts, games/square-up/src/engine/panels.test.ts, games/square-up/src/engine/debug.ts, games/square-up/src/engine/capture-stages.ts, games/square-up/src/engine/game.ts, games/square-up/scenarios/, games/square-up/tests/smoke.spec.ts, games/square-up/DESIGN.md | src/logic/match.ts, src/logic/bot.ts | src/engine/runtime.test.ts, src/engine/panels.test.ts, src/engine/flow | opus | pending | | versus flow tests and scenarios pass |
+| b | M | games/square-up/src/engine/view/tray.ts, games/square-up/src/engine/view/versus-hud.ts, games/square-up/src/engine/layout.ts, games/square-up/src/engine/layout.test.ts, games/square-up/src/engine/scenes/play.ts, games/square-up/src/engine/view/hud.ts, games/square-up/src/engine/view/playfield-view.ts, games/square-up/src/engine/view/kit-layout.ts | design/desktop-versus.jpg, src/engine/seats.ts | src/engine/layout.test.ts | sonnet | pending | | versus stage captures match the mock on desktop and fit on a phone |
+| c | M | games/square-up/src/logic/handicap/, games/square-up/src/logic/bot.ts, games/square-up/src/logic/bot.test.ts, games/square-up/package.json, games/square-up/vite.config.ts | src/logic/match.ts, games/rush-racers/package.json | src/logic/handicap, src/logic/bot.test.ts | sonnet | pending | | the skill ladder holds in simulation |
 
-(Test cases and briefs written during phase 2.)
+Phase 3 contracts (in the scaffold commit):
+
+    // src/engine/seats.ts
+    interface SeatInfo { name: string; kind: 'human' | 'cpu' | 'remote' }
+    runtime.seats: readonly SeatInfo[]            // by seat, set by the flow with the match; SOLO_SEATS in solo
+    stage 'versus'                                // a frozen two-seat match from the mock: wins 2 to 1, three junk squares in seat 0's inbox, seats "you" and "cpu"
+
+    // what views read for versus, all existing logic state
+    match.config.mode === 'versus', match.wins, match.config.winsNeeded, match.handicaps[seat]
+    match.seats[seat].inbox: JunkBatch[]          // junk on its way to this seat, oldest first
+    match.seats[seat].trianglesLeft, .next
+
+    // lane a adds
+    PanelId += 'versusSetup' | 'gameResult' | 'matchOver'
+    launch params: ?scene=play&mode=cpu|local[&skill=1..5], and ?setup= applies to seat 0 of a versus match too
+    input actions: a second key set (see lane a's brief)
+
+    // lane c adds
+    src/logic/handicap/sim.ts: simulateGame, simulateMatch (headless bot against bot)
+
+Test cases:
+
+- runtime.test.ts: the title lists solo, versus cpu, versus, settings, and leaves out versus on a touch device; versus cpu opens the setup panel with your difficulty, cpu skill, even it out, start, back; left and right cycle each value; start makes a two-seat versus match at the picked difficulty with `seats` you and cpu, first to 3, the saved pace; the cpu seat locks pieces with no input; in local versus the first key set moves only seat 0 and the second only seat 1, and in solo either set moves the pair; a finished game shows the result panel 60 ticks later with the wins; confirm starts the next game on new boards; with even it out on the winner's handicap is one step up in the next game and with it off it is unchanged; the third win shows match over; rematch starts at 0 to 0 on a new seed with the starting handicaps; pause stops both seats; a versus match never writes a best score; the same seed and inputs give the same hashes for both seats.
+- panels.test.ts: the setup panel's rows for cpu and for local; cycling skill wraps 1 to 5; the result panel names the winner by seat name and says "draw" for none; match over lists rematch, change setup, title.
+- layout.test.ts: at 1440 by 900 two equal boards with a centre column between them that holds the score card and the tray without touching either board; at 390 by 844 with touch, seat 0's board has cells of at least 28 px, seat 1's mini board has cells of at least 10 px and sits in a column beside it, and nothing overlaps the touch controls or the top bar.
+- handicap (fast): `simulateGame` gives the same result for the same seed, always ends inside its tick cap, and a mirrored config gives the mirrored result. Slow, in the `handicap` project: over 40 first-to-3 matches at equal difficulty each skill beats the one below it in at least 55 percent and a mirror match lands between 35 and 65 percent; alone, skill 5 clears a Chill board in at least 18 of 20 seeds and skill 1 in at least 8.
+- scenarios: `versus-cpu-game` (`?scene=play&mode=cpu&setup=oneTriangle`: drop the pair, the result panel names you, wins 1 to 0, confirm starts the next game), `versus-local-keys` (`mode=local`: the first key set moves seat 0's pair and leaves seat 1's alone), `title-to-versus` (title, versus cpu, start, two boards playing). Smoke pins both seats' hashes for a scripted 300-tick `mode=cpu` run across browsers.
+
+#### Lane a brief (phase 3)
+
+- Goal: versus against the CPU and versus on one device, from the title to a finished first-to-3 match and a rematch.
+- Interface: the contracts above. Panels stay plain data from `panels.ts`; the bot comes only from `src/logic/bot.ts` (`createBot(BOT_SKILLS[skill - 1], seed)`, `botIntent(bot, playfield)`); matches only from `createMatch` with `mode: 'versus'`, `winsNeeded: 3`.
+- Behavior: the title gains "versus cpu" and "versus" between solo and settings; "versus" (two people, one keyboard) is left out when the device is touch. Each opens one setup panel: for cpu, "your level" (the six names), "cpu skill" (1 to 5), "even it out" (on by default), start, back; for local, "player 1" and "player 2" levels in place of the first two rows. The cpu plays at your difficulty, so skill is the only lever. Picks last for the session and are not saved: no save shape change. Each tick the flow builds one intent per seat: a human seat from the input, the cpu seat from `botIntent`. Keys: the actions today become the second key set (arrows, Z and X, K turn left, L turn right, and touch); a new set `altLeft`, `altRight`, `altDown`, `altUp`, `altRotateCcw`, `altRotateCw` takes W A S D with F and G. Solo, menus and versus cpu read either set; local versus gives the alt set to seat 0 (the left board) and the other to seat 1. A game ends as the match decides; 60 ticks later the result panel shows ("you win", "cpu wins", "player 2 wins", "draw", the games as "2 - 1", and each seat's level for the next game when even it out moved one), confirm calls `nextGame`. When a seat reaches 3 the match-over panel shows instead (rematch, change setup, title). Pause works as in solo and stops both seats. Music follows the play rules already there. The bot's seed is mixed from the match seed so a seed replays the same match. `debugSummary` gains the mode and seat names. `runtime.ts` is at 300 lines: versus goes in new `flow/` files (`versus-flow.ts`, `seat-intents.ts`) and the runtime only delegates.
+- Decisions already made: no "exact" level picker, no cpu difficulty separate from yours, no saved versus settings, no versus stats or bests. Draws replay: a draw adds no win and the next game starts. `?setup=` shapes seat 0 only, which is how tests end a game fast (oneTriangle wins it, nearFull loses it).
+- Out of scope: any view or layout file, bot tuning, online play.
+- Done when: `pnpm arcade test square-up src/engine/runtime.test.ts src/engine/panels.test.ts src/engine/flow` passes, the three scenarios and the existing six pass (`pnpm exec playwright test tests/scenarios.spec.ts` from the game folder), `pnpm arcade check square-up --skip-tests` is clean, and DESIGN.md covers versus, the keys and the launch params.
+
+#### Lane b brief (phase 3)
+
+- Goal: draw a versus match as `design/desktop-versus.jpg` shows it, and make it fit a phone.
+- Interface: `computeLayout(viewport, 2)` gains what the versus views need (name and next slots per seat, a score card, a tray per receiving seat, triangle counts) as rectangles on `Layout`; `TrayView` and `VersusHud` are Phaser views built and synced from `scenes/play.ts` with `rt.match` and `rt.seats`. Solo layout and views do not change.
+- Behavior, desktop (1440 by 900, compare with the mock by reading both images): two equal boards; above each, the seat's name in the outlined display type (seat 0 yellow, seat 1 pink) over "level 7, medium pace", with "next" and the next pair at the board's top right; between the boards a tilted sprinkle card with the games as "2-1" and a sticker reading "games won, first to 3", under it a sticker tray titled "incoming for you" (or "incoming for cpu" when junk is headed the other way; show the local human's tray in versus cpu, both seats' in local versus, stacked) holding one square per junk square in `inbox`, oldest batch first, and under that each seat's triangle count with a label ("your triangles", "cpu's triangles"). Phone portrait (390 by 844 with touch, used for versus cpu): seat 0's board at the left with cells of at least 28 px, and a column to its right with seat 1's whole board as a mini view (cells at least 10 px, no ghost, no key legend), the games score, the tray and the next pair; the pause button and top bar stay clear. Motion, skipped under `rt.settings.reducedMotion`: a junk square pops into the tray with a small overshoot when `junk.queued` arrives and the tray's squares fly up into the board when `junk.dropped` fires; the score card's digit stamps when a win lands. Key legends: none in versus cpu beyond solo's, and in local versus one small legend per board (W A S D with F and G on the left, arrows with K and L on the right).
+- Decisions already made: flat vector only, colours from the palette, text through `pop-text.ts` and the HUD's label style; depths as now (boards 19, effects 20, pair 21, panels above). `playfield-view.ts` is over its size budget: add nothing to it beyond a "mini" option, and put new code in the two new view files. Develop against `pnpm arcade see square-up --viewport 1440x900 --query stage=versus` and the same with `--mobile`; the stage's seats are "you" and "cpu".
+- Out of scope: the flow, panels, input, the online lobby, solo's layout.
+- Done when: captures of the versus stage at 1440 by 900 and on the phone, read from the run folder, match the mock's arrangement with nothing clipped or overlapping, solo captures (`stage=kit`, desktop and phone) are unchanged, `pnpm arcade test square-up src/engine/layout.test.ts` passes and `pnpm arcade check square-up --skip-tests` is clean.
+
+#### Lane c brief (phase 3)
+
+- Goal: make the five CPU skills a ladder a person can feel, proven by headless bot-against-bot simulation.
+- Interface: `src/logic/handicap/sim.ts` with `simulateGame(config: { seed, pace, seats: [Handicap, Handicap], skills: [number, number], maxTicks }): { winner: 0 | 1 | null; ticks: number }` and `simulateMatch` (first to 3 with even it out as an option, returning the match winner and the games), both built on `createMatch`, `stepMatch`, `nextGame`, `createBot` and `botIntent` with nothing mocked; `soloClear(skill, handicap, seed, maxTicks)` for the alone checks. `BOT_SKILLS` keeps its shape and its five entries.
+- Behavior: today the strongest skill cleared a Chill board in only 5 of 20 thirty-second games, so start by finding out why (too short a cap, a weak evaluation, slow steering) and fix the cause in `bot.ts`: the evaluation weights, the reaction and mistake numbers, and steering speed are all yours to tune. Skill 5 should play like a good player (clears Chill nearly always, sets up two-line moves that send junk); skill 1 like a beginner who still finishes easy boards (slow, often misplaces, never stalls). Fast tests run in the normal suite; the ladder checks in the test-case list run in a slow Vitest project named `handicap`, set up the way `games/rush-racers` sets up its `difficulty` project (a script `test:handicap`, a test group `@handicap`, kept out of the default run). After tuning, measure how first-to-3 matches go between unequal skills with even it out on and off (5 against 3, 4 against 2, 3 against 1, 40 matches each) and put that table in your report; it is information, not a test.
+- Decisions already made: the bot still reads a playfield and returns an intent, with no randomness outside its own rng; no new rule such as a junk cap; simulations step whole matches tick by tick, so keep match counts as low as the bands allow and the slow project under about two minutes.
+- Out of scope: any engine file, the match rules, saved settings.
+- Done when: `pnpm arcade test square-up src/logic/bot.test.ts src/logic/handicap` passes, the `handicap` project passes, `pnpm arcade check square-up --skip-tests` is clean, and the report carries the measured table and what was changed in the bot.
 
 ### Phase 4: Versus online
 
