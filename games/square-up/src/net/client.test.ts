@@ -46,6 +46,7 @@ function fakeSession(start: StartInfo, localSeat: OnlineSeat, port: SessionPort)
     winner: null,
     opponentAway: false,
     nextReady: [false, false],
+    wantsKick: false,
   };
   const session: FakeSession = {
     start,
@@ -371,6 +372,71 @@ describe('a started match', () => {
     expect(host.sessions).toHaveLength(2);
     expect(guest.sessions[1]?.start.seed).toBe(99);
     expect(guest.client.view.status).toBe('playing');
+  });
+
+  it("treats the opponent's end mid-match like leaving: opponentLeft, our end, and the room back in the lobby", () => {
+    const { room, host, guest, both } = startedPair();
+    (host.sessions[0] as FakeSession).finish('desync');
+    host.client.backToLobby();
+    round(room, both, 4);
+
+    expect(guest.sessions[0]?.calls).toEqual(['opponentLeft']);
+    expect(sentTypes(guest).filter((type) => type === 'end')).toEqual(['end']);
+    guest.client.backToLobby();
+    round(room, both, 4);
+    expect([room.phase, host.client.view.status, guest.client.view.status]).toEqual(['lobby', 'lobby', 'lobby']);
+  });
+
+  it("ignores the opponent's end once the match is over", () => {
+    const { room, host, guest, both } = startedPair();
+    for (const peer of both) (peer.sessions[0] as FakeSession).finish('over');
+    host.client.backToLobby();
+    round(room, both, 4);
+
+    expect(guest.sessions[0]?.calls).toEqual([]);
+    expect(sentTypes(guest)).not.toContain('end');
+  });
+
+  it('sends end by itself on a desync, so the other side is not left waiting', () => {
+    const { room, host, guest, both } = startedPair();
+    (host.sessions[0] as FakeSession).finish('desync');
+    round(room, both, 4);
+
+    expect(sentTypes(host).filter((type) => type === 'end')).toEqual(['end']);
+    expect(guest.sessions[0]?.calls).toEqual(['opponentLeft']);
+  });
+
+  it('asks the room to kick the opponent once when the session wants it, and the kick ends the match', () => {
+    const room = createMemoryRoom(() => 0, { kickSilenceSteps: 20 });
+    const host = addPeer(room);
+    const guest = addPeer(room);
+    const both = [host, guest];
+    round(room, both, 6);
+    for (const peer of both) peer.client.setReady(true);
+    round(room, both, 6);
+    host.client.start(5);
+    round(room, both, 30); // the fake sessions send no binary, so both are past the silence limit
+    (host.sessions[0] as FakeSession).view.wantsKick = true;
+    round(room, both, 3);
+
+    expect(host.sent.filter((message) => (message as { type?: string }).type === 'kick')).toEqual([
+      { type: 'kick', peer: 2 },
+    ]);
+    expect(host.sessions[0]?.calls).toEqual(['opponentLeft']);
+    expect(guest.client.view).toMatchObject({ status: 'closed', reason: 'kicked' });
+  });
+
+  it('passes a tab hidden before the match to the session it starts', () => {
+    const { room, host, guest, both } = pairInLobby();
+    guest.client.setAway(true);
+    host.client.setReady(true);
+    guest.client.setReady(true);
+    round(room, both, 6);
+    host.client.start(1234);
+    round(room, both, 6);
+
+    expect(guest.sessions[0]?.calls).toEqual(['setAway:true']);
+    expect(host.sessions[0]?.calls).toEqual([]);
   });
 
   it('a desync lets the player back to the lobby too', () => {

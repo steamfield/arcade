@@ -34,9 +34,9 @@ export interface GameResult {
 }
 
 /**
- * `playing` steps the local board; `deciding` has a local or remote finish and waits to hear the
- * other side's finish or yield; `between` shows a result and waits for both players; `over` has a
- * match winner; `desync` means a record's hash did not match and the match cannot go on.
+ * `playing` steps the local board; `deciding` has sent a finish or a claim and waits for the other
+ * side's answer (a finish, yield or concede); `between` shows a result and waits for both players;
+ * `over` has a match winner; `desync` means a record's hash did not match and the match cannot go on.
  */
 export type SessionStatus = 'playing' | 'deciding' | 'between' | 'over' | 'desync';
 
@@ -55,6 +55,11 @@ export interface SessionView {
   opponentAway: boolean;
   /** Which seats have asked for the next game while `between`. */
   nextReady: [boolean, boolean];
+  /**
+   * The opponent has left a claim or a finish unanswered, or a `next` after a claim win, for too
+   * long: the owner should ask the room to remove them (`kick`), whose `left` ends the match.
+   */
+  wantsKick: boolean;
 }
 
 /** Where a session sends its messages: JSON objects or binary frames. */

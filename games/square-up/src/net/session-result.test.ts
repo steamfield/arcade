@@ -7,7 +7,10 @@ const toppedOut = (tick: number): SideFacts => ({ ...NO_FACTS, finish: { outcome
 const YIELDED: SideFacts = { ...NO_FACTS, yielded: true };
 const CLAIMED_AWAY: SideFacts = { ...NO_FACTS, claim: 'away' };
 const CLAIMED_SILENT: SideFacts = { ...NO_FACTS, claim: 'silent' };
+const CONCEDED: SideFacts = { ...NO_FACTS, conceded: true };
 const withClaim = (side: SideFacts): SideFacts => ({ ...side, claim: 'silent' });
+/** A claimer that heard a finish instead of a concede, dropped its claim and yielded. */
+const dropped = (side: SideFacts): SideFacts => ({ ...side, yielded: true });
 
 type Row = [string, SideFacts, SideFacts, GameResult | null];
 
@@ -26,18 +29,13 @@ const ROWS: Row[] = [
   ['a clear against a later top-out', cleared(300), toppedOut(900), { winner: 0, reason: 'cleared' }],
   ['a top-out within the window of a clear', toppedOut(500), cleared(540), { winner: null, reason: 'draw' }],
   ['the later of two top-outs', toppedOut(300), toppedOut(900), { winner: 1, reason: 'toppedOut' }],
-  ['a claim against silence', CLAIMED_AWAY, NO_FACTS, { winner: 0, reason: 'away' }],
-  ['a silent claim against silence, seat 1', NO_FACTS, CLAIMED_SILENT, { winner: 1, reason: 'silent' }],
-  ['a claim after finishing, against silence', withClaim(toppedOut(500)), NO_FACTS, { winner: 0, reason: 'silent' }],
-  ['a claim crossed by a clear', CLAIMED_AWAY, cleared(500), { winner: 1, reason: 'cleared' }],
-  ['a claim crossed by a top-out', CLAIMED_AWAY, toppedOut(500), { winner: 0, reason: 'toppedOut' }],
-  ['a claim after finishing, crossed by a yield', withClaim(cleared(500)), YIELDED, { winner: 0, reason: 'cleared' }],
-  [
-    'a claim after finishing, crossed by a finish',
-    withClaim(cleared(900)),
-    cleared(300),
-    { winner: 1, reason: 'cleared' },
-  ],
+  ['a claim with no answer yet', CLAIMED_AWAY, NO_FACTS, null],
+  ['a claim answered by a concede', CLAIMED_AWAY, CONCEDED, { winner: 0, reason: 'away' }],
+  ['a silent claim answered by a concede, seat 1', CONCEDED, CLAIMED_SILENT, { winner: 1, reason: 'silent' }],
+  ['a claim met by a finish, before the claimer yields', CLAIMED_AWAY, cleared(500), null],
+  ['a dropped claim against a clear', dropped(CLAIMED_AWAY), cleared(500), { winner: 1, reason: 'cleared' }],
+  ['a dropped claim against a top-out', dropped(CLAIMED_AWAY), toppedOut(500), { winner: 0, reason: 'toppedOut' }],
+  ['a finish with a claim from the same side', withClaim(cleared(500)), NO_FACTS, null],
   ['two crossed claims', CLAIMED_AWAY, CLAIMED_SILENT, { winner: null, reason: 'draw' }],
 ];
 

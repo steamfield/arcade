@@ -53,6 +53,9 @@ interface ClientState {
   opponent: number | null;
   opponentGone: boolean;
   endSent: boolean;
+  kickSent: boolean;
+  /** The local tab is hidden; kept here too so a session started while hidden hears it. */
+  away: boolean;
   /** The kinds of drop already warned about. */
   warned: Set<string>;
   /** The ping carried by the last lobby entry sent; null before the first. */
@@ -70,6 +73,8 @@ export function createClient(options: ClientOptions): OnlineClient {
     opponent: null,
     opponentGone: false,
     endSent: false,
+    kickSent: false,
+    away: false,
     warned: new Set(),
     sentPing: null,
   };
@@ -122,11 +127,26 @@ export function createClient(options: ClientOptions): OnlineClient {
       { send: (message) => connection.send(message) },
       options.events,
     );
-    state.opponent = opponent;
-    state.opponentGone = false;
-    state.endSent = false;
-    state.status = 'playing';
-    state.warned = new Set();
+    const fresh = { opponentGone: false, endSent: false, kickSent: false, warned: new Set<string>() };
+    Object.assign(state, { ...fresh, opponent, status: 'playing' });
+    if (state.away) state.session.setAway(true);
+  }
+
+  /** The opponent left the room or said it is done with a match still on: the survivor wins and is done too. */
+  function opponentGone(): void {
+    if (state.session === null || state.opponentGone || isMatchOver()) return;
+    state.opponentGone = true;
+    state.session.opponentLeft();
+    sendEnd();
+  }
+
+  /** After each tick: a desync ends our part so the other side is not left waiting, and a wanted kick goes to the room. */
+  function followSession(session: OnlineSession): void {
+    if (session.view.status === 'desync') sendEnd();
+    if (session.view.wantsKick && !state.kickSent && state.opponent !== null && !isMatchOver()) {
+      state.kickSent = true;
+      connection.send({ type: 'kick', peer: state.opponent });
+    }
   }
 
   function handleStart(start: StartMessage, from: number): void {
@@ -163,11 +183,7 @@ export function createClient(options: ClientOptions): OnlineClient {
     }
     // Every newcomer needs everyone's entry, and nobody else will repeat it.
     if (message.type === 'joined') sendEntry();
-    if (message.type === 'left' && state.session !== null && message.peer === state.opponent && !state.opponentGone) {
-      state.opponentGone = true;
-      state.session.opponentLeft();
-      sendEnd();
-    }
+    if (message.type === 'left' && message.peer === state.opponent) opponentGone();
   }
 
   function handleLobbyMessage(message: RelayedLobbyMessage): void {
@@ -176,6 +192,7 @@ export function createClient(options: ClientOptions): OnlineClient {
       return;
     }
     if (message.type === 'start') handleStart(message, message.from);
+    else if (message.type === 'end' && message.from === state.opponent) opponentGone();
     else if (lobby.apply(message)) sendEntry();
   }
 
@@ -215,24 +232,12 @@ export function createClient(options: ClientOptions): OnlineClient {
     if (ping !== null && (state.sentPing === null || Math.abs(ping - state.sentPing) >= PING_RESEND_MS)) sendEntry();
   }
 
+  /** One connection event; `open` needs nothing, since `welcome` follows it. */
   function handle(event: ConnectionEvent): void {
-    switch (event.kind) {
-      case 'open':
-        break;
-      case 'json':
-        handleJson(event.message);
-        break;
-      case 'binary':
-        handleBinary(event.from, event.bytes);
-        break;
-      case 'ping':
-        handlePing(event.roundTripMs);
-        break;
-      case 'closed':
-        state.status = 'closed';
-        state.reason = event.reason;
-        break;
-    }
+    if (event.kind === 'json') handleJson(event.message);
+    else if (event.kind === 'binary') handleBinary(event.from, event.bytes);
+    else if (event.kind === 'ping') handlePing(event.roundTripMs);
+    else if (event.kind === 'closed') Object.assign(state, { status: 'closed', reason: event.reason });
   }
 
   /** Applies a lobby change and tells the room at once; only in the lobby. */
@@ -256,7 +261,10 @@ export function createClient(options: ClientOptions): OnlineClient {
         if (!isOpen()) break;
         handle(event);
       }
-      if (isOpen() && state.session !== null && !isMatchOver()) state.session.tick(intent);
+      const { session } = state;
+      if (!isOpen() || session === null) return;
+      if (!isMatchOver()) session.tick(intent);
+      followSession(session);
     },
     setPick: change(lobby.setPick),
     setReady: change(lobby.setReady),
@@ -272,6 +280,7 @@ export function createClient(options: ClientOptions): OnlineClient {
       state.session?.readyForNext();
     },
     setAway(away) {
+      state.away = away;
       state.session?.setAway(away);
     },
     backToLobby() {
