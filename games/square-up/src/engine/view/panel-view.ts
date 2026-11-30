@@ -182,7 +182,7 @@ export class PanelView {
 
   /** Pause hides the board behind a sprinkle card; other panels sit over the live board. */
   private drawBacking(layout: Layout, mode: PanelMode, panel: Panel): void {
-    const board = layout.boards[0];
+    const board = layout.versus ? undefined : layout.boards[0];
     this.backing.setVisible(mode === 'overlay' && panel.id === 'pause' && !!board);
     if (!this.backing.visible || !board) return;
     const unit = layout.viewport.pixelRatio;

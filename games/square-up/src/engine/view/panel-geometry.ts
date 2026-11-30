@@ -83,6 +83,7 @@ export function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
   const { width, height, touch } = layout.viewport;
   const board = layout.boards[0];
   const margin = SCREEN_MARGIN * unit;
+  if (mode === 'overlay' && layout.versus) return versusOverlayArea(layout, unit);
   if (mode === 'overlay' && board) {
     const inset = OVERLAY_MARGIN * unit;
     const wide = Math.min(board.width * OVERLAY_WIDTH_OVER_BOARD, width - 2 * margin);
@@ -97,6 +98,19 @@ export function areaFor(layout: Layout, mode: PanelMode, unit: number): Rect {
   return { x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin };
 }
 
+/**
+ * Where an overlay goes in a versus match: centred on the canvas, since neither board owns the
+ * screen, and never wider than the canvas less a margin each side. On a phone it stays above the
+ * touch controls.
+ */
+function versusOverlayArea(layout: Layout, unit: number): Rect {
+  const { width, height, touch } = layout.viewport;
+  const margin = SCREEN_MARGIN * unit;
+  const bottomClear = touch ? (TOUCH_RESERVE + TOUCH_CLEARANCE + STICKER_SHADOW_PX) * unit : margin;
+  const wide = Math.min(MAX_WIDTH * unit, width - 2 * margin - STICKER_SHADOW_PX * unit);
+  return { x: (width - wide) / 2, y: margin, width: wide, height: height - margin - bottomClear };
+}
+
 function itemHeight(panel: Panel): number {
   return panel.items.some((item) => item.hint) ? ITEM_HEIGHT_WITH_HINT : ITEM_HEIGHT;
 }
@@ -106,9 +120,16 @@ export function itemHeightAt(panel: Panel, unit: number): number {
   return itemHeight(panel) * unit;
 }
 
-/** How many columns the stats grid has: one row up to three stats, else two columns. */
+/** A stat value longer than this many characters does not fit a third of a panel's width. */
+const LONG_VALUE = 8;
+
+/**
+ * How many columns the stats grid has: one row up to three stats, else two columns. Long values
+ * ("level 4, low") also get two columns, so each has half the panel's width.
+ */
 export function statColumns(panel: Panel): number {
-  return Math.max(1, panel.stats.length <= 3 ? panel.stats.length : 2);
+  const long = panel.stats.some((stat) => stat.value.length > LONG_VALUE);
+  return Math.max(1, panel.stats.length <= 3 && !long ? panel.stats.length : Math.min(2, panel.stats.length));
 }
 
 /** The sticker's height at unit 1. The title panel has no title block: the logo sits outside the sticker. */

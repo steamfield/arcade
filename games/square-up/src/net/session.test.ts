@@ -1,0 +1,452 @@
+import { EventLog } from '@arcade/core';
+import { describe, expect, it } from 'vitest';
+import { BOT_SKILLS, type Bot, botIntent, createBot } from '../logic/bot.ts';
+import type { DifficultyId } from '../logic/difficulty.ts';
+import type { GameEvent } from '../logic/events.ts';
+import { parseGrid } from '../logic/grid.ts';
+import { hashPlayfield } from '../logic/hash.ts';
+import type { Playfield } from '../logic/playfield.ts';
+import { type Intent, NO_INTENT, ROWS } from '../logic/types.ts';
+import { decodeFrame, type Frame } from './codec.ts';
+import type { GameResult, OnlineSeat, OnlineSession, StartInfo } from './contracts.ts';
+import { createSession } from './session.ts';
+
+const PEERS: [number, number] = [3, 8];
+const DROP: Intent = { ...NO_INTENT, hardDrop: true };
+
+type Message = object | Uint8Array;
+type Pilot = (side: Side) => Intent;
+
+/** One browser: its session, everything it logged and sent, and how it is driven. */
+interface Side {
+  seat: OnlineSeat;
+  session: OnlineSession;
+  log: EventLog<GameEvent>;
+  sent: { tick: number; message: Message }[];
+  pilot: Pilot;
+  /** A paused side stops ticking, like a hidden tab, but still receives. */
+  paused: boolean;
+}
+
+interface Options {
+  seed?: number;
+  picks?: [DifficultyId, DifficultyId];
+  evenItOut?: boolean;
+  /** Ticks from sending to delivery, per direction: seat 0 to seat 1, then seat 1 to seat 0. */
+  latency?: [number, number];
+  /** Rewrites a frame from the given seat before delivery. */
+  tamper?: (from: OnlineSeat, bytes: Uint8Array) => Uint8Array;
+  /** Called after each frame is handed to a side. */
+  delivered?: (to: Side, bytes: Uint8Array) => void;
+}
+
+/** Two real sessions joined back to back by a pipe that delays each direction by a number of ticks. */
+function createPair(options: Options = {}) {
+  const start: StartInfo = {
+    seed: options.seed ?? 77,
+    pace: 'modern',
+    evenItOut: options.evenItOut ?? false,
+    peers: PEERS,
+    picks: options.picks ?? ['chill', 'chill'],
+  };
+  const latency = options.latency ?? [0, 0];
+  const queues: { at: number; message: Message }[][] = [[], []];
+  let tick = 0;
+  const sides = ([0, 1] as const).map((seat): Side => {
+    const log = new EventLog<GameEvent>(100_000);
+    const sent: Side['sent'] = [];
+    const port = {
+      send(message: Message) {
+        sent.push({ tick, message });
+        queues[seat]?.push({ at: tick + latency[seat], message });
+      },
+    };
+    const session = createSession(start, seat, port, log);
+    return { seat, session, log, sent, pilot: () => NO_INTENT, paused: false };
+  }) as [Side, Side];
+
+  function deliver(from: OnlineSeat): void {
+    const queue = queues[from] as { at: number; message: Message }[];
+    const to = sides[1 - from] as Side;
+    while (queue.length > 0 && (queue[0]?.at ?? 0) <= tick) {
+      const { message } = queue.shift() as { message: Message };
+      if (message instanceof Uint8Array) {
+        const bytes = options.tamper ? options.tamper(from, message.slice()) : message.slice();
+        to.session.receiveBinary(bytes);
+        options.delivered?.(to, bytes);
+      } else {
+        to.session.receiveJson({ ...JSON.parse(JSON.stringify(message)), from: PEERS[from] });
+      }
+    }
+  }
+
+  /** One tick on both browsers: deliver what is due, then step each with its pilot. */
+  function step(): void {
+    tick += 1;
+    for (const side of sides) side.log.tick = tick;
+    deliver(0);
+    deliver(1);
+    for (const side of sides) if (!side.paused) side.session.tick(side.pilot(side));
+  }
+
+  function runUntil(done: () => boolean, maxTicks = 20_000): void {
+    for (let i = 0; i < maxTicks; i++) {
+      if (done()) return;
+      step();
+    }
+    throw new Error(`runUntil: not reached in ${maxTicks} ticks; statuses ${sides.map((s) => s.session.view.status)}`);
+  }
+
+  return { sides, step, runUntil, run: (ticks: number) => Array.from({ length: ticks }, step), now: () => tick };
+}
+
+type Pair = ReturnType<typeof createPair>;
+
+const board = (side: Side, seat: OnlineSeat): Playfield => side.session.match.seats[seat] as Playfield;
+const bothBetween = (pair: Pair) => pair.sides.every((side) => side.session.view.status === 'between');
+const results = (pair: Pair): (GameResult | null)[] => pair.sides.map((side) => side.session.view.result);
+
+/** A bot that plays the local board, rebuilt for each game. */
+function botPilot(skill: number, seed: number): Pilot {
+  const bots = new Map<number, Bot>();
+  return (side) => {
+    const game = side.session.view.game;
+    if (!bots.has(game)) bots.set(game, createBot(BOT_SKILLS[skill] as (typeof BOT_SKILLS)[number], seed + game));
+    return botIntent(bots.get(game) as Bot, board(side, side.seat));
+  };
+}
+
+/** Hard drops once on the given tick of the pair and does nothing else. */
+function dropAt(pair: Pair, tick: number): Pilot {
+  return () => (pair.now() === tick ? DROP : NO_INTENT);
+}
+
+/**
+ * Gives `seat` the same board on both browsers (its live board and the other's replica of it),
+ * with the pair in play pink over yellow.
+ */
+function setBoard(pair: Pair, seat: OnlineSeat, ascii: string): void {
+  for (const side of pair.sides) {
+    const pf = board(side, seat);
+    pf.grid = parseGrid(ascii);
+    pf.trianglesLeft = pf.grid.filter((cell) => cell?.kind === 'triangle').length;
+    if (!pf.active) throw new Error(`setBoard: seat ${seat} has no pair in play`);
+    pf.active.colours = { a: 'p', b: 'y' };
+  }
+}
+
+/** One hard drop of a pink-yellow pair clears the last triangle. */
+const ONE_DROP_CLEAR = 'Ppp.....';
+/** Columns 3 and 4 are triangles from row 1 down, so the pair after one drop cannot spawn. */
+const SPAWN_BLOCKED = Array.from({ length: ROWS - 1 }, (_, i) => (i % 2 === 0 ? '...PY...' : '...YP...')).join('\n');
+
+/** The records `seat`'s board settled, as this side logged them. */
+const settledRecords = (side: Side, seat: OnlineSeat) =>
+  side.log.all().flatMap((event) => (event.type === 'move.settled' && event.seat === seat ? [event.record] : []));
+
+/** Each junk batch `seat`'s board landed, with how many pairs had spawned on it by then. */
+function junkLandings(side: Side, seat: OnlineSeat): { columns: number[]; piece: number }[] {
+  let piece = 1; // piece 0 is spawned while the session is built
+  const landings: { columns: number[]; piece: number }[] = [];
+  for (const event of side.log.all()) {
+    if (event.seat !== seat) continue;
+    if (event.type === 'piece.spawned' && event.index > 0) piece = event.index + 1;
+    if (event.type === 'junk.dropped') landings.push({ columns: event.columns, piece });
+  }
+  return landings;
+}
+
+const framesOf = (side: Side): Frame[] =>
+  side.sent.flatMap(({ message }) => (message instanceof Uint8Array ? [decodeFrame(message) as Frame] : []));
+
+describe('an online match between two sessions', () => {
+  it("keeps each replica's hash equal to the sender's board after every delivered lock", () => {
+    const checked = [0, 0];
+    const pair = createPair({
+      latency: [12, 7],
+      delivered: (to, bytes) => {
+        const frame = decodeFrame(bytes);
+        if (frame?.kind !== 'lock') return;
+        const senderSeat = (1 - to.seat) as OnlineSeat;
+        const sent = settledRecords(pair.sides[senderSeat], senderSeat).find((r) => r.index === frame.record.index);
+        expect(hashPlayfield(board(to, senderSeat))).toBe(sent?.hash);
+        checked[to.seat] = (checked[to.seat] ?? 0) + 1;
+      },
+    });
+    pair.sides[0].pilot = botPilot(2, 1);
+    pair.sides[1].pilot = botPilot(1, 2);
+    pair.runUntil(() => bothBetween(pair));
+    expect(checked.every((count) => count > 5)).toBe(true);
+    expect(results(pair)[0]).toEqual(results(pair)[1]);
+  });
+
+  it("lands junk on the receiver's live board and on its replica at the same piece", () => {
+    const pair = createPair({ latency: [9, 25] });
+    // One drop clears a pink and a yellow line, sending a batch of two; the violet triangle stays.
+    setBoard(pair, 0, `V.......\n${'........\n'.repeat(4)}Ppp..yyY`);
+    setBoard(pair, 1, `V.......\n${'........\n'.repeat(4)}Ppp..yyY`);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.sides[1].pilot = dropAt(pair, 30);
+    // A replica lands a batch when the next record counts it, so play one piece past the landings.
+    pair.runUntil(() => pair.sides.every((side) => board(side, side.seat).piecesLocked >= 3));
+    pair.run(30);
+    const [a, b] = pair.sides;
+    for (const seat of [0, 1] as const) {
+      expect(junkLandings(a, seat)).toHaveLength(1);
+      expect(junkLandings(a, seat)).toEqual(junkLandings(b, seat));
+    }
+    // Seat 0's clear settles on tick 23 and reaches seat 1 on tick 32, before seat 1's own clear
+    // settles, so it lands before seat 1's second piece. Seat 1's batch reaches seat 0 long after
+    // seat 0 settled, so it lands after seat 0's second piece.
+    expect([junkLandings(b, 1)[0]?.piece, junkLandings(a, 0)[0]?.piece]).toEqual([1, 2]);
+  });
+
+  it('plays a whole first-to-3 match with both sessions agreeing on every result and the winner', () => {
+    const pair = createPair({ latency: [20, 20], evenItOut: true });
+    pair.sides[0].pilot = botPilot(2, 10);
+    pair.sides[1].pilot = botPilot(1, 20);
+    const perGame: (GameResult | null)[][] = [];
+    pair.runUntil(() => {
+      if (pair.sides.some((side) => side.session.view.status === 'desync')) throw new Error('desync');
+      if (bothBetween(pair) && perGame.length === pair.sides[0].session.view.game) {
+        perGame.push(results(pair));
+        for (const side of pair.sides) side.session.readyForNext();
+      }
+      return pair.sides.every((side) => side.session.view.status === 'over');
+    }, 60_000);
+    const [a, b] = pair.sides.map((side) => side.session.view);
+    perGame.push(results(pair));
+    for (const [first, second] of perGame) expect(first).toEqual(second);
+    expect(a?.wins).toEqual(b?.wins);
+    expect(Math.max(...(a?.wins ?? []))).toBe(3);
+    expect(a?.winner).toBe(b?.winner);
+    expect(a?.winner).not.toBeNull();
+  });
+});
+
+describe('deciding a game on both screens', () => {
+  it.each([0, 30, 200])('ends the game for both when seat 0 clears, at a latency of %d ticks', (latency) => {
+    const pair = createPair({ latency: [latency, latency] });
+    setBoard(pair, 0, ONE_DROP_CLEAR);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.runUntil(() => pair.sides[0].session.view.status !== 'playing');
+    expect(pair.sides[0].session.view.status).toBe('deciding');
+    pair.runUntil(() => bothBetween(pair));
+    expect(results(pair)).toEqual([
+      { winner: 0, reason: 'cleared' },
+      { winner: 0, reason: 'cleared' },
+    ]);
+    expect(pair.sides.map((side) => side.session.view.wins)).toEqual([
+      [1, 0],
+      [1, 0],
+    ]);
+    expect(framesOf(pair.sides[1]).filter((frame) => frame.kind === 'yield')).toHaveLength(1);
+  });
+
+  it('calls two clears 60 ticks apart a draw on both screens, and the game replays', () => {
+    const pair = createPair({ latency: [100, 100] });
+    setBoard(pair, 0, ONE_DROP_CLEAR);
+    setBoard(pair, 1, ONE_DROP_CLEAR);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.sides[1].pilot = dropAt(pair, 65);
+    pair.runUntil(() => bothBetween(pair));
+    expect(results(pair)).toEqual([
+      { winner: null, reason: 'draw' },
+      { winner: null, reason: 'draw' },
+    ]);
+    for (const side of pair.sides) side.session.readyForNext();
+    pair.runUntil(() => pair.sides.every((side) => side.session.view.status === 'playing'));
+    expect(pair.sides.map((side) => [side.session.view.game, side.session.view.wins])).toEqual([
+      [1, [0, 0]],
+      [1, [0, 0]],
+    ]);
+  });
+
+  it('loses the game for the side that tops out, on both screens', () => {
+    const pair = createPair({ latency: [30, 30] });
+    setBoard(pair, 1, SPAWN_BLOCKED);
+    pair.sides[1].pilot = dropAt(pair, 3);
+    pair.runUntil(() => bothBetween(pair));
+    expect(results(pair)).toEqual([
+      { winner: 0, reason: 'toppedOut' },
+      { winner: 0, reason: 'toppedOut' },
+    ]);
+  });
+
+  it('raises only the winner a step with even it out, the same on both screens', () => {
+    const pair = createPair({ latency: [15, 15], evenItOut: true, picks: ['fresh', 'fresh'] });
+    setBoard(pair, 1, ONE_DROP_CLEAR);
+    pair.sides[1].pilot = dropAt(pair, 5);
+    pair.runUntil(() => bothBetween(pair));
+    for (const side of pair.sides) side.session.readyForNext();
+    pair.runUntil(() => pair.sides.every((side) => side.session.view.status === 'playing'));
+    const [a, b] = pair.sides;
+    expect(a.session.match.handicaps).toEqual([
+      { level: 4, speed: 'low' },
+      { level: 7, speed: 'medium' },
+    ]);
+    expect(b.session.match.handicaps).toEqual(a.session.match.handicaps);
+    for (const seat of [0, 1] as const) expect(hashPlayfield(board(a, seat))).toBe(hashPlayfield(board(b, seat)));
+  });
+
+  it('starts the next game only once both players have asked', () => {
+    const pair = createPair({ latency: [10, 10] });
+    setBoard(pair, 0, ONE_DROP_CLEAR);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.runUntil(() => bothBetween(pair));
+    pair.sides[0].session.readyForNext();
+    pair.run(100);
+    expect(pair.sides.map((side) => [side.session.view.status, side.session.view.nextReady])).toEqual([
+      ['between', [true, false]],
+      ['between', [true, false]],
+    ]);
+    pair.sides[1].session.readyForNext();
+    pair.run(11);
+    expect(pair.sides.map((side) => [side.session.view.status, side.session.view.game])).toEqual([
+      ['playing', 1],
+      ['playing', 1],
+    ]);
+  });
+});
+
+describe('when something goes wrong', () => {
+  it('reports desync on a tampered lock and stops play', () => {
+    const pair = createPair({
+      latency: [5, 5],
+      tamper: (from, bytes) => {
+        if (from === 0 && bytes[0] === 1) bytes[14] = (bytes[14] ?? 0) ^ 1;
+        return bytes;
+      },
+    });
+    pair.sides[0].pilot = botPilot(1, 1);
+    pair.sides[1].pilot = botPilot(1, 2);
+    pair.runUntil(() => pair.sides[1].session.view.status === 'desync');
+    const frozenAt = board(pair.sides[1], 1).tick;
+    const sentBefore = pair.sides[1].sent.length;
+    pair.run(200);
+    expect(pair.sides[1].session.view.status).toBe('desync');
+    expect(board(pair.sides[1], 1).tick).toBe(frozenAt);
+    expect(pair.sides[1].sent).toHaveLength(sentBefore);
+  });
+
+  it('flags a hidden opponent at once and gives the game away by claim after 180 ticks', () => {
+    const pair = createPair({ latency: [5, 5] });
+    pair.sides[1].session.setAway(true);
+    pair.run(6); // the away message lands on tick 5, the first of the 180
+    expect(pair.sides[0].session.view.opponentAway).toBe(true);
+    pair.run(177);
+    expect(pair.sides[0].session.view.status).toBe('playing');
+    pair.run(1);
+    expect(pair.sides[0].session.view.result).toEqual({ winner: 0, reason: 'away' });
+    pair.run(6);
+    expect(results(pair)).toEqual([
+      { winner: 0, reason: 'away' },
+      { winner: 0, reason: 'away' },
+    ]);
+  });
+
+  it('cancels the away count when the opponent comes back in time', () => {
+    const pair = createPair({ latency: [5, 5] });
+    pair.sides[1].session.setAway(true);
+    pair.run(100);
+    pair.sides[1].session.setAway(false);
+    pair.run(6);
+    expect(pair.sides[0].session.view.opponentAway).toBe(false);
+    pair.run(300);
+    // Hiding again starts a fresh count rather than carrying on from the first 100 ticks.
+    pair.sides[1].session.setAway(true);
+    pair.run(150);
+    expect(pair.sides.map((side) => side.session.view.status)).toEqual(['playing', 'playing']);
+  });
+
+  it('claims the game as silent after 480 ticks with no frame from the opponent', () => {
+    const pair = createPair({ latency: [5, 5] });
+    pair.run(130); // seat 1's first watermark, at its tick 120, has arrived
+    pair.sides[1].paused = true;
+    const lastHeard = 125;
+    pair.runUntil(() => pair.sides[0].session.view.status !== 'playing');
+    expect(pair.now() - lastHeard + 1).toBe(480);
+    pair.run(6);
+    expect(results(pair)).toEqual([
+      { winner: 0, reason: 'silent' },
+      { winner: 0, reason: 'silent' },
+    ]);
+  });
+
+  it('drops a claim that crosses a finish on both screens and decides by the finish', () => {
+    const pair = createPair({ latency: [60, 60] });
+    setBoard(pair, 1, ONE_DROP_CLEAR);
+    pair.sides[1].session.setAway(true); // seat 0 hears it at tick 60 and claims at tick 239
+    pair.sides[1].pilot = dropAt(pair, 230); // the clear goes out at tick 248 and lands at 308
+    pair.runUntil(() => pair.sides[0].session.view.status === 'between');
+    expect(pair.sides[0].session.view.result).toEqual({ winner: 0, reason: 'away' });
+    pair.run(100);
+    expect(results(pair)).toEqual([
+      { winner: 1, reason: 'cleared' },
+      { winner: 1, reason: 'cleared' },
+    ]);
+    expect(pair.sides.map((side) => side.session.view.wins)).toEqual([
+      [0, 1],
+      [0, 1],
+    ]);
+  });
+
+  it('calls two claims that cross a draw on both screens', () => {
+    const pair = createPair({ latency: [5, 5] });
+    for (const side of pair.sides) side.session.setAway(true);
+    pair.runUntil(() => bothBetween(pair));
+    pair.run(6);
+    expect(results(pair)).toEqual([
+      { winner: null, reason: 'draw' },
+      { winner: null, reason: 'draw' },
+    ]);
+  });
+
+  it('gives the game and the match to the side whose opponent left', () => {
+    const pair = createPair();
+    pair.run(50);
+    pair.sides[1].session.opponentLeft();
+    const view = pair.sides[1].session.view;
+    expect([view.status, view.winner, view.wins, view.result]).toEqual([
+      'over',
+      1,
+      [0, 1],
+      { winner: 1, reason: 'left' },
+    ]);
+  });
+});
+
+describe('frames on the wire', () => {
+  /** A bot game at a fixed seed, returning both sides' sends with the tick they went out. */
+  function playedFrames(): Side['sent'][] {
+    const pair = createPair({ latency: [8, 13], seed: 99 });
+    // Seat 1 waits 400 ticks before playing, so both sides go quiet long enough for watermarks.
+    const late = botPilot(1, 6);
+    pair.sides[0].pilot = botPilot(1, 5);
+    pair.sides[1].pilot = (side) => (pair.now() > 400 ? late(side) : NO_INTENT);
+    pair.runUntil(() => bothBetween(pair));
+    return pair.sides.map((side) => side.sent);
+  }
+
+  it('sends a watermark only after 120 ticks with no other frame, and never goes longer silent', () => {
+    const [, idleFirst] = playedFrames();
+    for (const sent of playedFrames()) {
+      const frames = sent.filter(({ message }) => message instanceof Uint8Array);
+      let last = 0;
+      for (const { tick, message } of frames) {
+        const kind = decodeFrame(message as Uint8Array)?.kind;
+        if (kind === 'watermark') expect(tick - last).toBe(120);
+        else expect(tick - last).toBeLessThanOrEqual(120);
+        last = tick;
+      }
+    }
+    const watermarks = (idleFirst ?? []).filter(({ message }) => message instanceof Uint8Array && message[0] === 4);
+    expect(watermarks.slice(0, 2).map(({ tick }) => tick)).toEqual([120, 240]);
+  });
+
+  it('sends the same frames byte for byte from the same seed and inputs', () => {
+    const first = playedFrames();
+    expect(first[0]?.length).toBeGreaterThan(10);
+    expect(playedFrames()).toEqual(first);
+  });
+});

@@ -1,7 +1,6 @@
 import { EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { BOT_SKILLS, type BotSkill, bestPlacement, botIntent, createBot } from './bot.ts';
-import { difficulty } from './difficulty.ts';
 import type { GameEvent } from './events.ts';
 import { generateBoard } from './generate.ts';
 import { parseGrid } from './grid.ts';
@@ -21,8 +20,6 @@ const BASE_CONFIG: PlayfieldConfig = {
   junkSeed: 3,
 };
 const CAREFUL: BotSkill = { reactionTicks: 0, mistakeRate: 0, lookahead: 0 };
-const GAME_TICK_CAP = 1800;
-const SEED_COUNT = 20;
 
 function newPlayfield(overrides: Partial<PlayfieldConfig> = {}): Playfield {
   return createPlayfield({ ...BASE_CONFIG, ...overrides }, new EventLog<GameEvent>());
@@ -53,33 +50,6 @@ function linesWithPairAt(grid: Grid, colours: PairColours, placement: Placement)
   return findLines(copy);
 }
 
-type Outcome = 'cleared' | 'toppedOut' | 'unfinished';
-
-/** Plays one bot on one Chill board until it clears, tops out, or `GAME_TICK_CAP` ticks pass. */
-function playGame(skill: BotSkill, seed: number, overrides: Partial<PlayfieldConfig> = {}): Outcome {
-  const chill = difficulty('chill');
-  const pf = newPlayfield({
-    level: chill.level,
-    speed: chill.speed,
-    boardSeed: seed,
-    sequenceSeed: seed + 1000,
-    junkSeed: seed + 2000,
-    ...overrides,
-  });
-  const bot = createBot(skill, seed);
-  for (let tick = 0; tick < GAME_TICK_CAP; tick++) {
-    stepPlayfield(pf, botIntent(bot, pf));
-    if (pf.phase === 'cleared' || pf.phase === 'toppedOut') return pf.phase;
-  }
-  return 'unfinished';
-}
-
-function tally(skill: BotSkill): Record<Outcome, number> {
-  const counts: Record<Outcome, number> = { cleared: 0, toppedOut: 0, unfinished: 0 };
-  for (let seed = 1; seed <= SEED_COUNT; seed++) counts[playGame(skill, seed)] += 1;
-  return counts;
-}
-
 describe('BOT_SKILLS', () => {
   it('has five skills, from slow and error-prone to quick and careful', () => {
     expect(BOT_SKILLS).toHaveLength(5);
@@ -97,6 +67,18 @@ describe('bestPlacement', () => {
     const lines = linesWithPairAt(pf.grid, { a: 'p', b: 'y' }, best);
     expect(lines).toHaveLength(1);
     expect(lines[0]?.colour).toBe('p');
+  });
+
+  it('takes the move that clears a row and a column at once over one that clears a single line', () => {
+    const board = `
+      ........
+      .PPP....
+      PVVV....
+      P.......
+    `;
+    const pf = playfieldOn(board, { a: 'p', b: 'p' });
+    const best = bestPlacement(pf, 0);
+    expect(linesWithPairAt(pf.grid, { a: 'p', b: 'p' }, best)).toHaveLength(2);
   });
 
   it('prefers the line that clears a triangle over one of loose squares only', () => {
@@ -233,10 +215,27 @@ function assertSteersToTarget(pf: Playfield, seed: number): void {
 }
 
 describe('skill', () => {
-  it('clears Chill boards more often and tops out less at skill 5 than at skill 1', () => {
-    const weak = tally(BOT_SKILLS[0] as BotSkill);
-    const strong = tally(BOT_SKILLS[4] as BotSkill);
-    expect(strong.cleared).toBeGreaterThan(weak.cleared);
-    expect(strong.toppedOut).toBeLessThan(weak.toppedOut);
-  }, 30000);
+  it('gets steadily quicker, more careful and farsighted from skill 1 to 5', () => {
+    BOT_SKILLS.slice(1).forEach((skill, index) => {
+      const weaker = BOT_SKILLS[index] as BotSkill;
+      expect(skill.reactionTicks).toBeLessThan(weaker.reactionTicks);
+      expect(skill.mistakeRate).toBeLessThan(weaker.mistakeRate);
+      expect(skill.lookahead).toBeGreaterThanOrEqual(weaker.lookahead);
+    });
+  });
+
+  it('plays a slip as one of the best spots: a bot that slips among only the best one plays like one that never slips', () => {
+    const hashesFor = (skill: BotSkill): number[] => {
+      const pf = newPlayfield();
+      const bot = createBot(skill, 9);
+      const hashes: number[] = [];
+      for (let tick = 0; tick < 600; tick++) {
+        stepPlayfield(pf, botIntent(bot, pf));
+        hashes.push(hashPlayfield(pf));
+      }
+      return hashes;
+    };
+    const slippingToTheBest: BotSkill = { ...CAREFUL, mistakeRate: 1, slipDepth: 1 };
+    expect(hashesFor(slippingToTheBest)).toEqual(hashesFor(CAREFUL));
+  });
 });

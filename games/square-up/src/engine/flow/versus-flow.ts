@@ -8,6 +8,7 @@ import { mixSeed } from '../../logic/seeds.ts';
 import type { Intent } from '../../logic/types.ts';
 import { applyBoardSetup } from './board-setups.ts';
 import { clearPlay, type FlowState, settingsOf } from './flow-state.ts';
+import { showResultPanel } from './panel-hold.ts';
 import type { KeySet } from './read-input.ts';
 import { pauseRun } from './run-flow.ts';
 import { seatIntents } from './seat-intents.ts';
@@ -96,7 +97,7 @@ export function tickVersus(state: FlowState, pause: boolean, read: (keys: KeySet
   if (match.status === 'playing') stepMatch(match, seatIntents(match, versus.controls, read));
   if (!advanceVersusEnding(versus, match)) return;
   const result = versusResult(match, state.seats);
-  state.panel = match.status === 'over' ? matchOverPanel(result) : gameResultPanel(result);
+  showResultPanel(state, match.status === 'over' ? matchOverPanel(result) : gameResultPanel(result));
 }
 
 /** From the result panel: the match's next game on new boards. */

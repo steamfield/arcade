@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeLayout } from '../layout.ts';
 import type { Panel } from '../panels.ts';
-import { areaFor, stickerSize, titleStack } from './panel-geometry.ts';
+import { areaFor, statColumns, stickerSize, titleStack } from './panel-geometry.ts';
 
 const PHONE = { width: 390, height: 844, pixelRatio: 1, touch: true };
 const DESKTOP = { width: 1440, height: 900, pixelRatio: 1, touch: false };
@@ -54,5 +54,44 @@ describe('tutorial strip on desktop', () => {
     expect(strip.x).toBeGreaterThanOrEqual(board.x);
     expect(strip.x + strip.width).toBeLessThanOrEqual(board.x + board.width);
     expect(strip.y + strip.height + 5).toBeLessThanOrEqual(board.y - board.cell / 4);
+  });
+});
+
+describe('overlays in a versus match', () => {
+  const resultPanel: Panel = {
+    id: 'gameResult',
+    title: 'you win',
+    stats: [
+      { label: 'games', value: '1 - 0' },
+      { label: 'you next', value: 'level 4, low' },
+      { label: 'cpu next', value: 'level 1, low' },
+    ],
+    cursor: 0,
+    items: [{ id: 'next', label: 'next game' }],
+  };
+
+  it.each([PHONE, DESKTOP])('fits the canvas and is centred at $width wide', (viewport) => {
+    const layout = computeLayout(viewport, 2);
+    const area = areaFor(layout, 'overlay', 1);
+    const size = stickerSize(resultPanel, area, 1, 'overlay');
+    const centre = area.x + area.width / 2;
+    expect(centre).toBeCloseTo(viewport.width / 2);
+    expect(centre - size.width / 2).toBeGreaterThanOrEqual(16);
+    expect(centre + size.width / 2 + 8).toBeLessThanOrEqual(viewport.width - 16 + 8);
+  });
+
+  it('puts long stat values two to a row', () => {
+    expect(statColumns(resultPanel)).toBe(2);
+    expect(statColumns({ ...resultPanel, stats: resultPanel.stats.slice(0, 1) })).toBe(1);
+    expect(
+      statColumns({
+        ...resultPanel,
+        stats: [
+          { label: 'a', value: '1' },
+          { label: 'b', value: '2' },
+          { label: 'c', value: '3' },
+        ],
+      }),
+    ).toBe(3);
   });
 });
