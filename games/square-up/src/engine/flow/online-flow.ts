@@ -18,9 +18,13 @@ import { followMatch, localIntent } from './online-match.ts';
 import { onlineMenuPanel, roomPanel } from './online-panels.ts';
 import { createOnlineState, type OnlineState } from './online-state.ts';
 
-/** Shows `panel` keeping the cursor on the item it was on, when that item is still there. */
+/**
+ * Shows `panel`, keeping the cursor on the item it was on when it is the same panel with the same
+ * title and that item is still there. "joining room" becoming "room KQMR" starts at the top.
+ */
 export function keepCursor(state: FlowState, panel: FlowState['panel']): void {
-  const selected = state.panel?.id === panel?.id ? state.panel?.items[state.panel.cursor]?.id : undefined;
+  const same = state.panel?.id === panel?.id && state.panel?.title === panel?.title;
+  const selected = same ? state.panel?.items[state.panel.cursor]?.id : undefined;
   const cursor = panel?.items.findIndex((item) => item.id === selected) ?? -1;
   state.panel = panel && { ...panel, cursor: Math.max(0, cursor) };
 }

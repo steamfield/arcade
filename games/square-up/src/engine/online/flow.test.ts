@@ -186,6 +186,22 @@ describe('versus online between two runtimes', () => {
     expect(label(pair.host, 'start')).toBe('waiting for a player');
   });
 
+  it('the room panel opens on your level, and the keys move down to ready and set it', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    expect(pair.host.panel?.items[pair.host.panel.cursor]?.id).toBe('level');
+
+    for (const action of ['down', 'confirm'] as const) {
+      input.inject(action, true);
+      pair.host.step.advance(1);
+      input.inject(action, false);
+      pair.step();
+    }
+
+    expect(pair.host.panel?.items[pair.host.panel.cursor]?.id).toBe('ready');
+    expect(pair.host.panel?.stats[0]).toEqual({ label: 'you, ready', value: 'chill' });
+  });
+
   it('the guest opening the link appears in both room panels, and start waits for both to be ready', async () => {
     const pair = await createPair();
     await hostCreates(pair);
