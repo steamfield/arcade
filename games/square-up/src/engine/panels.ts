@@ -9,7 +9,7 @@ import type { Best, SaveData, Settings } from '../logic/save.ts';
 import type { TutorialStep } from '../logic/tutorial.ts';
 import type { VersusKind } from './flow/versus-setup.ts';
 
-/** Which panel this is; a scene picks its layout from it. */
+/** Which panel this is; a scene picks its layout from it. `online` and `room` are versus online's. */
 export type PanelId =
   | 'title'
   | 'difficulty'
@@ -20,7 +20,9 @@ export type PanelId =
   | 'tutorial'
   | 'versusSetup'
   | 'gameResult'
-  | 'matchOver';
+  | 'matchOver'
+  | 'online'
+  | 'room';
 
 /** One selectable row. */
 export interface PanelItem {
@@ -47,8 +49,12 @@ export interface Panel {
   items: PanelItem[];
   /** Index of the selected item. */
   cursor: number;
-  /** A short line under the title, such as "new best". */
+  /** A short stamp on the sticker's corner, such as "new best". */
   note?: string;
+  /** A plain sentence over the items, such as why online play ended or that a link was copied. */
+  message?: string;
+  /** Content changes (a ping, a ready mark) redraw in place, without the drop-in a new panel gets. */
+  steady?: boolean;
 }
 
 /** What activating an item asks the runtime to do. */
@@ -68,6 +74,7 @@ export type PanelAction =
   | { type: 'rematch' }
   /** Back to the setup panel of the versus that just ended. */
   | { type: 'changeSetup' }
+  | { type: 'online' }
   | { type: 'none' };
 
 const TICKS_PER_SECOND = 60;
@@ -109,11 +116,12 @@ function runStats(result: RunResult): PanelStat[] {
   ];
 }
 
-/** The title menu: solo, versus cpu, versus, settings. Versus on one keyboard is left out on a touch device. */
+/** The title menu: solo, versus cpu, versus online, versus, settings. Versus is left out on a touch device. */
 export function titlePanel(touch: boolean): Panel {
   const items: PanelItem[] = [
     { id: 'solo', label: 'solo' },
     { id: 'versusCpu', label: 'versus cpu' },
+    { id: 'versusOnline', label: 'versus online' },
   ];
   if (!touch) items.push({ id: 'versusLocal', label: 'versus' });
   items.push({ id: 'settings', label: 'settings' });
@@ -261,6 +269,8 @@ function confirmAction(panelId: PanelId, itemId: string): PanelAction {
       return { type: 'versus', kind: 'cpu' };
     case 'versusLocal':
       return { type: 'versus', kind: 'local' };
+    case 'versusOnline':
+      return { type: 'online' };
     case 'start':
       return { type: 'startVersus' };
     case 'nextGame':

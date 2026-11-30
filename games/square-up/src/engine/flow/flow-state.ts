@@ -9,9 +9,11 @@ import type { GameEvent } from '../../logic/events.ts';
 import type { Match } from '../../logic/match.ts';
 import { NEW_GAME, type SaveData, type Settings } from '../../logic/save.ts';
 import type { Tutorial, TutorialStepId } from '../../logic/tutorial.ts';
+import type { OnlinePorts } from '../online/ports.ts';
 import type { Panel } from '../panels.ts';
 import { type SeatInfo, SOLO_SEATS } from '../seats.ts';
 import type { BoardSetup } from './board-setups.ts';
+import type { OnlineState } from './online-state.ts';
 import type { SoloRun } from './solo-run.ts';
 import type { VersusRun } from './versus-run.ts';
 import type { VersusPicks } from './versus-setup.ts';
@@ -37,6 +39,12 @@ export interface FlowState {
   readonly setup: BoardSetup | null;
   /** True on a touch device, where versus on one keyboard is left off the title. */
   readonly touch: boolean;
+  /** The page's room service, clipboard and seeds. */
+  readonly ports: OnlinePorts;
+  /** Reports a problem worth a warning, such as a message the online client dropped. */
+  readonly warn: (message: string) => void;
+  /** Versus online from its first panel to leaving the room; null outside it. */
+  online: OnlineState | null;
   /** The save as the game knows it; null until there is anything to write. */
   save: SaveData | null;
   panel: Panel | null;
@@ -65,15 +73,20 @@ export interface FlowOptions {
   setup: BoardSetup | null;
   save: SaveData | null;
   touch: boolean;
+  ports: OnlinePorts;
+  warn(message: string): void;
 }
 
 /** A flow with nothing on screen yet. */
-export function createFlowState({ events, seed, setup, save, touch }: FlowOptions): FlowState {
+export function createFlowState({ events, seed, setup, save, touch, ports, warn }: FlowOptions): FlowState {
   return {
     events,
     seed,
     setup,
     touch,
+    ports,
+    warn,
+    online: null,
     save,
     panel: null,
     panelHold: 0,

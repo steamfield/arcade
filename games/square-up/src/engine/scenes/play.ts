@@ -1,10 +1,22 @@
 /**
  * The play screen: builds the background kit and one board view and HUD per seat for the runtime's
  * match, lays them out for the canvas size, and each frame syncs them and passes on new events.
+ * Views work in display slots: online the local board is slot 0 (left, large on a phone) whichever
+ * seat it holds, so the match and its events are re-indexed by `display-order.ts` before the views
+ * see them.
  */
 import Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
+import { onlineBanner } from '../flow/online-step.ts';
 import { computeLayout, type Layout, type Viewport } from '../layout.ts';
+import { AwayStrip } from '../online/away-strip.ts';
+import {
+  type DisplayOrder,
+  displayedEvents,
+  displayedMatch,
+  displayOrder,
+  inDisplayOrder,
+} from '../online/display-order.ts';
 import { gameEvents, type Runtime } from '../runtime.ts';
 import { HudView } from '../view/hud.ts';
 import { KitView } from '../view/kit-view.ts';
@@ -32,6 +44,9 @@ export class PlayScene extends Phaser.Scene {
   private kit: KitView | null = null;
   private panelView: PanelView | null = null;
   private pauseButton: PauseButton | null = null;
+  private awayStrip: AwayStrip | null = null;
+  /** For each display slot, the match seat drawn there. */
+  private order: DisplayOrder = [0];
   /** The match the views were built for; a new match (a retry) rebuilds them. */
   private built: Match | null = null;
   private laidOut: { width: number; height: number; level: number; strip: boolean } | null = null;
@@ -50,15 +65,17 @@ export class PlayScene extends Phaser.Scene {
   }
 
   override update(_time: number, deltaMs: number) {
-    const match = this.rt.match;
-    if (!match) return;
-    if (match !== this.built) this.build();
+    const live = this.rt.match;
+    if (!live) return;
+    if (live !== this.built) this.build();
+    const match = displayedMatch(live, this.order);
     this.relayout(match);
     this.panelView?.show(this.rt.panel);
+    this.awayStrip?.show(onlineBanner(this.rt.online));
     const tutorial = this.rt.panel?.id === 'tutorial';
     const drained = this.rt.events.drain(this.eventCursor);
     this.eventCursor = drained.cursor;
-    const events = gameEvents(drained.events);
+    const events = displayedEvents(gameEvents(drained.events), this.order);
     this.kit?.onEvents(events);
     this.kit?.update(deltaMs);
     this.trays?.onEvents(events);
@@ -84,12 +101,13 @@ export class PlayScene extends Phaser.Scene {
     const versus = match.seats.length === 2;
     const { width, height } = this.viewport();
     this.mini = versus && height > width;
+    this.order = displayOrder(this.rt.seats);
     this.boards = match.seats.map((_, seat) => {
       const mini = this.mini && seat === 1;
       return new PlayfieldView(this, { seat, palette, ghost: settings.ghost && !mini, reducedMotion, mini });
     });
     if (versus) {
-      const seats = this.rt.seats;
+      const seats = inDisplayOrder(this.rt.seats, this.order);
       const humans = seats.flatMap((info, seat) => (info.kind === 'human' ? [seat] : []));
       this.versusHud = new VersusHud(this, { palette, reducedMotion, seats });
       this.trays = new TrayView(this, {
@@ -103,10 +121,11 @@ export class PlayScene extends Phaser.Scene {
     }
     this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
     this.pauseButton = new PauseButton(this, { palette, onPress: () => this.rt.togglePause() });
+    this.awayStrip = new AwayStrip(this, palette);
     this.built = match;
     this.laidOut = null;
     this.eventCursor = this.rt.events.drain(0).cursor;
-    this.relayout(match);
+    this.relayout(displayedMatch(match, this.order));
   }
 
   /** Lays everything out again when the canvas size or the level changed. */
@@ -141,6 +160,7 @@ export class PlayScene extends Phaser.Scene {
     this.trays?.layout(layout);
     this.panelView?.layout(layout, strip ? 'strip' : 'overlay');
     this.pauseButton?.layout(layout);
+    this.awayStrip?.layout(layout);
     this.laidOut = { width: viewport.width, height: viewport.height, level, strip };
   }
 
@@ -148,8 +168,10 @@ export class PlayScene extends Phaser.Scene {
     this.kit?.destroy();
     this.panelView?.destroy();
     this.pauseButton?.destroy();
+    this.awayStrip?.destroy();
     this.panelView = null;
     this.pauseButton = null;
+    this.awayStrip = null;
     for (const view of [...this.boards, ...this.huds]) view.destroy();
     this.versusHud?.destroy();
     this.trays?.destroy();

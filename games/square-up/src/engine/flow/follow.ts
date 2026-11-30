@@ -2,6 +2,7 @@
 import { type FlowState, settingsOf, writeSettings } from './flow-state.ts';
 import { openMenu } from './menus.ts';
 import type { Route } from './navigation.ts';
+import { openOnlineMenu } from './online-flow.ts';
 import { nextLevel, resumeRun, retryRun, startRun } from './run-flow.ts';
 import { changeSettings } from './settings-flow.ts';
 import { finishTutorial, startTutorial } from './tutorial-flow.ts';
@@ -53,6 +54,9 @@ export function followRoute(state: FlowState, route: Route): void {
       break;
     case 'changeSetup':
       changeSetup(state);
+      break;
+    case 'online':
+      openOnlineMenu(state);
       break;
     case 'none':
       break;

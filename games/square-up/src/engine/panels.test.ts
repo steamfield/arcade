@@ -53,8 +53,8 @@ function cycle(id: string, direction: -1 | 1, settings: Settings = SETTINGS) {
 
 describe('panel contents', () => {
   it('lists the items of every panel in order', () => {
-    expect(ids(titlePanel(false))).toEqual(['solo', 'versusCpu', 'versusLocal', 'settings']);
-    expect(ids(titlePanel(true))).toEqual(['solo', 'versusCpu', 'settings']);
+    expect(ids(titlePanel(false))).toEqual(['solo', 'versusCpu', 'versusOnline', 'versusLocal', 'settings']);
+    expect(ids(titlePanel(true))).toEqual(['solo', 'versusCpu', 'versusOnline', 'settings']);
     expect(ids(difficultyPanel(NEW_GAME))).toEqual([...DIFFICULTY_IDS]);
     expect(ids(settingsPanel(SETTINGS))).toEqual([
       'pace',
@@ -156,6 +156,7 @@ describe('activate', () => {
     expect(confirmOn(title, 'solo')).toEqual({ type: 'open', panel: 'difficulty' });
     expect(confirmOn(title, 'versusCpu')).toEqual({ type: 'versus', kind: 'cpu' });
     expect(confirmOn(title, 'versusLocal')).toEqual({ type: 'versus', kind: 'local' });
+    expect(confirmOn(title, 'versusOnline')).toEqual({ type: 'online' });
     expect(confirmOn(title, 'settings')).toEqual({ type: 'open', panel: 'settings' });
   });
 

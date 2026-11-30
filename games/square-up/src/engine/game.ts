@@ -10,7 +10,9 @@ import Phaser from 'phaser';
 import type { SaveData } from '../logic/save.ts';
 import { type AudioSettings, createAudio } from './audio/index.ts';
 import { debugState, debugSummary } from './debug.ts';
+import { onlineBusy } from './flow/online-state.ts';
 import type { Viewport } from './layout.ts';
+import { pagePorts } from './online/page-ports.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
 import { MenuScene } from './scenes/menu.ts';
 import { PlayScene } from './scenes/play.ts';
@@ -46,6 +48,7 @@ export async function startPhaser(ctx: GameContext, saves: SaveStore<SaveData>):
     audio: createAudio(ctx, ALWAYS_SOUND),
     search: window.location.search,
     touch: hasTouchControls(ctx.container),
+    online: pagePorts(ctx),
     restyle: (settings) => applyTouchSkin(paletteFor(settings.highContrast)),
     startScene: (scene) => {
       if (game) switchScene(game, scene);
@@ -126,7 +129,7 @@ function watchGame(ctx: GameContext, game: Phaser.Game, rt: Runtime, viewport: (
 }
 
 function createHandle(rt: Runtime, game: Phaser.Game, saves: SaveStore<SaveData>): GameHandle {
-  const idle = () => game.isBooted && !rt.loading && !rt.saving;
+  const idle = () => game.isBooted && !rt.loading && !rt.saving && !onlineBusy(rt.online);
   return {
     events: rt.events,
     idle,
@@ -148,11 +151,14 @@ function createHandle(rt: Runtime, game: Phaser.Game, saves: SaveStore<SaveData>
       }
       rt.loadSave(imported.data);
     },
-    // The shell pauses when the tab is hidden; a run in play comes back to the pause panel.
+    // The shell pauses when the tab is hidden; a run in play comes back to the pause panel, and online the rival is told.
     pause: () => {
       rt.suspend();
       game.loop.sleep();
     },
-    resume: () => game.loop.wake(),
+    resume: () => {
+      rt.wake();
+      game.loop.wake();
+    },
   };
 }

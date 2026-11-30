@@ -6,21 +6,45 @@
 import { gridToAscii } from '../logic/grid.ts';
 import { hashPlayfield } from '../logic/hash.ts';
 import type { Playfield } from '../logic/playfield.ts';
+import type { OnlineState } from './flow/online-state.ts';
 import type { Runtime } from './runtime.ts';
 
 function seatSummary(pf: Playfield, name: string | undefined) {
   return { name, phase: pf.phase, trianglesLeft: pf.trianglesLeft, score: pf.score, pieces: pf.pieceIndex };
 }
 
-/** `solo`, `cpu` (versus against the bot) or `local` (two people, one keyboard). */
-function modeOf(rt: Runtime): 'solo' | 'cpu' | 'local' {
+/** `solo`, `cpu` (versus against the bot), `local` (two people, one keyboard) or `online`. */
+function modeOf(rt: Runtime): 'solo' | 'cpu' | 'local' | 'online' {
   if (rt.match?.config.mode !== 'versus') return 'solo';
+  if (rt.seats.some((seat) => seat.kind === 'remote')) return 'online';
   return rt.seats.some((seat) => seat.kind === 'cpu') ? 'cpu' : 'local';
 }
 
+/** Versus online as scenarios read it: the client's status, the room, its players and the session's view. */
+function onlineSummary(online: OnlineState) {
+  const view = online.client?.view;
+  return {
+    status: view?.status ?? 'menu',
+    reason: view?.reason ?? null,
+    code: online.code,
+    message: online.message,
+    canStart: view?.lobby.canStart ?? false,
+    peers: (view?.lobby.peers ?? []).map(({ id, you, host, pick, ready, ping }) => ({
+      id,
+      you,
+      host,
+      pick,
+      ready,
+      ping,
+    })),
+    session: view?.session ?? null,
+  };
+}
+
 /**
- * The small summary scenarios assert on: scene, save status, the panel's id and selected item id
- * (null when no panel is up), and the match's mode, status and seats with their names.
+ * The small summary scenarios assert on: scene, save status, the panel's id, title, message and
+ * selected item id (null when no panel is up), the match's mode, status and seats with their
+ * names, and online the client's view.
  */
 export function debugSummary(rt: Runtime, saveStatus: string): Record<string, unknown> {
   const { match, panel } = rt;
@@ -28,7 +52,10 @@ export function debugSummary(rt: Runtime, saveStatus: string): Record<string, un
     scene: rt.scene,
     save: saveStatus,
     panel: panel?.id ?? null,
+    title: panel?.title ?? null,
+    message: panel?.message ?? null,
     selected: panel?.items[panel.cursor]?.id ?? null,
+    ...(rt.online ? { online: onlineSummary(rt.online) } : {}),
     ...(match
       ? {
           mode: modeOf(rt),

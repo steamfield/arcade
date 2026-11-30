@@ -27,6 +27,7 @@ export type Route =
   | { to: 'nextGame' }
   | { to: 'rematch' }
   | { to: 'changeSetup' }
+  | { to: 'online' }
   | { to: 'none' };
 
 /**
@@ -59,6 +60,7 @@ export function routeAction(action: PanelAction, from: PanelId, settings: Settin
     case 'nextGame':
     case 'rematch':
     case 'changeSetup':
+    case 'online':
       return { to: action.type };
     case 'none':
       return { to: 'none' };

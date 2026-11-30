@@ -17,6 +17,9 @@ export const STAT_ROW = 62;
 export const STAT_GAP = 12;
 export const ITEM_GAP = 10;
 export const ITEM_SHADOW = 4;
+/** The block a panel's message takes over its items: one line of `MESSAGE_PX` text with room around it. */
+export const MESSAGE_BLOCK = 34;
+export const MESSAGE_PX = 15;
 /** Label size on menus; overlays use the smaller one. Neither shrinks with the sticker's fit. */
 export const MENU_ITEM_PX = 20;
 export const OVERLAY_ITEM_PX = 18;
@@ -138,7 +141,8 @@ function contentHeight(panel: Panel): number {
   const statRows = Math.ceil(panel.stats.length / statColumns(panel));
   const stats = statRows > 0 ? statRows * STAT_ROW + STAT_GAP : 0;
   const items = panel.items.length * itemHeight(panel) + Math.max(0, panel.items.length - 1) * ITEM_GAP;
-  return 2 * PAD + header + stats + items + ITEM_SHADOW;
+  const message = panel.message ? MESSAGE_BLOCK : 0;
+  return 2 * PAD + header + stats + message + items + ITEM_SHADOW;
 }
 
 /** A key that changes when anything but the cursor does. */

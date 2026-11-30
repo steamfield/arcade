@@ -16,6 +16,8 @@ import {
   ITEM_SHADOW,
   itemHeightAt,
   MENU_ITEM_PX,
+  MESSAGE_BLOCK,
+  MESSAGE_PX,
   OVERLAY_ITEM_PX,
   PAD,
   type PanelMode,
@@ -129,9 +131,10 @@ export class PanelView {
     }
     const key = contentKey(panel);
     const changed = key !== this.key || !this.root;
+    const sameSteadyPanel = panel.steady === true && this.panel?.id === panel.id;
     this.panel = panel;
     this.key = key;
-    if (changed) this.build(true);
+    if (changed) this.build(!sameSteadyPanel);
     else if (panel.cursor !== this.cursor) this.select(panel.cursor, true);
   }
 
@@ -217,6 +220,10 @@ export class PanelView {
       y += TITLE_BLOCK * unit;
     }
     y = this.buildStats(root, panel, { left: left + PAD * unit, width: inner, y, unit });
+    if (panel.message) {
+      root.add(this.messageText(panel.message, unit, inner, y + (MESSAGE_BLOCK * unit) / 2 - (ITEM_GAP * unit) / 2));
+      y += MESSAGE_BLOCK * unit;
+    }
     const height = itemHeightAt(panel, unit);
     for (let index = 0; index < panel.items.length; index++) {
       const rect = { x: left + PAD * unit, y: y + index * (height + ITEM_GAP * unit), width: inner, height };
@@ -244,6 +251,13 @@ export class PanelView {
     return row;
   }
 
+  /** The panel's message: one centred line, shrunk to fit `maxWidth`. */
+  private messageText(message: string, unit: number, maxWidth: number, y: number): Text {
+    const text = this.scene.add.text(0, y, message, labelStyle(this.options.palette, MESSAGE_PX * unit)).setOrigin(0.5);
+    fitWidth(text, maxWidth, (scale) => text.setScale(scale));
+    return text;
+  }
+
   /** Lays the stats out in a grid and returns the y below them. */
   private buildStats(
     root: Container,
@@ -265,6 +279,7 @@ export class PanelView {
       const label = this.scene.add
         .text(at.x, at.labelY, stat.label, labelStyle(palette, STAT_LABEL_PX * unit))
         .setOrigin(0.5);
+      fitWidth(label, at.width - 8 * unit, (scale) => label.setScale(scale));
       root.add([number, label]);
     }
     const rows = Math.ceil(panel.stats.length / columns);
