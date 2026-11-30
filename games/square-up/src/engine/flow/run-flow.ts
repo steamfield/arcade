@@ -10,18 +10,23 @@ import { mixSeed } from '../../logic/seeds.ts';
 import type { Intent } from '../../logic/types.ts';
 import * as panels from '../panels.ts';
 import { applyBoardSetup } from './board-setups.ts';
-import { type FlowState, saveDataOf, settingsOf, writeSave } from './flow-state.ts';
+import { type FlowState, saveDataOf, settingsOf, showPlayScene, writeSave } from './flow-state.ts';
 import { showResultPanel } from './panel-hold.ts';
 import { countTick } from './run-stats.ts';
-import { advanceEnding, createSoloRun, type RunEnding, runResult, type SoloRun, startNextLevel } from './solo-run.ts';
-import { trackFor } from './sound-policy.ts';
+import {
+  advanceRunEnding,
+  createSoloRun,
+  type RunEnding,
+  runResult,
+  type SoloRun,
+  startNextLevel,
+} from './solo-run.ts';
 
 /** Builds a solo match at `id` (with the `?setup=` board when there is one) and shows the play scene. */
 export function startRun(state: FlowState, id: DifficultyId): void {
   const settings = settingsOf(state);
   const { level, speed } = difficulty(id);
-  state.tutorial = null;
-  state.tutorialShown = null;
+  showPlayScene(state);
   state.match = createMatch(
     {
       mode: 'solo',
@@ -36,7 +41,6 @@ export function startRun(state: FlowState, id: DifficultyId): void {
   if (state.setup) applyBoardSetup(state.match, state.setup);
   state.run = createSoloRun(id);
   state.panel = null;
-  state.effects.push({ type: 'track', track: trackFor(settings) }, { type: 'show', scene: 'play', restart: true });
 }
 
 /**
@@ -54,7 +58,7 @@ export function tickRun(state: FlowState, pause: boolean, intent: () => Intent):
     stepMatch(match, [intent()]);
     countTick(run.stats);
   }
-  const ending = advanceEnding(run, match);
+  const ending = advanceRunEnding(run, match);
   if (ending) showResult(state, run, match, ending);
 }
 

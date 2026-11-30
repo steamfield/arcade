@@ -5,20 +5,16 @@
 import { createTutorial, stepTutorial } from '../../logic/tutorial.ts';
 import type { Intent } from '../../logic/types.ts';
 import * as panels from '../panels.ts';
-import { type FlowState, settingsOf, writeSettings } from './flow-state.ts';
+import { type FlowState, settingsOf, showPlayScene, writeSettings } from './flow-state.ts';
 import { openMenu } from './menus.ts';
-import { trackFor } from './sound-policy.ts';
+import { startPanelHold } from './panel-hold.ts';
 
 /** Starts the tutorial at its first step on the play scene, with the saved track playing. */
 export function startTutorial(state: FlowState): void {
-  state.run = null;
+  showPlayScene(state);
   state.tutorial = createTutorial(state.events);
   state.match = state.tutorial.match;
   showStep(state);
-  state.effects.push(
-    { type: 'track', track: trackFor(settingsOf(state)) },
-    { type: 'show', scene: 'play', restart: true },
-  );
 }
 
 /**
@@ -37,11 +33,15 @@ export function tickTutorial(state: FlowState, skip: boolean, intent: () => Inte
   else if (tutorial.step.id !== state.tutorialShown) showStep(state);
 }
 
-/** Ends the tutorial, finished or skipped: it is saved as seen and the difficulty pick opens. */
+/**
+ * Ends the tutorial, finished or skipped: it is saved as seen and the difficulty pick opens with
+ * the panel hold, so the turn press that ended the last step doesn't pick a difficulty too.
+ */
 export function finishTutorial(state: FlowState): void {
   const settings = settingsOf(state);
   if (!settings.tutorialSeen) writeSettings(state, { ...settings, tutorialSeen: true });
   openMenu(state, 'difficulty');
+  startPanelHold(state);
 }
 
 function showStep(state: FlowState): void {

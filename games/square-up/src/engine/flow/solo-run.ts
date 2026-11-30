@@ -5,6 +5,7 @@
 import type { RunResult } from '../../logic/best.ts';
 import type { DifficultyId } from '../../logic/difficulty.ts';
 import type { Match } from '../../logic/match.ts';
+import { advanceEnding } from './ending-wait.ts';
 import { createRunStats, type RunStats, startLevelStats } from './run-stats.ts';
 
 /** Which results panel a finished level leads to. */
@@ -19,33 +20,29 @@ export const GAME_OVER_DELAY_TICKS = 60;
 export interface SoloRun {
   difficulty: DifficultyId;
   stats: RunStats;
-  /** Set once the level has ended: what it leads to and the ticks left before the panel shows. */
-  ending: { kind: RunEnding; wait: number } | null;
+  /** Ticks left before the results panel shows, once the level has ended; null while it is played. */
+  wait: number | null;
 }
 
 /** A run at its first level. */
 export function createSoloRun(difficulty: DifficultyId): SoloRun {
-  return { difficulty, stats: createRunStats(), ending: null };
+  return { difficulty, stats: createRunStats(), wait: null };
 }
 
 /**
- * Counts down to the results panel once the match has left `playing`, and returns which panel to
- * show on the tick the wait runs out. Returns null while playing and on every other tick.
+ * Counts down to the results panel once the match has left `playing` (the level clear's wait or
+ * the grey-out's), and returns which panel to show on the tick the wait runs out. Returns null
+ * while playing and on every other tick.
  */
-export function advanceEnding(run: SoloRun, match: Match): RunEnding | null {
-  if (match.status === 'playing') return null;
-  if (!run.ending) {
-    const kind: RunEnding = match.status === 'between' ? 'levelClear' : 'gameOver';
-    run.ending = { kind, wait: kind === 'levelClear' ? LEVEL_CLEAR_DELAY_TICKS : GAME_OVER_DELAY_TICKS };
-    return null;
-  }
-  run.ending.wait -= 1;
-  return run.ending.wait === 0 ? run.ending.kind : null;
+export function advanceRunEnding(run: SoloRun, match: Match): RunEnding | null {
+  const kind: RunEnding = match.status === 'between' ? 'levelClear' : 'gameOver';
+  const delay = kind === 'levelClear' ? LEVEL_CLEAR_DELAY_TICKS : GAME_OVER_DELAY_TICKS;
+  return advanceEnding(run, match.status !== 'playing', delay) ? kind : null;
 }
 
 /** Clears the ending and starts the next level's tally, once the match has moved to its next level. */
 export function startNextLevel(run: SoloRun): void {
-  run.ending = null;
+  run.wait = null;
   startLevelStats(run.stats);
 }
 

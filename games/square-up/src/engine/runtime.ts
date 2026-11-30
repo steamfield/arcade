@@ -1,10 +1,11 @@
 /**
  * The state the scenes share and the only place logic ticks. `Runtime` owns the event log, the
  * fixed step, the current scene and panel, the match and the save. Each tick it reads input,
- * moves the flow along (title, difficulty, tutorial, solo or versus play, pause, results) and
- * hands the tick's events to the run's stats and the audio. It never imports Phaser: it asks for
- * scene switches through `startScene`, and scenes call `entered` once they are built, so the flow
- * runs in Vitest. The pieces of the flow are plain functions in `flow/`.
+ * moves the flow along (title, difficulty, tutorial, solo, versus on one device or online, pause,
+ * results), carries out the effects the flow queued and hands the tick's events to the run's
+ * stats and the audio. It never imports Phaser: it asks for scene switches through `startScene`,
+ * and scenes call `entered` once they are built, so the flow runs in Vitest. The pieces of the
+ * flow are plain functions in `flow/`.
  */
 import { createLogger, EventLog, FixedStep, type Logger } from '@arcade/core';
 import type { SaveStore } from '@arcade/save';
@@ -12,24 +13,27 @@ import type { GameContext } from '@arcade/shell';
 import type { Match } from '../logic/match.ts';
 import type { SaveData, Settings } from '../logic/save.ts';
 import type { AudioPort } from './audio/index.ts';
-import { type StageName, stagedMatch, stagedPanel, stagedSeats, stageFor } from './capture-stages.ts';
+import { type StageName, stageFor } from './capture-stages.ts';
 import { boardSetupFor } from './flow/board-setups.ts';
-import { clearPlay, createFlowState, type FlowEffect, type FlowState, settingsOf } from './flow/flow-state.ts';
+import { feedEvents } from './flow/event-feed.ts';
+import { createFlowState, type FlowState, settingsOf } from './flow/flow-state.ts';
 import { followRoute } from './flow/follow.ts';
-import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
 import { playLaunchFor, startPlay } from './flow/launch.ts';
+import { createMenuRepeat, menuMoves } from './flow/menu-moves.ts';
 import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
-import { joinFromLink, leaveOnline } from './flow/online-flow.ts';
+import { closeOnline, joinFromLink } from './flow/online-flow.ts';
 import type { OnlineState } from './flow/online-state.ts';
 import { setOnlineAway, stepOnline } from './flow/online-step.ts';
 import { holdingInput } from './flow/panel-hold.ts';
+import { type PanelTap, tapOn } from './flow/panel-tap.ts';
 import { tickPlay } from './flow/play-tick.ts';
 import { readMenuKeys, readSeatIntent } from './flow/read-input.ts';
 import { pauseRun } from './flow/run-flow.ts';
-import { countEvents } from './flow/run-stats.ts';
-import { gameEvents, type RuntimeEvent, type SceneKey } from './flow/runtime-events.ts';
+import { applyEffect, type EffectTarget } from './flow/runtime-effects.ts';
+import type { RuntimeEvent, SceneKey } from './flow/runtime-events.ts';
 import { SaveQueue } from './flow/save-queue.ts';
-import { heardEvents, mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
+import { mutedFor } from './flow/sound-policy.ts';
+import { showStage } from './flow/stage-flow.ts';
 import { input } from './input.ts';
 import { OFFLINE_PORTS, type OnlinePorts } from './online/ports.ts';
 import type { Panel } from './panels.ts';
@@ -47,7 +51,10 @@ export interface RuntimeOptions {
   audio: AudioPort;
   /** Stops the running scenes and starts `scene`. Phaser does the switch; the runtime only asks for it. */
   startScene(scene: SceneKey): void;
-  /** The page's query string (`location.search`) with `?stage=`, `?setup=` and `?mode=`; empty when there is none. */
+  /**
+   * The page's query string (`location.search`) with `?stage=`, `?setup=`, `?mode=`, `?skill=` and
+   * `?room=`; empty when there is none.
+   */
   search?: string;
   /** True when the device shows touch controls, so the title leaves out versus on one keyboard. */
   touch?: boolean;
@@ -76,14 +83,15 @@ export class Runtime {
   private readonly audio: AudioPort;
   private readonly startScene: (scene: SceneKey) => void;
   private readonly restyle: (settings: Settings) => void;
+  /** The save queue, audio and scene switching, as the flow's effects reach them. */
+  private readonly effectTarget: EffectTarget;
   private readonly search: string;
   private readonly log: Logger;
   /** Where the stats and audio have read the event log up to. */
   private eventCursor = 0;
-  private readonly cursorRepeat = createKeyRepeat();
-  private readonly valueRepeat = createKeyRepeat();
-  /** A pointer tap on an item, as its index, waiting for the next tick. */
-  private queuedPress: number | null = null;
+  private readonly menuRepeat = createMenuRepeat();
+  /** A pointer tap on an item, waiting for the next tick. */
+  private queuedTap: PanelTap | null = null;
   /** A tap on the pause button waiting for the next tick. */
   private queuedPause = false;
 
@@ -108,6 +116,13 @@ export class Runtime {
       },
       this.log,
     );
+    this.effectTarget = {
+      saves: this.saves,
+      audio: this.audio,
+      currentScene: () => this.scene,
+      goTo: (scene) => this.goTo(scene),
+      restyle: this.restyle,
+    };
   }
 
   /** The match on the play scene (a run's, the tutorial's or a stage's), or null on the menus. */
@@ -147,10 +162,10 @@ export class Runtime {
 
   /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, a `?room=` link's room, or the title. */
   start(): void {
-    if (this.flow.online) leaveOnline(this.flow, null);
+    closeOnline(this.flow);
     this.stage = stageFor(this.ctx.params, this.search, this.log);
-    this.audio.setMuted(mutedFor(this.settings));
-    if (this.stage) this.showStage(this.stage);
+    this.flow.effects.push({ type: 'mute', muted: mutedFor(this.settings) });
+    if (this.stage) showStage(this.flow, this.stage);
     else if (this.ctx.params.scene === 'play')
       startPlay(this.flow, playLaunchFor(this.search, this.log, this.flow.touch));
     else if (!joinFromLink(this.flow, this.search)) openMenu(this.flow, 'title');
@@ -176,18 +191,19 @@ export class Runtime {
   }
 
   /**
-   * A pointer tap on the panel's item at `index`: on the next tick the cursor moves there and the
-   * item is confirmed. Ignored on a staged screen or with no panel up.
+   * A pointer tap on the panel's item at `index`: on the next tick the cursor moves to that item
+   * and it is confirmed, if its panel is still up. Ignored on a staged screen, with no panel up, or
+   * past the panel's last item, since the view can be a frame behind a panel that just changed.
    *
-   * @throws {Error} When `index` is not an item of the current panel.
+   * @throws {Error} When `index` is not a whole number from 0, which no view sends.
    */
   press(index: number): void {
+    if (!Number.isInteger(index) || index < 0) {
+      throw new Error(`Runtime.press: ${index} is not an item index; pass the tapped item's position from 0`);
+    }
     const { panel } = this;
     if (this.stage || !panel) return;
-    if (!Number.isInteger(index) || index < 0 || index >= panel.items.length) {
-      throw new Error(`Runtime.press: no item ${index} on the ${panel.id} panel, which has ${panel.items.length}`);
-    }
-    this.queuedPress = index;
+    this.queuedTap = tapOn(panel, index);
   }
 
   /** The pause button: on the next tick it does what the pause key does on the play scene. */
@@ -223,24 +239,20 @@ export class Runtime {
     this.feedEvents();
   }
 
-  /** This tick's menu input. The pause button counts as the pause key only on the play scene. */
+  /**
+   * This tick's menu input. The pause button counts as the pause key only on the play scene, and
+   * not under the tutorial, whose strip has its own skip and which takes the pause key as skip.
+   */
   private readMoves(): MenuMoves {
-    const keys = readMenuKeys();
-    const pauseTapped = this.queuedPause && this.scene === 'play';
+    const pauseTapped = this.queuedPause && this.scene === 'play' && this.panel?.id !== 'tutorial';
     this.queuedPause = false;
-    return {
-      cursor: stepKeyRepeat(this.cursorRepeat, keys.vertical),
-      cycle: stepKeyRepeat(this.valueRepeat, keys.horizontal),
-      confirm: keys.confirm,
-      turn: keys.turn,
-      back: keys.back || pauseTapped,
-    };
+    return menuMoves(this.menuRepeat, this.panel?.id ?? null, readMenuKeys(), pauseTapped);
   }
 
   private advanceFlow(moves: MenuMoves): void {
     const { flow } = this;
-    const tapped = this.queuedPress;
-    this.queuedPress = null;
+    const tapped = this.queuedTap;
+    this.queuedTap = null;
     if (flow.online) stepOnline(flow, moves, tapped, readSeatIntent);
     else if (holdingInput(flow)) return;
     else if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
@@ -250,52 +262,13 @@ export class Runtime {
 
   /** Carries out what the flow asked for since the last call, in order. */
   private applyEffects(): void {
-    for (const effect of this.flow.effects.splice(0)) this.applyEffect(effect);
+    for (const effect of this.flow.effects.splice(0)) applyEffect(effect, this.effectTarget);
   }
 
-  private applyEffect(effect: FlowEffect): void {
-    switch (effect.type) {
-      case 'save':
-        void this.saves.write(effect.data);
-        break;
-      case 'track':
-        this.audio.setTrack(effect.track);
-        break;
-      case 'mute':
-        this.audio.setMuted(effect.muted);
-        break;
-      case 'show':
-        if (effect.restart || this.scene !== effect.scene) this.goTo(effect.scene);
-        break;
-      case 'rebuild':
-        this.goTo(this.scene);
-        break;
-      case 'restyle':
-        this.restyle(effect.settings);
-        break;
-    }
-  }
-
-  /** Shows a stage's frozen match and panel on its scene. */
-  private showStage(stage: StageName): void {
-    clearPlay(this.flow);
-    this.flow.match = stagedMatch(stage, this.events);
-    this.flow.seats = stagedSeats(stage);
-    const staged = stagedPanel(stage);
-    this.flow.panel = staged.panel;
-    this.audio.setTrack(staged.scene === 'play' ? trackFor(this.settings) : null);
-    this.goTo(staged.scene);
-  }
-
-  /** Passes the tick's logic events to the run's stats and, with sound on, the audio. */
+  /** Passes the tick's events to the run's stats and the audio. */
   private feedEvents(): void {
     const drained = this.events.drain(this.eventCursor);
     this.eventCursor = drained.cursor;
-    const logicEvents = gameEvents(drained.events);
-    if (this.flow.run) countEvents(this.flow.run.stats, logicEvents);
-    const heard = heardEvents(logicEvents, this.seats);
-    if (heard.length > 0 && this.settings.sound) this.audio.onEvents(heard);
-    const seat = this.match?.seats[this.seats.findIndex((info) => info.kind === 'human')];
-    if (seat) this.audio.setIntensity(seat.chain, stackDanger(seat.grid));
+    feedEvents(this.flow, drained.events, this.audio);
   }
 }
