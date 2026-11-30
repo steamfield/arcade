@@ -329,7 +329,7 @@ describe('settleLock', () => {
         });
     expect(instant.pf.phase).toBe('falling');
     expect(instant.pf.pieceIndex).toBe(2);
-    expect(instant.pf.score).toBe(300);
+    expect(instant.pf.score).toBe(400); // 100 + 200 for the triangles, 100 for the double the two steps make
     expect(hashPlayfield(instant.pf)).toBe(hashPlayfield(ticked.pf));
     expect(comparable(instant.log)).toEqual(comparable(ticked.log));
   });

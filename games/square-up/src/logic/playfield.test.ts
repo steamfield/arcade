@@ -415,7 +415,7 @@ describe('clearing', () => {
     expect(eventsOf(log, 'chain.step').filter((step) => step.chain >= 2)).toMatchObject([{ chain: 2 }]);
     expect(eventsOf(log, 'move.settled')).toMatchObject([{ lines: 2, triangles: 2, record: { index: 0 } }]);
     expect(boardRowsOf(gridToAscii(pf.grid))[FLOOR]).toBe('.......V');
-    expect(pf.score).toBe(300); // 100 for the 1st triangle of the move, 200 for the 2nd
+    expect(pf.score).toBe(400); // 100 for the 1st triangle of the move, 200 for the 2nd, 100 for the double
   });
 
   it('sends one junk batch of two colours for a two-line move, and nothing for a one-line move', () => {

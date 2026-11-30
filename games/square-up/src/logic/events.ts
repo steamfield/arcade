@@ -24,11 +24,8 @@ export type PlayfieldEvent =
       record: MoveRecord;
       lines: number;
       triangles: number;
-      /**
-       * Combo points the move scored for clearing two or more lines. The playfield always sets it;
-       * it is optional only so events built by hand before combos existed still type-check.
-       */
-      combo?: number;
+      /** Combo points the move scored for clearing two or more lines, 0 for fewer. */
+      combo: number;
     }
   /** A triangle-clearing move set the streak; the next one must lock before `expiresAt` to raise it. */
   | { type: 'streak.changed'; seat: number; streak: number; expiresAt: number }

@@ -1,14 +1,16 @@
 /**
- * The heat meter on the score card: five segments that light pink with the streak, over a yellow
- * bar that drains until the streak window closes. Flat Memphis shapes like the rest of the HUD (ink
- * outlines, hard ink shadows). A segment that lights is drawn a little larger for one frame; under
- * reduced motion nothing pops. It reads logic state and never writes it.
+ * The heat meter under the score: five segments that light pink with the streak, a yellow bar under
+ * them that drains until the streak window closes, and beside them a small "streak" label over the
+ * multiplier ("x1.75"), shown only while a streak counts. Flat Memphis shapes like the kit (ink
+ * outlines, hard ink shadows). A segment that lights is drawn larger for one frame; under reduced
+ * motion nothing pops. It reads logic state and never writes it.
  */
 import type Phaser from 'phaser';
 import { MAX_STREAK, type StreakState, streakAt, streakWindow } from '../../logic/scoring.ts';
 import type { Speed } from '../../logic/types.ts';
 import type { Rect } from '../layout.ts';
 import type { Palette } from './palette.ts';
+import { labelStyle, popStyle } from './pop-text.ts';
 
 /** How a meter is set up. */
 export interface HeatMeterOptions {
@@ -18,91 +20,187 @@ export interface HeatMeterOptions {
   depth: number;
 }
 
-/** Shares of the meter's height: the segment row on top, a gap, then the drain bar. */
-const SEGMENT_SHARE = 0.5;
-const GAP_SHARE = 0.12;
+/** Where the meter goes and how big it is drawn, in screen pixels. */
+export interface HeatPlacement {
+  /** Left edge and top of the segment row. */
+  x: number;
+  y: number;
+  /** Width of the segment row and the bar. */
+  width: number;
+  /** Height of one segment; the bar and gaps scale from it. */
+  segment: number;
+  /** The furthest right the text beside the segments may reach; it hides when it would pass it. */
+  textRight: number;
+  /** Size of the "streak" label; the multiplier is drawn a little larger. */
+  labelPx: number;
+}
+
+/** The score's number and label, which the meter sits under. */
+export interface ScoreTexts {
+  number: Phaser.GameObjects.Text;
+  label: Phaser.GameObjects.Text;
+}
+
+/** What the HUD knows about where it is drawing. */
+export interface HeatContext {
+  /** True for the landscape stats card, false for the phone's row of numbers. */
+  stacked: boolean;
+  cell: number;
+  /** Pixels per mock unit on the card. */
+  unit: number;
+  pixelRatio: number;
+  /** The label scale the HUD applied to fit its row. */
+  fit: number;
+  /** The right edge of the HUD rectangle. */
+  right: number;
+}
+
+/** Segment height as a share of a board cell, and the phone's floor in CSS pixels. */
+const SEGMENT_CELLS = 0.3;
+const MIN_SEGMENT_CSS_PX = 8;
+/** The card's meter width and right-hand inset, in mock units. */
+const CARD_METER_WIDTH = 112;
+const CARD_INSET = 14;
+const CARD_LABEL_PX = 13;
+/** The bar's height and the gap above it, as shares of a segment's height. */
+const BAR_SHARE = 0.45;
+const BAR_GAP_SHARE = 0.3;
 /** Gap between segments as a share of one segment's width. */
 const SEGMENT_GAP = 0.25;
 /** How much larger a newly lit segment is drawn on its pop frame. */
 const POP_GROWTH = 0.35;
+const MULTIPLIER_TO_LABEL = 1.25;
 
-/** The streak and drain the meter last drew, so an unchanged frame redraws nothing. */
-interface Shown {
-  lit: number;
-  /** Bar fill in whole pixels. */
-  fill: number;
-  popping: number;
+/**
+ * Where the meter goes under the score: below its label with a gap of at least half the label's
+ * height, a fixed width on the card and the score's width in the phone's row.
+ */
+export function heatPlacementUnder(score: ScoreTexts, context: HeatContext): HeatPlacement {
+  const { label, number } = score;
+  const labelHeight = label.height * context.fit;
+  const y = label.y + labelHeight * 1.5;
+  if (context.stacked) {
+    return {
+      x: number.x,
+      y,
+      width: CARD_METER_WIDTH * context.unit,
+      segment: context.cell * SEGMENT_CELLS,
+      textRight: context.right - CARD_INSET * context.unit,
+      labelPx: CARD_LABEL_PX * context.unit,
+    };
+  }
+  return {
+    x: number.x,
+    y,
+    width: Math.max(number.width, label.width) * context.fit,
+    segment: Math.max(MIN_SEGMENT_CSS_PX * context.pixelRatio, context.cell * SEGMENT_CELLS),
+    textRight: context.right,
+    labelPx: labelHeight * 0.8,
+  };
+}
+
+/** The streak's multiplier as the meter writes it: "x1.25" for streak 1, "x2" for 4. */
+export function multiplierText(streak: number): string {
+  return `x${(4 + streak) / 4}`;
 }
 
 /** One seat's heat meter. */
 export class HeatMeter {
   private readonly options: HeatMeterOptions;
   private readonly graphics: Phaser.GameObjects.Graphics;
-  private rect: Rect = { x: 0, y: 0, width: 0, height: 0 };
-  private shown: Shown = { lit: -1, fill: -1, popping: -1 };
+  private readonly label: Phaser.GameObjects.Text;
+  private readonly multiplier: Phaser.GameObjects.Text;
+  private placement: HeatPlacement = { x: 0, y: 0, width: 0, segment: 0, textRight: 0, labelPx: 1 };
+  private visible = true;
+  /** What was last drawn: the lit count, the bar fill in pixels and the popping segment. */
+  private shown = { lit: -1, fill: -1, popping: -1 };
   /** The streak the meter has caught up with (-1 before the first frame); a higher one pops its new segment once. */
   private seenStreak = -1;
 
   constructor(scene: Phaser.Scene, options: HeatMeterOptions) {
     this.options = options;
     this.graphics = scene.add.graphics().setDepth(options.depth);
+    this.label = scene.add.text(0, 0, 'streak').setDepth(options.depth);
+    this.multiplier = scene.add.text(0, 0, '').setDepth(options.depth);
   }
 
-  /** Places the meter in a rectangle, in screen pixels. */
-  place(rect: Rect): void {
-    this.rect = rect;
+  /** Places and sizes the meter. */
+  place(placement: HeatPlacement): void {
+    const { palette } = this.options;
+    this.placement = placement;
+    this.label.setStyle(labelStyle(palette, placement.labelPx));
+    this.multiplier.setStyle(popStyle(palette, placement.labelPx * MULTIPLIER_TO_LABEL, palette.game.p));
     this.shown = { lit: -1, fill: -1, popping: -1 };
   }
 
-  /** Shows or hides the meter. */
+  /** Shows or hides the meter and its text. */
   setVisible(visible: boolean): void {
+    this.visible = visible;
     this.graphics.setVisible(visible);
+    this.shown = { lit: -1, fill: -1, popping: -1 };
   }
 
   /** Draws the streak as it stands at `tick`. Call once per rendered frame. */
   sync(state: StreakState, tick: number, speed: Speed): void {
     const lit = streakAt(state, tick);
-    const left = Math.max(0, state.expiresAt - tick);
-    const fill = Math.round((this.rect.width * Math.min(left, streakWindow(speed))) / streakWindow(speed));
+    const window = streakWindow(speed);
+    const left = Math.min(window, Math.max(0, state.expiresAt - tick));
+    const fill = Math.round((this.placement.width * left) / window);
     const popping = !this.options.reducedMotion && this.seenStreak >= 0 && lit > this.seenStreak ? lit - 1 : -1;
     this.seenStreak = lit;
     if (lit === this.shown.lit && fill === this.shown.fill && popping === this.shown.popping) return;
     this.shown = { lit, fill, popping };
     this.draw();
+    this.placeText(lit);
   }
 
   /** Removes the meter. */
   destroy(): void {
     this.graphics.destroy();
+    this.label.destroy();
+    this.multiplier.destroy();
+  }
+
+  /** Puts "streak" over the multiplier beside the segments, hidden at 0 or when it would not fit. */
+  private placeText(lit: number): void {
+    const { x, y, width, segment, textRight } = this.placement;
+    this.multiplier.setText(multiplierText(lit));
+    const left = x + width + segment * 0.6;
+    const fits = left + Math.max(this.label.width, this.multiplier.width) <= textRight;
+    const show = this.visible && lit > 0 && fits;
+    this.label.setPosition(left, y - this.label.height * 0.5).setVisible(show);
+    this.multiplier.setPosition(left, y + this.label.height * 0.55).setVisible(show);
   }
 
   private draw(): void {
     const { palette } = this.options;
-    const { x, y, width, height } = this.rect;
+    const { x, y, width, segment } = this.placement;
     const g = this.graphics;
     g.clear();
-    if (width <= 0 || height <= 0) return;
-    const line = Math.max(1.5, height * 0.08);
-    const shadow = Math.max(2, height * 0.1);
-    const segmentHeight = height * SEGMENT_SHARE;
+    if (width <= 0 || segment <= 0) return;
+    const line = Math.max(1.5, segment * 0.12);
+    const shadow = shadowFor(segment);
     const segmentWidth = width / (MAX_STREAK + (MAX_STREAK - 1) * SEGMENT_GAP);
     for (let i = 0; i < MAX_STREAK; i++) {
       const grow = i === this.shown.popping ? 1 + POP_GROWTH : 1;
       const w = segmentWidth * grow;
-      const h = segmentHeight * grow;
+      const h = segment * grow;
       const left = x + i * segmentWidth * (1 + SEGMENT_GAP) - (w - segmentWidth) / 2;
-      const top = y + (segmentHeight - h) / 2;
       const colour = i < this.shown.lit ? palette.game.p : palette.paper;
-      box(g, palette, { x: left, y: top, width: w, height: h }, colour, line, shadow);
+      box(g, palette, { x: left, y: y - (h - segment) / 2, width: w, height: h }, colour, line, shadow);
     }
-    const barTop = y + height * (SEGMENT_SHARE + GAP_SHARE);
-    const bar = { x, y: barTop, width, height: height - (barTop - y) };
+    const bar = { x, y: y + segment * (1 + BAR_GAP_SHARE), width, height: segment * BAR_SHARE };
     box(g, palette, bar, palette.paper, line, shadow);
     if (this.shown.fill > 0) {
-      g.fillStyle(palette.game.y).fillRect(x, barTop, this.shown.fill, bar.height);
-      g.lineStyle(line, palette.ink).strokeRect(x, barTop, width, bar.height);
+      g.fillStyle(palette.game.y).fillRect(bar.x, bar.y, this.shown.fill, bar.height);
+      g.lineStyle(line, palette.ink).strokeRect(bar.x, bar.y, bar.width, bar.height);
     }
   }
+}
+
+/** The hard shadow's offset for a segment height. */
+function shadowFor(segment: number): number {
+  return Math.max(2, segment * 0.2);
 }
 
 /** A flat box with a hard ink shadow down and right and an ink outline. */

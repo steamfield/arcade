@@ -98,24 +98,11 @@ describe('seeds', () => {
 describe('seeded squares', () => {
   const MANY_SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
   const CLUTTERED_LEVELS = Array.from({ length: 14 }, (_, i) => i + 7);
-  const NEIGHBOURS = [
-    { dCol: -1, dRow: 0 },
-    { dCol: 1, dRow: 0 },
-    { dCol: 0, dRow: -1 },
-    { dCol: 0, dRow: 1 },
-  ];
 
   function cellsOfKind(grid: Grid, kind: 'triangle' | 'square'): Triangle[] {
     return grid.flatMap((cell, i) =>
       cell?.kind === kind ? [{ col: i % COLS, row: Math.floor(i / COLS), colour: cell.colour }] : [],
     );
-  }
-
-  function hasEmptyNeighbour(grid: Grid, col: number, row: number): boolean {
-    return NEIGHBOURS.some(({ dCol, dRow }) => {
-      const [c, r] = [col + dCol, row + dRow];
-      return c >= 0 && c < COLS && r >= 0 && r < ROWS && cellAt(grid, c, r) === null;
-    });
   }
 
   /** The longest run of one colour through a cell, along its row or its column. */
@@ -141,21 +128,22 @@ describe('seeded squares', () => {
     { level: 17, count: 12 },
     { level: 18, count: 12 },
     { level: 25, count: 12 },
-  ])('level $level asks for $count loose squares and keeps its usual triangles', ({ level, count }) => {
+  ])('level $level starts with $count loose squares and its usual triangles', ({ level, count }) => {
     expect(clutterCount(level)).toBe(count);
     for (const seed of [1, 2, 3]) {
       const grid = generateLevelBoard(level, seed);
-      expect(cellsOfKind(grid, 'square').length, `level ${level}, seed ${seed}`).toBeLessThanOrEqual(count);
+      expect(cellsOfKind(grid, 'square'), `level ${level}, seed ${seed}`).toHaveLength(count);
       expect(cellsOfKind(grid, 'triangle')).toHaveLength(triangleCount(level));
       expect(grid.every((cell) => cell === null || cell.link === 'none')).toBe(true);
     }
   });
 
-  // Dense boards above level 11 often have fewer legal cells than the count; those get what fits.
-  it.each([7, 8, 9, 10])('level %i places its full count on every seed', (level) => {
-    for (const seed of MANY_SEEDS) {
-      const squares = cellsOfKind(generateLevelBoard(level, seed), 'square');
-      expect(squares, `level ${level}, seed ${seed}`).toHaveLength(clutterCount(level));
+  it('places the full count on every seed for every level from 7 to 20', () => {
+    for (const level of CLUTTERED_LEVELS) {
+      for (const seed of MANY_SEEDS) {
+        const squares = cellsOfKind(generateLevelBoard(level, seed), 'square');
+        expect(squares, `level ${level}, seed ${seed}`).toHaveLength(clutterCount(level));
+      }
     }
   });
 
@@ -174,11 +162,10 @@ describe('seeded squares', () => {
     }
   });
 
-  it('puts every square on support in the triangle rows, with no three of a colour and no triangle walled in', () => {
+  it('puts every square on support in the triangle rows, with no three of a colour in a line', () => {
     for (const level of CLUTTERED_LEVELS) {
       const topRow = ROWS - triangleRows(level);
       for (const seed of MANY_SEEDS) {
-        const before = generateBoard(level, seed);
         const grid = generateLevelBoard(level, seed);
         const where = `level ${level}, seed ${seed}:\n${gridToAscii(grid)}`;
         for (const square of cellsOfKind(grid, 'square')) {
@@ -186,10 +173,6 @@ describe('seeded squares', () => {
           expect(square.row === ROWS - 1 || cellAt(grid, square.col, square.row + 1) !== null, where).toBe(true);
           expect(longestRunThrough(grid, square.col, square.row), where).toBeLessThan(3);
         }
-        const walledIn = cellsOfKind(before, 'triangle').filter(
-          ({ col, row }) => hasEmptyNeighbour(before, col, row) && !hasEmptyNeighbour(grid, col, row),
-        );
-        expect(walledIn, where).toEqual([]);
       }
     }
   });

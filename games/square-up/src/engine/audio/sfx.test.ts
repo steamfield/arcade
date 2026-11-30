@@ -34,7 +34,7 @@ describe('sfxFor', () => {
 
   it.each<[string, GameEvent]>([
     ['piece.spawned', { type: 'piece.spawned', seat: 0, index: 0, colours: { a: 'p', b: 'y' } }],
-    ['move.settled', { type: 'move.settled', seat: 0, record, lines: 1, triangles: 0 }],
+    ['move.settled', { type: 'move.settled', seat: 0, record, lines: 1, triangles: 0, combo: 0 }],
     ['level.started', { type: 'level.started', seat: 0, level: 1 }],
     ['game.ended', { type: 'game.ended', seat: 0, winner: 0 }],
   ])('%s is silent', (_, event) => {
@@ -67,6 +67,15 @@ describe('sfxFor', () => {
     const second = sfxFor({ type: 'chain.step', seat: 0, chain: 3 });
     expect(second?.pitch).toBeGreaterThan(first?.pitch ?? 0);
     expect(first?.intervals).toEqual([...(first?.intervals ?? [])].sort((a, b) => a - b));
+  });
+
+  it('each streak step blips a rising pair of notes higher than the last, and a reset is silent', () => {
+    const streak = (value: number) => sfxFor({ type: 'streak.changed', seat: 0, streak: value, expiresAt: 600 });
+    const pitches = [1, 2, 3, 4, 5].map((value) => streak(value)?.pitch ?? 0);
+    expect(pitches).toEqual([...pitches].sort((a, b) => a - b));
+    expect(new Set(pitches).size).toBe(pitches.length);
+    expect(streak(1)?.intervals).toEqual([0, 7]);
+    expect(streak(0)).toBeNull();
   });
 
   it('only a queued junk hit ducks the music, for 300 ms', () => {
