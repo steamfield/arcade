@@ -10,10 +10,10 @@ export default scenario({
       ...TUTORIAL_SEEN_SAVE,
       data: { ...TUTORIAL_SEEN_SAVE.data, settings: { ...TUTORIAL_SEEN_SAVE.data.settings, difficulty: 'fly' } },
     },
-    query: { mode: 'demo', skill: '4' },
+    query: { mode: 'demo', skill: '5' },
   },
   slow: true,
-  input: [wait(1500)],
+  input: [wait(2300)],
   expect({ summary, events }) {
     expect(summary).toMatchObject({ scene: 'play', mode: 'cpu' });
     const cleared = (seat: number) => events.filter((e) => e.type === 'line.cleared' && e.seat === seat).length;

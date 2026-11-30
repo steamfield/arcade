@@ -48,10 +48,10 @@
     },
     "attract": {
       "scenario": "attract-demo",
-      "from": 1050,
-      "to": 1800,
+      "from": 1500,
+      "to": 2250,
       "every": 3,
-      "cover": 1680
+      "cover": 2160
     }
   }
 }
