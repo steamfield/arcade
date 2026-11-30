@@ -17,8 +17,10 @@ import {
 } from './online-kit.ts';
 
 test.describe('versus online between two browsers', () => {
-  // Three whole games played in turns on two pages: several times a typical scenario's work.
-  test.slow();
+  // Three whole games played in turns on two pages. About 30 s locally, but on CI's software GL
+  // every page call takes 300-500 ms: reaching play alone took 60 s and the first top-out another
+  // 30 s, so the whole test needs about four minutes there, past test.slow()'s 90 s.
+  test.setTimeout(360_000);
 
   test('the host wins three games the guest tops out, then both rematch into the room', async ({
     game: host,
