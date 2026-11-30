@@ -4,38 +4,29 @@
  * the playfield it is given.
  */
 import { createRng, type Rng } from '@arcade/core';
-import { cellAt, setCell } from './grid.ts';
-import { canRest, dropRow, fits, pairCells, rotated, shifted } from './pair.ts';
+import { type Outcome, resolveOnCopy, SPAWN, scoreOutcome } from './bot-eval.ts';
+import { canRest, dropRow, fits, rotated, shifted } from './pair.ts';
 import type { Playfield } from './playfield.ts';
-import { fallStep, findLines, removeCells } from './resolve.ts';
-import {
-  type Cell,
-  COLS,
-  type Colour,
-  type Grid,
-  type Intent,
-  NO_INTENT,
-  type PairColours,
-  type Placement,
-  ROWS,
-} from './types.ts';
+import { type Grid, type Intent, NO_INTENT, type PairColours, type Placement } from './types.ts';
 
 /** How well a bot plays. */
 export interface BotSkill {
   /** Ticks it waits after a pair appears before steering. */
   reactionTicks: number;
-  /** Chance, 0 to 1, that it aims for a random legal spot. */
+  /** Chance, 0 to 1, that it aims for a spot other than the best one. */
   mistakeRate: number;
+  /** A slip picks at random among this many of the best spots; left out, among every legal spot. */
+  slipDepth?: number;
   /** 1 also weighs the best spot for the next pair. */
   lookahead: 0 | 1;
 }
 
 /** Five skills, weakest first. */
 export const BOT_SKILLS: readonly BotSkill[] = [
-  { reactionTicks: 45, mistakeRate: 0.45, lookahead: 0 },
-  { reactionTicks: 30, mistakeRate: 0.3, lookahead: 0 },
-  { reactionTicks: 20, mistakeRate: 0.15, lookahead: 0 },
-  { reactionTicks: 10, mistakeRate: 0.05, lookahead: 1 },
+  { reactionTicks: 40, mistakeRate: 0.4, slipDepth: 5, lookahead: 0 },
+  { reactionTicks: 26, mistakeRate: 0.2, slipDepth: 4, lookahead: 0 },
+  { reactionTicks: 20, mistakeRate: 0.15, slipDepth: 3, lookahead: 1 },
+  { reactionTicks: 8, mistakeRate: 0.03, slipDepth: 2, lookahead: 1 },
   { reactionTicks: 3, mistakeRate: 0, lookahead: 1 },
 ];
 
@@ -55,9 +46,6 @@ export interface Bot {
 export function createBot(skill: BotSkill, seed: number): Bot {
   return { skill, rng: createRng(seed), target: null, wait: 0, pieceIndex: -1 };
 }
-
-/** Where every pair enters; the lookahead pair is searched from here. */
-const SPAWN: Placement = { col: 3, row: 0, orientation: 0 };
 
 type Steer = 'left' | 'right' | 'cw' | 'ccw';
 
@@ -106,103 +94,6 @@ function restingPlacements(grid: Grid, start: Placement): Placement[] {
     if (canRest(grid, landed)) resting.push(landed);
   }
   return resting;
-}
-
-/** A copy of the grid whose cells can be changed without touching the original. */
-function copyGrid(grid: Grid): Grid {
-  return grid.map((cell) => (cell ? { ...cell } : null));
-}
-
-/** What a placement does to a board once everything has cleared and fallen. */
-interface Outcome {
-  grid: Grid;
-  triangles: number;
-  lines: number;
-  chainSteps: number;
-}
-
-/** Locks the pair on a copy of the grid and clears and drops until it is stable, as `settleLock` does. */
-function resolveOnCopy(grid: Grid, colours: PairColours, at: Placement): Outcome {
-  const copy = copyGrid(grid);
-  const halves = pairCells(colours, at);
-  const bothOnBoard = halves.every((half) => half.row >= 0);
-  for (const half of halves) {
-    if (half.row < 0) continue;
-    setCell(copy, half.col, half.row, { kind: 'square', colour: half.colour, link: bothOnBoard ? half.link : 'none' });
-  }
-  const outcome: Outcome = { grid: copy, triangles: 0, lines: 0, chainSteps: 0 };
-  for (;;) {
-    while (fallStep(copy));
-    const lines = findLines(copy);
-    if (lines.length === 0) return outcome;
-    outcome.chainSteps += 1;
-    outcome.lines += lines.length;
-    outcome.triangles += removeCells(
-      copy,
-      lines.flatMap((line) => line.cells),
-    );
-  }
-}
-
-const TRIANGLE_WEIGHT = 1000;
-const LINE_WEIGHT = 120;
-const CHAIN_WEIGHT = 150;
-const TOP_OUT_PENALTY = 100000;
-const HEIGHT_WEIGHT = 3;
-const HOLE_WEIGHT = 4;
-
-/** Rows from the floor to the top of the highest column. */
-function stackHeight(grid: Grid): number {
-  const topRow = grid.findIndex((cell) => cell !== null);
-  return topRow === -1 ? 0 : ROWS - Math.floor(topRow / COLS);
-}
-
-/** Empty cells with something above them in the same column. */
-function holeCount(grid: Grid): number {
-  let holes = 0;
-  for (let col = 0; col < COLS; col++) {
-    let covered = false;
-    for (let row = 0; row < ROWS; row++) {
-      if (cellAt(grid, col, row)) covered = true;
-      else if (covered) holes += 1;
-    }
-  }
-  return holes;
-}
-
-/** Score for a run of two or three same-colour cells, by length; a run holding a triangle is worth double. */
-const RUN_WEIGHTS: readonly number[] = [0, 0, 6, 40];
-
-/** Rewards runs of matching cells that are one or two squares short of a line, triangles most of all. */
-function runScore(grid: Grid): number {
-  let score = 0;
-  const scan = (length: number, at: (index: number) => Cell | null) => {
-    let colour: Colour | null = null;
-    let run = 0;
-    let hasTriangle = false;
-    for (let index = 0; index <= length; index++) {
-      const cell = index < length ? at(index) : null;
-      if (cell && cell.colour === colour) {
-        run += 1;
-        hasTriangle ||= cell.kind === 'triangle';
-        continue;
-      }
-      score += (RUN_WEIGHTS[run] ?? 0) * (hasTriangle ? 2 : 1);
-      colour = cell?.colour ?? null;
-      run = cell ? 1 : 0;
-      hasTriangle = cell?.kind === 'triangle';
-    }
-  };
-  for (let row = 0; row < ROWS; row++) scan(COLS, (col) => cellAt(grid, col, row));
-  for (let col = 0; col < COLS; col++) scan(ROWS, (row) => cellAt(grid, col, row));
-  return score;
-}
-
-/** How good a resolved board is: triangles and lines cleared first, then a tidy low stack. */
-function scoreOutcome({ grid, triangles, lines, chainSteps }: Outcome): number {
-  const clearing = triangles * TRIANGLE_WEIGHT + lines * LINE_WEIGHT + Math.max(0, chainSteps - 1) * CHAIN_WEIGHT;
-  const blocked = fits(grid, SPAWN) ? 0 : TOP_OUT_PENALTY;
-  return clearing - blocked - stackHeight(grid) * HEIGHT_WEIGHT - holeCount(grid) * HOLE_WEIGHT + runScore(grid);
 }
 
 /** A resting placement and how well it scores. */
@@ -255,11 +146,13 @@ export function bestPlacement(pf: Playfield, lookahead: 0 | 1): Placement {
   return best.at;
 }
 
-/** The target for the current pair: a random legal spot with probability `mistakeRate`, else the best. */
+/** The target for the current pair: a lesser spot with probability `mistakeRate`, else the best. */
 function chooseTarget(bot: Bot, pf: Playfield, pair: NonNullable<Playfield['active']>): Placement {
   const slips = bot.rng.next() < bot.skill.mistakeRate;
   if (!slips) return bestPlacement(pf, bot.skill.lookahead);
-  return bot.rng.pick(restingPlacements(pf.grid, pair.placement));
+  const { slipDepth } = bot.skill;
+  if (slipDepth === undefined) return bot.rng.pick(restingPlacements(pf.grid, pair.placement));
+  return bot.rng.pick(rankedCandidates(pf.grid, pair.colours, pair.placement).slice(0, slipDepth)).at;
 }
 
 /** One button for this tick. A direction already held is released, since a new press moves at once. */
