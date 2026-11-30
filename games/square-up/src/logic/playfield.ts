@@ -6,9 +6,10 @@
 import { createRng, type EventSink, type Rng } from '@arcade/core';
 import { type ActivePair, drawPair, steerPair } from './active.ts';
 import type { GameEvent } from './events.ts';
-import { generateBoard } from './generate.ts';
+import { generateLevelBoard } from './generate.ts';
 import { gridToAscii, setCell } from './grid.ts';
 import { dropRow, pairCells } from './pair.ts';
+import type { StreakState } from './scoring.ts';
 import {
   completeSettleStep,
   isFinished,
@@ -91,6 +92,11 @@ export interface Playfield {
   resolution: Resolution | null;
   /** Inbox batches that land before the next spawn: those queued when the last move settled, minus the ones landed since. */
   junkDue: number;
+  /**
+   * The streak and the tick its window closes, moved only by triangle-clearing move locks (see
+   * `nextStreak`), so a replica rebuilds it from record ticks. Starts at 0, closed, each level.
+   */
+  streak: StreakState;
 }
 
 /** The fields scenarios and the HUD read. */
@@ -108,7 +114,7 @@ export interface PlayfieldSummary {
  * `piece.spawned` emitted) and the next one drawn.
  */
 export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameEvent>): Playfield {
-  const grid = generateBoard(config.level, config.boardSeed);
+  const grid = generateLevelBoard(config.level, config.boardSeed);
   const sequence = createRng(config.sequenceSeed);
   const pf: Playfield = {
     config,
@@ -132,6 +138,7 @@ export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameE
     junk: createRng(config.junkSeed),
     resolution: null,
     junkDue: 0,
+    streak: { streak: 0, expiresAt: 0 },
   };
   spawnOrTopOut(pf);
   return pf;

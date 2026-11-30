@@ -12,6 +12,12 @@ Versus puts two boards side by side, against the cpu or two people on one keyboa
 
 The exact values (board 8 by 16, speeds, lock timing, clear and fall delays, scoring, junk, board generation, seeds) are in "Rules, settled" in `plans/sprint-square-up.md` and pinned by the tests in `src/logic/`. Two paces: Classic locks on the gravity tick; Modern adds hard drop and a 15-tick lock delay capped at 30 grounded ticks.
 
+Three extras on top of the settled rules (`generate.ts`, `scoring.ts`, `settle.ts`):
+
+- Seeded squares: from level 7 a board also starts with `min(level - 5, 12)` loose squares (2 at Fly, 5 at Rad, 9 at Wicked, 12 at Gnarly), drawn from the board's rng after the triangles, on empty cells of the triangle rows that rest on the floor or a filled cell, none making three of one colour in a row or column. A boxed-in triangle is fine: its neighbours can be cleared. If the triangle rows ever run out of legal cells, generation throws naming the level and seed; every count is placed in full for levels 7 to 20 over the 200 seeds tested. Boards below level 7 are exactly as before. They apply in versus through the level, like triangles.
+- Combo: a move (a lock and its chain) that clears 2, 3, or 4 or more lines adds 100, 300 or 600, times 1, 2, 3 for the speed, on top of its triangle points. `move.settled` carries it as `combo`. Junk landing earns none.
+- Streak: a move that clears a triangle and locks less than 600, 480 or 360 ticks (low, medium, high) after the last such lock raises the streak by 1, up to 5; one that locks later sets it to 0; other moves leave it. A move's triangle points are multiplied by `(4 + streak) / 4` with the streak as it stood at its lock tick (0 once the window has closed). It lives on the playfield, starts at 0 each level, and moves only on lock ticks, so a replica rebuilds it from `MoveRecord.tick`. Junk clears neither use nor change it. `streak.changed` carries the streak and the tick its window closes.
+
 ## Controls
 
 | Action | Main keys | Alt keys | Touch |
@@ -40,7 +46,7 @@ Panels are plain data from `src/engine/panels.ts`; bests come from `src/logic/be
 
 - `menu`: the kit with the title, difficulty, versus setup or settings panel. `play`: the board, kit and HUD, with the pause, results or tutorial panel over it.
 - `?scene=play` starts a run at the saved difficulty, skipping the title. Add `&mode=cpu` or `&mode=local` for a versus match with the session's (first: default) picks, and `&skill=1..5` for the cpu's skill (default 3). An unknown mode or skill is warned about and ignored.
-- `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen screen for captures: `kit`, `clearing`, `versus` (you against the cpu at 2 games to 1 with three junk squares incoming), and the panels `title`, `difficulty`, `settings`, `paused`, `levelClear`, `gameOver`. Stages live in `src/engine/capture-stages.ts`; they are never stepped or saved and ignore input.
+- `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen screen for captures: `kit`, `clearing`, `versus` (you against the cpu at 2 games to 1 with three junk squares incoming), `heat` (a triple clearing with the streak at 3), and the panels `title`, `difficulty`, `settings`, `paused`, `levelClear`, `gameOver`. Stages live in `src/engine/capture-stages.ts`; they are never stepped or saved and ignore input.
 - `?setup=<name>` (same gate) swaps a new run's first board and pair for a small one, so scenarios reach an ending fast: `oneTriangle` (drop the pink pair to clear the level) and `nearFull` (a pair dropped straight down tops out; moved two columns left first, it clears two triangles and scores). The run is real: it ticks, scores and saves bests. In versus it shapes seat 0's board in every game, so `oneTriangle` wins a game and `nearFull` loses one. Setups live in `src/engine/flow/board-setups.ts`.
 
 ## Structure
@@ -54,7 +60,7 @@ Panels are plain data from `src/engine/panels.ts`; bests come from `src/logic/be
 
 ## Look and motion
 
-Flat vector only: ink outlines, hard shadows, no gradients or glows. Colours come from `view/palette.ts` (with a high-contrast variant) and lettering from `view/pop-text.ts`. All motion is visual: the view never writes to the playfield, snaps to the state when a frame covers more than two ticks, and is skipped under reduced motion. The background changes every 8 levels.
+Flat vector only: ink outlines, hard shadows, no gradients or glows. Colours come from `view/palette.ts` (with a high-contrast variant) and lettering from `view/pop-text.ts`. All motion is visual: the view never writes to the playfield, snaps to the state when a frame covers more than two ticks, and is skipped under reduced motion. The background changes every 8 levels. The callout (`view/callout.ts`) reads "chain x2" from chain step 2, and "double", "triple" or "mega" once a move has cleared 2, 3 or 4+ lines; with both, the chain is the headline and the combo word sits under it in smaller type. In solo the heat meter (`view/heat-meter.ts`) sits under the score: five segments that light pink with the streak over a yellow bar draining until the streak window closes, with "streak" and the multiplier ("x1.75") beside them while a streak counts (desktop only when the phone's top bar has no room). A newly lit segment pops for one frame, and nothing moves under reduced motion. The landscape stats card is 293 mock units tall, not the mock's 266, to hold it. Each streak step plays a short rising blip a step higher than the last.
 
 ## Scenarios
 

@@ -78,6 +78,8 @@ export interface VersusOptions {
 const TOUCH_RESERVE = 172;
 /** CSS pixels kept clear at the top in portrait for the HUD and the shell's back link. */
 const PORTRAIT_HUD = 96;
+/** The landscape solo stats card's height in cells: the mock's 5.54 plus room for the heat meter. */
+const SOLO_CARD_CELLS = 6.1;
 /** CSS pixels of margin around the play area. */
 const MARGIN = 12;
 /** The share of a landscape canvas's height a board may fill. */
@@ -117,15 +119,16 @@ function portraitSolo(viewport: Viewport): Layout {
 function landscapeSolo(viewport: Viewport): Layout {
   const cell = Math.max(4, Math.floor((viewport.height * LANDSCAPE_BOARD_HEIGHT) / ROWS));
   const rect = board((viewport.width - cell * COLS) / 2, (viewport.height - cell * ROWS) / 2, cell);
-  // The mock's proportions at a 48px cell: a 214 by 266 stats card just right of the board, with the
-  // 120 by 96 next card above it.
+  // The mock's proportions at a 48px cell: a 214 wide stats card just right of the board, with the
+  // 120 by 96 next card above it. The mock's card is 266 tall; it is 293 here to hold the heat meter
+  // under the score.
   const right = rect.x + rect.width;
   return {
     viewport,
     portrait: false,
     boards: [rect],
     versus: null,
-    huds: [{ x: right + cell * 0.46, y: rect.y + cell * 2.3, width: cell * 4.46, height: cell * 5.54 }],
+    huds: [{ x: right + cell * 0.46, y: rect.y + cell * 2.3, width: cell * 4.46, height: cell * SOLO_CARD_CELLS }],
     nexts: [{ x: right + cell * 0.58, y: rect.y - cell * 0.17, width: cell * 2.5, height: cell * 2 }],
   };
 }
