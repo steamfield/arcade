@@ -63,10 +63,11 @@ export async function holdKey(game: GameDriver, action: Action, held: boolean): 
 
 /**
  * Ticks each page runs in a turn before the other gets one. Each turn costs a few round trips to
- * each page, so a top-out of about 600 ticks needs turns this long to fit the test's time; the
- * pages stay within one turn of each other, far inside the session's 480-tick silence claim.
+ * each page: 12 took 72 s for the online spec, 48 takes 30 s. Much longer turns are slower again,
+ * since the page ahead stalls on lockstep input while the other waits for its turn. The pages
+ * stay within one turn of each other, far inside the session's 480-tick silence claim.
  */
-const TURN_TICKS = 12;
+const TURN_TICKS = 48;
 /** Turns the pages may take before a condition counts as stuck. */
 const TURN_LIMIT = 200;
 
