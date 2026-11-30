@@ -457,6 +457,7 @@ Test cases:
 Demo: two browsers, create a room in one and open its link in the other, both pick a difficulty and ready up, play first to 3 with the opponent's board updating once per piece, then rematch.
 Depends on: phase 3
 Scaffold: d52c70323ae319d8f4408554625fa463e146cf22
+Tag: square-up-phase-4
 
 Lanes a and b touch only `src/net/` and start while phase 3 is still building; lane c waits for phase 3 and for a and b.
 
