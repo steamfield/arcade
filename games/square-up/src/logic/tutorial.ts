@@ -8,7 +8,7 @@ import { spawnPair } from './active.ts';
 import type { GameEvent } from './events.ts';
 import { parseGrid } from './grid.ts';
 import { createMatch, type Match, stepMatch } from './match.ts';
-import type { Playfield } from './playfield.ts';
+import { boardStart, type Playfield } from './playfield.ts';
 import type { Intent, PairColours } from './types.ts';
 
 export type TutorialStepId = 'move' | 'line' | 'chain' | 'done';
@@ -48,7 +48,7 @@ const PINK_PAIR: PairColours = { a: 'p', b: 'p' };
 /** Setups for the steps that play on a board, in order. */
 const SETUPS: readonly StepSetup[] = [
   {
-    step: { id: 'move', prompt: 'move with the arrows, turn with z and x' },
+    step: { id: 'move', prompt: 'slide the pair left and right, and turn it' },
     board: '.Y....V.',
     pair: { a: 'p', b: 'y' },
   },
@@ -73,24 +73,15 @@ function seatOf(tutorial: Tutorial): Playfield {
 }
 
 /**
- * Puts the seat on a step's board with its scripted pair in play, whatever state it was in. The
- * pair after it repeats the scripted colours.
+ * Puts the seat on a step's board with its scripted pair in play, whatever state it was in, reset
+ * the way every new board starts (streak included). The pair after it repeats the scripted colours.
  */
 function startStep(tutorial: Tutorial, setup: StepSetup): void {
   const pf = seatOf(tutorial);
-  pf.grid = parseGrid(setup.board);
-  pf.trianglesLeft = pf.grid.filter((cell) => cell?.kind === 'triangle').length;
+  Object.assign(pf, boardStart(parseGrid(setup.board)));
   pf.phase = 'falling';
   pf.active = spawnPair(pf, { ...setup.pair });
   pf.next = { ...setup.pair };
-  pf.piecesLocked = 0;
-  pf.chain = 0;
-  pf.clearing = [];
-  pf.phaseTimer = 0;
-  pf.resolution = null;
-  pf.inbox = [];
-  pf.outbox = [];
-  pf.junkDue = 0;
   pf.pieceIndex += 1;
   pf.events.emit({ type: 'piece.spawned', seat: pf.config.seat, index: pf.pieceIndex - 1, colours: { ...setup.pair } });
   tutorial.match.status = 'playing';

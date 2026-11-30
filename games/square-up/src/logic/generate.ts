@@ -77,19 +77,10 @@ function pickSpot(grid: Grid, topRow: number, index: number, rng: Rng): Spot | n
 }
 
 /**
- * A board holding the level's triangles and nothing else. No triangle shares its colour with a cell
+ * The board a level starts on: the level's triangles, then `clutterCount(level)` loose squares
+ * drawn from the same rng after the last triangle (see `placeClutter`). Below level 7 it draws
+ * nothing more, so those boards hold triangles only. No triangle shares its colour with a cell
  * exactly two away in its row or column. The same level and seed always give the same board.
- *
- * @throws {Error} When no legal cell is left for a triangle.
- */
-export function generateBoard(level: number, seed: number): Grid {
-  return placeTriangles(level, seed).grid;
-}
-
-/**
- * The board a level starts on: `generateBoard`'s triangles, then `clutterCount(level)` loose
- * squares drawn from the same rng after the last triangle (see `placeClutter`). Below level 7 it
- * draws nothing more, so those boards are exactly `generateBoard`'s.
  *
  * @throws {Error} When no legal cell is left for a triangle or a loose square.
  */
@@ -109,7 +100,7 @@ function placeTriangles(level: number, seed: number): { grid: Grid; rng: Rng } {
     const spot = pickSpot(grid, topRow, index, rng);
     if (!spot) {
       throw new Error(
-        `generateBoard: no legal cell for triangle ${index + 1} of ${count} (level ${level}, seed ${seed})`,
+        `generateLevelBoard: no legal cell for triangle ${index + 1} of ${count} (level ${level}, seed ${seed})`,
       );
     }
     setCell(grid, spot.pos.col, spot.pos.row, { kind: 'triangle', colour: spot.colour, link: 'none' });

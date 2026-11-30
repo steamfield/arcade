@@ -2,15 +2,15 @@
  * What follows a lock: writing the pair onto the board, then clearing lines, letting squares fall,
  * counting the chain, scoring, sending junk and landing queued junk. `nextSettleStep` is the one
  * place that orders these steps; the ticked playfield walks it with a wait before each step's
- * completion, and the instant paths (`settleLock`, the replica) walk it with no waiting, so the
- * paths cannot disagree about the result.
+ * completion, and the replica walks it with no waiting, so the two cannot disagree about the
+ * result. `settleLock` walks it with no waiting too, but only tests call it.
  */
 import { enterNextPair } from './active.ts';
 import type { ClearedCell } from './events.ts';
 import { cellAt, setCell } from './grid.ts';
 import { hashPlayfield } from './hash.ts';
 import { junkColumns, junkFor } from './junk.ts';
-import { canRest, pairCells } from './pair.ts';
+import { canRest, writePair } from './pair.ts';
 import type { Playfield } from './playfield.ts';
 import { canFall, fallStep, findLines, removeCells } from './resolve.ts';
 import { comboPoints, nextStreak, streakAt, streakPoints, trianglePoints } from './scoring.ts';
@@ -51,13 +51,7 @@ export function lockPair(pf: Playfield, at: Placement, hard: boolean): void {
   if (!pair) throw new Error(`lockPair: seat ${pf.config.seat} has no pair in play`);
   const index = pf.pieceIndex - 1;
   pf.events.emit({ type: 'piece.locked', seat: pf.config.seat, index, hard });
-  const halves = pairCells(pair.colours, at);
-  const bothOnBoard = halves.every((half) => half.row >= 0);
-  for (const half of halves) {
-    if (half.row < 0) continue;
-    const link = bothOnBoard ? half.link : 'none';
-    setCell(pf.grid, half.col, half.row, { kind: 'square', colour: half.colour, link });
-  }
+  writePair(pf.grid, pair.colours, at);
   pf.active = null;
   pf.piecesLocked += 1;
   pf.chain = 0;
@@ -234,7 +228,8 @@ export function spawnOrTopOut(pf: Playfield): void {
 /**
  * Places the playfield's active pair at `at` and resolves everything it causes with no waiting:
  * clears, falls, chains, score, `move.settled`, then queued junk, then the next spawn or a final
- * phase. Emits the same events the ticked path would.
+ * phase. Emits the same events the ticked path would. No production path calls it: it stays so a
+ * regression test can check the instant walk against the ticked one.
  *
  * @throws {Error} When there is no active pair, or the placement does not fit, could still fall,
  * or has no half on the board.

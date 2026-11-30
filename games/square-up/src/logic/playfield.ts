@@ -99,33 +99,23 @@ export interface Playfield {
   streak: StreakState;
 }
 
-/** The fields scenarios and the HUD read. */
-export interface PlayfieldSummary {
-  phase: PlayfieldPhase;
-  level: number;
-  trianglesLeft: number;
-  score: number;
-  pieceIndex: number;
-  chain: number;
-}
+/** The parts of a playfield that every board starts afresh: everything but its identity, streams and running counts. */
+export type BoardStart = Omit<
+  Playfield,
+  'config' | 'events' | 'sequence' | 'junk' | 'next' | 'pieceIndex' | 'score' | 'tick'
+>;
 
 /**
- * A playfield at the start of a level: triangles placed, the first pair spawned (with
- * `piece.spawned` emitted) and the next one drawn.
+ * The state a playfield starts a board in, before its first pair enters: nothing in play,
+ * nothing queued, no chain and the streak at 0, closed. `createPlayfield` builds every playfield
+ * from it, and the tutorial resets its board with it, so the two cannot drift apart.
  */
-export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameEvent>): Playfield {
-  const grid = generateLevelBoard(config.level, config.boardSeed);
-  const sequence = createRng(config.sequenceSeed);
-  const pf: Playfield = {
-    config,
-    events,
+export function boardStart(grid: Grid): BoardStart {
+  return {
     grid,
     phase: 'entering',
     active: null,
-    next: drawPair(sequence),
-    pieceIndex: 0,
     piecesLocked: 0,
-    score: config.score ?? 0,
     trianglesLeft: grid.filter((cell) => cell?.kind === 'triangle').length,
     chain: 0,
     clearing: [],
@@ -133,12 +123,28 @@ export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameE
     inbox: [],
     outbox: [],
     junkApplied: 0,
-    tick: 0,
-    sequence,
-    junk: createRng(config.junkSeed),
     resolution: null,
     junkDue: 0,
     streak: { streak: 0, expiresAt: 0 },
+  };
+}
+
+/**
+ * A playfield at the start of a level: triangles placed, the first pair spawned (with
+ * `piece.spawned` emitted) and the next one drawn.
+ */
+export function createPlayfield(config: PlayfieldConfig, events: EventSink<GameEvent>): Playfield {
+  const sequence = createRng(config.sequenceSeed);
+  const pf: Playfield = {
+    ...boardStart(generateLevelBoard(config.level, config.boardSeed)),
+    config,
+    events,
+    next: drawPair(sequence),
+    pieceIndex: 0,
+    score: config.score ?? 0,
+    tick: 0,
+    sequence,
+    junk: createRng(config.junkSeed),
   };
   spawnOrTopOut(pf);
   return pf;
@@ -214,16 +220,4 @@ export function playfieldToAscii(pf: Playfield): string {
     if (half.row >= 0) setCell(picture, half.col, half.row, { kind: 'square', colour: half.colour, link: half.link });
   }
   return gridToAscii(picture);
-}
-
-/** A small, stable summary for scenarios and the HUD. */
-export function summarizePlayfield(pf: Playfield): PlayfieldSummary {
-  return {
-    phase: pf.phase,
-    level: pf.config.level,
-    trianglesLeft: pf.trianglesLeft,
-    score: pf.score,
-    pieceIndex: pf.pieceIndex,
-    chain: pf.chain,
-  };
 }

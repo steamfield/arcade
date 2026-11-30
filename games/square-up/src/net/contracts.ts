@@ -36,9 +36,17 @@ export interface GameResult {
 /**
  * `playing` steps the local board; `deciding` has sent a finish or a claim and waits for the other
  * side's answer (a finish, yield or concede); `between` shows a result and waits for both players;
- * `over` has a match winner; `desync` means a record's hash did not match and the match cannot go on.
+ * `over` has a match winner; `desync` means the opponent's frames no longer fit the local replica
+ * of their board (see `DesyncReason`) and the match cannot go on.
  */
 export type SessionStatus = 'playing' | 'deciding' | 'between' | 'over' | 'desync';
+
+/**
+ * Why a session went out of sync: `hash` (a lock or finish left the replica with a different
+ * board from the sender's), `order` (a record that does not follow on from the last one applied),
+ * `placement` (a lock where a pair cannot rest), or `frame` (binary that does not decode).
+ */
+export type DesyncReason = 'hash' | 'order' | 'placement' | 'frame';
 
 /** What the engine draws of a session. */
 export interface SessionView {
@@ -60,6 +68,8 @@ export interface SessionView {
    * long: the owner should ask the room to remove them (`kick`), whose `left` ends the match.
    */
   wantsKick: boolean;
+  /** Why `status` became `desync`, or null while it has not. */
+  desyncReason: DesyncReason | null;
 }
 
 /** Where a session sends its messages: JSON objects or binary frames. */
@@ -86,12 +96,16 @@ export interface OnlineSession {
   setAway(away: boolean): void;
 }
 
-/** Builds the session for a started match. */
+/**
+ * Builds the session for a started match. `warn` hears, once each, a desync's details and the
+ * first malformed message dropped; left out, they go unreported.
+ */
 export type CreateSession = (
   start: StartInfo,
   localSeat: OnlineSeat,
   port: SessionPort,
   events: EventSink<GameEvent>,
+  warn?: (message: string) => void,
 ) => OnlineSession;
 
 /** One peer in the room's lobby. */
@@ -115,11 +129,14 @@ export interface LobbyView {
   /** The host's choices for the match. */
   pace: Pace;
   evenItOut: boolean;
-  /** You are the host, there are two players and both are ready. */
+  /**
+   * You are the host, there are two players and both are ready, and the room is in its lobby phase
+   * (not still running the last match).
+   */
   canStart: boolean;
 }
 
-/** Why the client is closed: the connection's reason, or `full` when two others are already playing. */
+/** Why the client is closed: the connection's close reason, including `full` for a room whose two seats are taken. */
 export type ClientCloseReason = CloseReason;
 
 /** What the engine draws of the whole online flow. */

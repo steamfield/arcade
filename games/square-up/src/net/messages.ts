@@ -21,9 +21,6 @@ export type OutgoingMessage =
 /** A message as the other session receives it. */
 export type SessionMessage = OutgoingMessage & { from: number };
 
-/** The `type` of every session message, so a router can tell them from lobby messages. */
-export const SESSION_MESSAGE_TYPES: readonly SessionMessage['type'][] = ['next', 'claim', 'concede', 'away'];
-
 const Game = z.number().int().min(0).max(0xffff);
 const From = z.number().int().min(1).max(MAX_PEER_ID);
 
@@ -43,13 +40,31 @@ export interface MessageContext {
 }
 
 /**
- * A relayed message from the opponent, or null when it has extra or missing fields, comes from
- * another peer, or is a `next`, `claim` or `concede` for a game other than the current one. `away` is taken
- * for any game, since it reports the tab and a show can arrive just after a game starts.
+ * What checking a relayed message found: the message, or why it was refused. `stale` marks a
+ * well-formed `next`, `claim` or `concede` from the opponent for a game other than the current
+ * one, which crossing traffic produces in normal play; anything else refused is malformed.
  */
-export function parseSessionMessage(message: unknown, context: MessageContext): SessionMessage | null {
+export type ParsedMessage = { ok: true; message: SessionMessage } | { ok: false; stale: boolean; problem: string };
+
+/**
+ * Checks a relayed message from the opponent. It is refused when it has extra or missing fields,
+ * comes from another peer, or is a `next`, `claim` or `concede` for a game other than the current
+ * one. `away` is taken for any game, since it reports the tab and a show can arrive just after a
+ * game starts.
+ */
+export function parseSessionMessage(message: unknown, context: MessageContext): ParsedMessage {
   const parsed = MessageSchema.safeParse(message);
-  if (!parsed.success || parsed.data.from !== context.from) return null;
-  if (parsed.data.type !== 'away' && parsed.data.game !== context.game) return null;
-  return parsed.data;
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.length ? ` at ${issue.path.join('.')}` : '';
+    return { ok: false, stale: false, problem: `${issue?.message ?? 'not a session message'}${where}` };
+  }
+  const { data } = parsed;
+  if (data.from !== context.from) {
+    return { ok: false, stale: false, problem: `from peer ${data.from}, not the opponent ${context.from}` };
+  }
+  if (data.type !== 'away' && data.game !== context.game) {
+    return { ok: false, stale: true, problem: `for game ${data.game} during game ${context.game}` };
+  }
+  return { ok: true, message: data };
 }

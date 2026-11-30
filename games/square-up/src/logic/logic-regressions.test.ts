@@ -1,7 +1,7 @@
 import { createRng, EventLog, type Stamped } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from './events.ts';
-import { generateBoard, triangleCount } from './generate.ts';
+import { generateLevelBoard, triangleCount } from './generate.ts';
 import { cellAt, parseGrid } from './grid.ts';
 import { hashPlayfield } from './hash.ts';
 import { junkColumns } from './junk.ts';
@@ -265,7 +265,12 @@ describe('findLines', () => {
   });
 });
 
-describe('generateBoard', () => {
+/** A level's board with its loose squares taken out: the triangles as generation placed them. */
+function triangleBoard(level: number, seed: number): Grid {
+  return generateLevelBoard(level, seed).map((cell) => (cell?.kind === 'triangle' ? cell : null));
+}
+
+describe('level board triangles', () => {
   function triangles(grid: Grid): { col: number; row: number; colour: Colour }[] {
     return grid.flatMap((cell, i) => (cell ? [{ col: i % COLS, row: Math.floor(i / COLS), colour: cell.colour }] : []));
   }
@@ -281,7 +286,7 @@ describe('generateBoard', () => {
     let unconstrained = 0;
     for (const level of [0, 1]) {
       for (let seed = 1; seed <= 50; seed++) {
-        const grid = generateBoard(level, seed);
+        const grid = triangleBoard(level, seed);
         // With no two triangles exactly two apart, no colour was ever illegal, so preference alone decided.
         if (anyTwoApart(grid)) continue;
         unconstrained++;
@@ -296,7 +301,7 @@ describe('generateBoard', () => {
   it('succeeds for every level from 0 to 20 over 50 seeds', () => {
     for (let level = 0; level <= 20; level++) {
       for (let seed = 1; seed <= 50; seed++) {
-        expect(triangles(generateBoard(level, seed)), `level ${level}, seed ${seed}`).toHaveLength(
+        expect(triangles(triangleBoard(level, seed)), `level ${level}, seed ${seed}`).toHaveLength(
           triangleCount(level),
         );
       }
@@ -462,18 +467,25 @@ describe('a replica', () => {
   });
 
   it.each([
-    { name: 'a wrong hash', locks: 1, change: (record: MoveRecord) => ({ ...record, hash: record.hash ^ 1 }) },
+    {
+      name: 'a wrong hash',
+      locks: 1,
+      reason: 'hash',
+      change: (record: MoveRecord) => ({ ...record, hash: record.hash ^ 1 }),
+    },
     {
       name: 'a placement still able to fall',
       locks: 0,
+      reason: 'placement',
       change: (record: MoveRecord) => ({ ...record, row: record.row - 3 }),
     },
     {
       name: 'a placement wholly above the board',
       locks: 0,
+      reason: 'placement',
       change: (record: MoveRecord) => ({ ...record, col: 0, row: -1, orientation: 1 as const }),
     },
-  ])('reports a hash mismatch for $name and rests with no pair in play', ({ locks, change }) => {
+  ])('reports $reason for $name and rests with no pair in play', ({ locks, reason, change }) => {
     const board = boardRows({ 0: 'P.......', [FLOOR]: 'P.......' });
     const live = newPlayfield();
     withBoard(live.pf, board);
@@ -482,7 +494,7 @@ describe('a replica', () => {
 
     const { pf: replica, log: replicaLog } = replicaOf();
     withBoard(replica, board);
-    expect(applyMove(replica, change(recordsOf(live.log)[0] as MoveRecord))).toEqual({ ok: false, reason: 'hash' });
+    expect(applyMove(replica, change(recordsOf(live.log)[0] as MoveRecord))).toEqual({ ok: false, reason });
     expect(replica.phase).toBe('entering');
     expect(replica.active).toBeNull();
     expect(eventsOf(replicaLog, 'piece.locked'), 'a refused placement is never locked').toHaveLength(locks);

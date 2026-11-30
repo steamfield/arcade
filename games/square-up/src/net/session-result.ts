@@ -7,8 +7,9 @@
  * - A claim answered by a concede wins for the claimer. Two claims that cross are a draw.
  * - A claim answered by a finish is dropped: the claimer yields, and the finish decides.
  * - A finish against a yield: a clear wins for the finisher, a top-out loses for them.
- * - Two finishes within `DRAW_WINDOW_TICKS` are a draw; otherwise a clear beats a top-out, the
- *   earlier of two clears wins, and the later of two top-outs wins.
+ * - Of two finishes, a clear beats a top-out however far apart they are, as in local play. Two
+ *   clears or two top-outs within `DRAW_WINDOW_TICKS` are a draw; further apart, the earlier of two
+ *   clears wins and the later of two top-outs wins.
  * - Anything else is not decided yet; in particular a claim with no answer is not a result.
  */
 import type { GameResult, OnlineSeat } from './contracts.ts';
@@ -31,7 +32,7 @@ export interface SideFacts {
 /** A side that has said nothing yet this game. */
 export const NO_FACTS: SideFacts = { finish: null, yielded: false, claim: null, conceded: false };
 
-/** Two finishes at most this many ticks apart are a draw. */
+/** Two finishes of the same outcome at most this many ticks apart are a draw. */
 export const DRAW_WINDOW_TICKS = 120;
 
 const DRAW: GameResult = { winner: null, reason: 'draw' };
@@ -41,7 +42,8 @@ export function hasSpoken(side: SideFacts): boolean {
   return side.finish !== null || side.yielded || side.claim !== null || side.conceded;
 }
 
-function other(seat: OnlineSeat): OnlineSeat {
+/** The seat across the table. */
+export function otherSeat(seat: OnlineSeat): OnlineSeat {
   return seat === 0 ? 1 : 0;
 }
 
@@ -49,14 +51,15 @@ function other(seat: OnlineSeat): OnlineSeat {
 function finishAgainstYield(finisher: OnlineSeat, outcome: FinishFact['outcome']): GameResult {
   return outcome === 'cleared'
     ? { winner: finisher, reason: 'cleared' }
-    : { winner: other(finisher), reason: 'toppedOut' };
+    : { winner: otherSeat(finisher), reason: 'toppedOut' };
 }
 
+/** Seat 0's finish against seat 1's. */
 function twoFinishes(first: FinishFact, second: FinishFact): GameResult {
-  if (Math.abs(first.tick - second.tick) <= DRAW_WINDOW_TICKS) return DRAW;
   if (first.outcome !== second.outcome) {
     return { winner: first.outcome === 'cleared' ? 0 : 1, reason: 'cleared' };
   }
+  if (Math.abs(first.tick - second.tick) <= DRAW_WINDOW_TICKS) return DRAW;
   const firstIsEarlier = first.tick < second.tick;
   if (first.outcome === 'cleared') return { winner: firstIsEarlier ? 0 : 1, reason: 'cleared' };
   return { winner: firstIsEarlier ? 1 : 0, reason: 'toppedOut' };

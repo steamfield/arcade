@@ -2,7 +2,7 @@
  * Pair geometry: which cells a placement covers, and the moves and rotations a pair may make on a
  * board. A cell above row 0 counts as free, so a vertical pair can stand in the top row.
  */
-import { cellAt } from './grid.ts';
+import { cellAt, setCell } from './grid.ts';
 import {
   type CellPos,
   COLS,
@@ -46,6 +46,19 @@ export function pairCells(colours: PairColours, placement: Placement): [PairCell
     { col: col + a.dCol, row: row + a.dRow, colour: colours.a, link: a.link },
     { col: col + b.dCol, row: row + b.dRow, colour: colours.b, link: b.link },
   ];
+}
+
+/**
+ * Writes a pair's halves onto the grid as squares at `at`. A half above row 0 is discarded and its
+ * partner left loose. The caller has checked the placement fits.
+ */
+export function writePair(grid: Grid, colours: PairColours, at: Placement): void {
+  const halves = pairCells(colours, at);
+  const bothOnBoard = halves.every((half) => half.row >= 0);
+  for (const half of halves) {
+    if (half.row < 0) continue;
+    setCell(grid, half.col, half.row, { kind: 'square', colour: half.colour, link: bothOnBoard ? half.link : 'none' });
+  }
 }
 
 /** True when a pair half could sit here: inside the walls and floor, and empty or above the board. */

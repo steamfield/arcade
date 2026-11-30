@@ -296,25 +296,12 @@ describe('a versus match with a replica seat', () => {
     expect(eventsOf(log, 'game.ended')).toMatchObject([{ winner: 1 }]);
   });
 
-  it('lets endGame replace a verdict before the next game starts', () => {
-    const { match, log } = newMatch(ONLINE);
+  it('refuses a second verdict for a game that has ended', () => {
+    const { match, log } = newMatch({ ...ONLINE, winsNeeded: 1 });
     endGame(match, 0);
-    endGame(match, null);
-    expect(match.wins).toEqual([0, 0]);
-    expect(match.lastWinner).toBeNull();
-    expect(eventsOf(log, 'game.ended').map((event) => event.winner)).toEqual([0, null]);
-  });
-
-  it('reopens a match that a replaced verdict had ended', () => {
-    const { match } = newMatch({ ...ONLINE, winsNeeded: 1 });
-    endGame(match, 0);
-    expect(match.status).toBe('over');
-    endGame(match, 1);
-    expect(match.wins).toEqual([0, 1]);
-    expect(match.winner).toBe(1);
-    endGame(match, null);
-    expect(match.status).toBe('between');
-    expect(match.winner).toBeNull();
+    expect(() => endGame(match, 1)).toThrow(/game 0 has already ended \(match is over\)/);
+    expect([match.status, match.wins, match.winner]).toEqual(['over', [1, 0], 0]);
+    expect(eventsOf(log, 'game.ended').map((event) => event.winner)).toEqual([0]);
   });
 
   it('ends the match early for one seat with endMatch, counting the game in progress as theirs', () => {

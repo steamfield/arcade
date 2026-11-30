@@ -23,6 +23,8 @@ interface Side {
   session: OnlineSession;
   log: EventLog<GameEvent>;
   sent: { tick: number; message: Message }[];
+  /** What the session warned about through its port. */
+  warnings: string[];
   pilot: Pilot;
   /** A paused side stops ticking, like a hidden tab, but still receives. */
   paused: boolean;
@@ -63,8 +65,9 @@ function createPair(options: Options = {}) {
         queues[seat]?.push({ at: tick + latency[seat], message });
       },
     };
-    const session = createSession(start, seat, port, log);
-    return { seat, session, log, sent, pilot: () => NO_INTENT, paused: false, gone: false };
+    const warnings: string[] = [];
+    const session = createSession(start, seat, port, log, (message) => warnings.push(message));
+    return { seat, session, log, sent, warnings, pilot: () => NO_INTENT, paused: false, gone: false };
   }) as [Side, Side];
 
   function deliver(from: OnlineSeat): void {
@@ -322,7 +325,7 @@ describe('deciding a game on both screens', () => {
 });
 
 describe('when something goes wrong', () => {
-  it('reports desync on a tampered lock and stops play', () => {
+  it('reports desync on a tampered lock, says why once, and stops play', () => {
     const pair = createPair({
       latency: [5, 5],
       tamper: (from, bytes) => {
@@ -336,9 +339,57 @@ describe('when something goes wrong', () => {
     const frozenAt = board(pair.sides[1], 1).tick;
     const sentBefore = pair.sides[1].sent.length;
     pair.run(200);
-    expect(pair.sides[1].session.view.status).toBe('desync');
+    expect(pair.sides[1].session.view).toMatchObject({ status: 'desync', desyncReason: 'hash' });
     expect(board(pair.sides[1], 1).tick).toBe(frozenAt);
     expect(pair.sides[1].sent).toHaveLength(sentBefore);
+    expect(pair.sides[1].warnings).toEqual([
+      expect.stringMatching(/^online: out of sync with the opponent in game 0 \(hash\): their lock for piece \d+ /),
+    ]);
+    expect(pair.sides[0].warnings).toEqual([]);
+  });
+
+  it('reports a lock that puts the pair where it cannot rest as a placement desync', () => {
+    const pair = createPair({
+      // Rewrites seat 0's first lock to the spawn cell, high above anything it could rest on.
+      tamper: (from, bytes) => {
+        if (from === 0 && bytes[0] === 1) [bytes[3], bytes[4]] = [3, 0];
+        return bytes;
+      },
+    });
+    setBoard(pair, 0, ONE_DROP_CLEAR);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.runUntil(() => pair.sides[1].session.view.status === 'desync');
+    expect(pair.sides[1].session.view.desyncReason).toBe('placement');
+    expect(pair.sides[1].warnings).toEqual([
+      expect.stringMatching(/\(placement\): their lock for piece 0 .*cannot rest/),
+    ]);
+  });
+
+  it('reports binary that does not decode as a frame desync', () => {
+    const pair = createPair();
+    pair.run(3);
+    pair.sides[1].session.receiveBinary(new Uint8Array([99, 1, 2]));
+    pair.sides[1].session.receiveBinary(new Uint8Array([99, 1, 2]));
+    expect(pair.sides[1].session.view).toMatchObject({ status: 'desync', desyncReason: 'frame' });
+    expect(pair.sides[1].warnings).toEqual([
+      'online: out of sync with the opponent in game 0 (frame): 3 bytes of binary with tag 99 do not decode',
+    ]);
+  });
+
+  it('warns once about malformed messages, stays quiet about ones for another game, and plays on', () => {
+    const pair = createPair();
+    const side = pair.sides[1];
+    side.session.receiveJson({ type: 'claim', game: 4, reason: 'away', from: PEERS[0] });
+    side.session.receiveJson({ type: 'next', game: 'zero', from: PEERS[0] });
+    side.session.receiveJson({ type: 'shout', from: PEERS[0] });
+    pair.run(3);
+    expect(side.warnings).toEqual([
+      expect.stringMatching(
+        /^online: dropped a malformed session message \(.+ at game\): \{"type":"next","game":"zero"/,
+      ),
+    ]);
+    expect(side.session.view).toMatchObject({ status: 'playing', desyncReason: null });
+    expect(pair.sides[0].warnings).toEqual([]);
   });
 
   it('flags a hidden opponent at once, claims after 180 ticks and wins once they concede', () => {
