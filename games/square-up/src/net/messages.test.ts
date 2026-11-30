@@ -9,6 +9,7 @@ describe('session messages', () => {
     { type: 'next', game: 2, from: OPPONENT },
     { type: 'claim', game: 2, reason: 'away', from: OPPONENT },
     { type: 'claim', game: 2, reason: 'silent', from: OPPONENT },
+    { type: 'concede', game: 2, from: OPPONENT },
     { type: 'away', game: 2, away: true, from: OPPONENT },
     { type: 'away', game: 1, away: false, from: OPPONENT },
   ])('parses $type for game $game', (message) => {
@@ -27,6 +28,7 @@ describe('session messages', () => {
     ['an unknown claim reason', { type: 'claim', game: 2, reason: 'bored', from: OPPONENT }],
     ['a missing away flag', { type: 'away', game: 2, from: OPPONENT }],
     ['a claim for another game', { type: 'claim', game: 1, reason: 'away', from: OPPONENT }],
+    ['a concede for another game', { type: 'concede', game: 1, from: OPPONENT }],
     ['a next for another game', { type: 'next', game: 3, from: OPPONENT }],
     ['a relayed message without from', { type: 'next', game: 2 }],
     ['a message from another peer', { type: 'next', game: 2, from: OPPONENT + 1 }],

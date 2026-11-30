@@ -8,7 +8,7 @@ import { hashPlayfield } from '../logic/hash.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { type Intent, NO_INTENT, ROWS } from '../logic/types.ts';
 import { decodeFrame, type Frame } from './codec.ts';
-import type { GameResult, OnlineSeat, OnlineSession, StartInfo } from './contracts.ts';
+import type { GameResult, OnlineSeat, OnlineSession, SessionView, StartInfo } from './contracts.ts';
 import { createSession } from './session.ts';
 
 const PEERS: [number, number] = [3, 8];
@@ -26,6 +26,8 @@ interface Side {
   pilot: Pilot;
   /** A paused side stops ticking, like a hidden tab, but still receives. */
   paused: boolean;
+  /** A gone side neither ticks nor receives, like a lost network with the socket still open. */
+  gone: boolean;
 }
 
 interface Options {
@@ -62,7 +64,7 @@ function createPair(options: Options = {}) {
       },
     };
     const session = createSession(start, seat, port, log);
-    return { seat, session, log, sent, pilot: () => NO_INTENT, paused: false };
+    return { seat, session, log, sent, pilot: () => NO_INTENT, paused: false, gone: false };
   }) as [Side, Side];
 
   function deliver(from: OnlineSeat): void {
@@ -70,6 +72,7 @@ function createPair(options: Options = {}) {
     const to = sides[1 - from] as Side;
     while (queue.length > 0 && (queue[0]?.at ?? 0) <= tick) {
       const { message } = queue.shift() as { message: Message };
+      if (to.gone) continue;
       if (message instanceof Uint8Array) {
         const bytes = options.tamper ? options.tamper(from, message.slice()) : message.slice();
         to.session.receiveBinary(bytes);
@@ -86,7 +89,7 @@ function createPair(options: Options = {}) {
     for (const side of sides) side.log.tick = tick;
     deliver(0);
     deliver(1);
-    for (const side of sides) if (!side.paused) side.session.tick(side.pilot(side));
+    for (const side of sides) if (!side.paused && !side.gone) side.session.tick(side.pilot(side));
   }
 
   function runUntil(done: () => boolean, maxTicks = 20_000): void {
@@ -103,6 +106,15 @@ function createPair(options: Options = {}) {
 type Pair = ReturnType<typeof createPair>;
 
 const board = (side: Side, seat: OnlineSeat): Playfield => side.session.match.seats[seat] as Playfield;
+const bothDecided = (pair: Pair) => pair.sides.every((side) => side.session.view.result !== null);
+/** Picked fields of each side's view, seat 0 first. */
+const views = <K extends keyof SessionView>(pair: Pair, ...keys: K[]) =>
+  pair.sides.map((side) => keys.map((key) => side.session.view[key]));
+
+/** Starts the pair's first game as if earlier games had left these wins, as both screens would hold them. */
+function startAtWins(pair: Pair, wins: readonly [number, number]): void {
+  for (const side of pair.sides) side.session.match.wins = [...wins];
+}
 const bothBetween = (pair: Pair) => pair.sides.every((side) => side.session.view.status === 'between');
 const results = (pair: Pair): (GameResult | null)[] => pair.sides.map((side) => side.session.view.result);
 
@@ -329,16 +341,21 @@ describe('when something goes wrong', () => {
     expect(pair.sides[1].sent).toHaveLength(sentBefore);
   });
 
-  it('flags a hidden opponent at once and gives the game away by claim after 180 ticks', () => {
+  it('flags a hidden opponent at once, claims after 180 ticks and wins once they concede', () => {
     const pair = createPair({ latency: [5, 5] });
     pair.sides[1].session.setAway(true);
     pair.run(6); // the away message lands on tick 5, the first of the 180
     expect(pair.sides[0].session.view.opponentAway).toBe(true);
     pair.run(177);
     expect(pair.sides[0].session.view.status).toBe('playing');
-    pair.run(1);
-    expect(pair.sides[0].session.view.result).toEqual({ winner: 0, reason: 'away' });
-    pair.run(6);
+    pair.run(1); // tick 184: the claim goes out and seat 0 waits for the answer
+    expect(views(pair, 'status', 'result')).toEqual([
+      ['deciding', null],
+      ['playing', null],
+    ]);
+    pair.run(5); // tick 189: seat 1 hears the claim and concedes
+    expect(views(pair, 'status', 'result')[1]).toEqual(['between', { winner: 0, reason: 'away' }]);
+    pair.run(5);
     expect(results(pair)).toEqual([
       { winner: 0, reason: 'away' },
       { winner: 0, reason: 'away' },
@@ -366,40 +383,103 @@ describe('when something goes wrong', () => {
     const lastHeard = 125;
     pair.runUntil(() => pair.sides[0].session.view.status !== 'playing');
     expect(pair.now() - lastHeard + 1).toBe(480);
-    pair.run(6);
+    pair.run(12);
     expect(results(pair)).toEqual([
       { winner: 0, reason: 'silent' },
       { winner: 0, reason: 'silent' },
     ]);
   });
 
-  it('drops a claim that crosses a finish on both screens and decides by the finish', () => {
-    const pair = createPair({ latency: [60, 60] });
-    setBoard(pair, 1, ONE_DROP_CLEAR);
-    pair.sides[1].session.setAway(true); // seat 0 hears it at tick 60 and claims at tick 239
-    pair.sides[1].pilot = dropAt(pair, 230); // the clear goes out at tick 248 and lands at 308
-    pair.runUntil(() => pair.sides[0].session.view.status === 'between');
-    expect(pair.sides[0].session.view.result).toEqual({ winner: 0, reason: 'away' });
-    pair.run(100);
-    expect(results(pair)).toEqual([
-      { winner: 1, reason: 'cleared' },
-      { winner: 1, reason: 'cleared' },
-    ]);
-    expect(pair.sides.map((side) => side.session.view.wins)).toEqual([
-      [0, 1],
-      [0, 1],
-    ]);
+  describe.each([
+    { wins: [0, 0], latency: 20 },
+    { wins: [0, 0], latency: 60 },
+    { wins: [2, 2], latency: 20 },
+    { wins: [2, 2], latency: 60 },
+    { wins: [2, 2], latency: 150 },
+  ] as const)('a claim at wins $wins with $latency ticks of latency', ({ wins, latency }) => {
+    const matchPoint = wins[0] === 2;
+    const claimTick = latency + 179; // seat 0 hears seat 1 hide at tick `latency`
+
+    it('stands on both screens once the hidden side concedes', () => {
+      const pair = createPair({ latency: [latency, latency] });
+      startAtWins(pair, wins);
+      pair.sides[1].session.setAway(true);
+      pair.runUntil(() => bothDecided(pair), 2000);
+      expect(results(pair)).toEqual([
+        { winner: 0, reason: 'away' },
+        { winner: 0, reason: 'away' },
+      ]);
+      expect(views(pair, 'status', 'wins', 'winner')).toEqual(
+        Array(2).fill(matchPoint ? ['over', [3, 2], 0] : ['between', [1, 0], null]),
+      );
+    });
+
+    it('is dropped on both screens when it crosses a clear, and the clear decides', () => {
+      const pair = createPair({ latency: [latency, latency] });
+      startAtWins(pair, wins);
+      setBoard(pair, 1, ONE_DROP_CLEAR);
+      pair.sides[1].session.setAway(true);
+      // The clear settles 18 ticks after the drop, on the tick seat 0 claims: each message is on
+      // its way when the other is sent.
+      pair.sides[1].pilot = dropAt(pair, claimTick - 18);
+      pair.runUntil(() => bothDecided(pair), 2000);
+      expect(results(pair)).toEqual([
+        { winner: 1, reason: 'cleared' },
+        { winner: 1, reason: 'cleared' },
+      ]);
+      expect(views(pair, 'status', 'wins', 'winner')).toEqual(
+        Array(2).fill(matchPoint ? ['over', [2, 3], 1] : ['between', [0, 1], null]),
+      );
+    });
   });
 
   it('calls two claims that cross a draw on both screens', () => {
     const pair = createPair({ latency: [5, 5] });
     for (const side of pair.sides) side.session.setAway(true);
     pair.runUntil(() => bothBetween(pair));
-    pair.run(6);
     expect(results(pair)).toEqual([
       { winner: null, reason: 'draw' },
       { winner: null, reason: 'draw' },
     ]);
+  });
+
+  it('never claims after its own finish, and asks for a kick once the answer is 300 ticks overdue', () => {
+    const pair = createPair({ latency: [5, 5] });
+    setBoard(pair, 0, ONE_DROP_CLEAR);
+    pair.sides[0].pilot = dropAt(pair, 5);
+    pair.sides[1].gone = true;
+    pair.runUntil(() => pair.sides[0].session.view.wantsKick, 2000);
+    // Nothing is ever heard from seat 1, so the silence runs out on tick 480 and the kick 300 later.
+    expect(pair.now()).toBe(480 + 299);
+    expect(views(pair, 'status', 'result')[0]).toEqual(['deciding', null]);
+    expect(pair.sides[0].sent.filter(({ message }) => !(message instanceof Uint8Array))).toEqual([]);
+  });
+
+  it('asks for a kick when a claim goes 300 ticks without an answer', () => {
+    const pair = createPair({ latency: [5, 5] });
+    pair.sides[1].gone = true;
+    pair.runUntil(() => pair.sides[0].session.view.status === 'deciding', 1000);
+    const claimedAt = pair.now();
+    pair.run(298);
+    expect(pair.sides[0].session.view.wantsKick).toBe(false);
+    pair.run(1);
+    expect(pair.sides[0].session.view.wantsKick).toBe(true);
+    expect([claimedAt, pair.sides[0].session.view.status]).toEqual([480, 'deciding']);
+  });
+
+  it('asks for a kick when the next game is not asked for within 300 ticks of a claim win', () => {
+    const pair = createPair({ latency: [5, 5] });
+    pair.sides[1].session.setAway(true);
+    pair.runUntil(() => bothDecided(pair), 1000);
+    pair.sides[1].gone = true;
+    pair.run(400);
+    // Waiting on the local player is nobody's fault.
+    expect(pair.sides[0].session.view.wantsKick).toBe(false);
+    pair.sides[0].session.readyForNext();
+    pair.run(299);
+    expect(pair.sides[0].session.view.wantsKick).toBe(false);
+    pair.run(1);
+    expect(pair.sides[0].session.view.wantsKick).toBe(true);
   });
 
   it('gives the game and the match to the side whose opponent left', () => {

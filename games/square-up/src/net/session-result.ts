@@ -1,15 +1,15 @@
 /**
  * How one online game is decided, the same on both screens from the same facts. Each side sends
  * at most these per game: its finish (its board cleared or topped out), a yield (it heard the
- * other's finish while playing and froze), and a claim (the other side went away or silent).
+ * other's finish while playing and froze), a claim (it had sent nothing, and the other side went
+ * away or silent), and a concede (it was claimed against before it had sent anything).
  *
- * - One side claimed and nothing at all came from the other: the claim wins.
- * - Otherwise both sides must have said something. A claim from a side with no finish or yield
- *   stands as a yield, because it crossed the other's finish and both drop it.
+ * - A claim answered by a concede wins for the claimer. Two claims that cross are a draw.
+ * - A claim answered by a finish is dropped: the claimer yields, and the finish decides.
  * - A finish against a yield: a clear wins for the finisher, a top-out loses for them.
  * - Two finishes within `DRAW_WINDOW_TICKS` are a draw; otherwise a clear beats a top-out, the
  *   earlier of two clears wins, and the later of two top-outs wins.
- * - Neither side finished (two claims crossed): a draw.
+ * - Anything else is not decided yet; in particular a claim with no answer is not a result.
  */
 import type { GameResult, OnlineSeat } from './contracts.ts';
 import type { ClaimReason } from './messages.ts';
@@ -25,19 +25,20 @@ export interface SideFacts {
   finish: FinishFact | null;
   yielded: boolean;
   claim: ClaimReason | null;
+  conceded: boolean;
 }
 
 /** A side that has said nothing yet this game. */
-export const NO_FACTS: SideFacts = { finish: null, yielded: false, claim: null };
+export const NO_FACTS: SideFacts = { finish: null, yielded: false, claim: null, conceded: false };
 
 /** Two finishes at most this many ticks apart are a draw. */
 export const DRAW_WINDOW_TICKS = 120;
 
 const DRAW: GameResult = { winner: null, reason: 'draw' };
 
-/** True once the side has sent anything that ends its part in the game. */
+/** True once the side has sent anything about this game, so it may no longer claim or concede. */
 export function hasSpoken(side: SideFacts): boolean {
-  return side.finish !== null || side.yielded || side.claim !== null;
+  return side.finish !== null || side.yielded || side.claim !== null || side.conceded;
 }
 
 function other(seat: OnlineSeat): OnlineSeat {
@@ -61,22 +62,26 @@ function twoFinishes(first: FinishFact, second: FinishFact): GameResult {
   return { winner: firstIsEarlier ? 1 : 0, reason: 'toppedOut' };
 }
 
-/**
- * The result of the game from what both seats have sent, indexed by seat, or null while it is
- * not decided yet. A claim win can later give way to a finish or yield that crossed it.
- */
-export function decideGame(facts: readonly [SideFacts, SideFacts]): GameResult | null {
-  const [seat0, seat1] = facts;
-  const spoke0 = hasSpoken(seat0);
-  const spoke1 = hasSpoken(seat1);
-  if (spoke0 !== spoke1) {
-    const speaker: OnlineSeat = spoke0 ? 0 : 1;
-    const claim = facts[speaker].claim;
-    return claim ? { winner: speaker, reason: claim } : null;
-  }
-  if (!spoke0) return null;
+/** A claim that stands: answered by a concede, or crossed by the other side's claim. */
+function claimResult([seat0, seat1]: readonly [SideFacts, SideFacts]): GameResult | null {
+  if (seat0.claim && seat1.conceded) return { winner: 0, reason: seat0.claim };
+  if (seat1.claim && seat0.conceded) return { winner: 1, reason: seat1.claim };
+  if (seat0.claim && seat1.claim) return DRAW;
+  return null;
+}
+
+/** The result once both sides have finished or yielded, or null before. */
+function boardResult([seat0, seat1]: readonly [SideFacts, SideFacts]): GameResult | null {
+  const done0 = seat0.finish !== null || seat0.yielded;
+  const done1 = seat1.finish !== null || seat1.yielded;
+  if (!done0 || !done1) return null;
   if (seat0.finish && seat1.finish) return twoFinishes(seat0.finish, seat1.finish);
   if (seat0.finish) return finishAgainstYield(0, seat0.finish.outcome);
   if (seat1.finish) return finishAgainstYield(1, seat1.finish.outcome);
   return DRAW;
+}
+
+/** The result of the game from what both seats have sent, indexed by seat, or null while it is open. */
+export function decideGame(facts: readonly [SideFacts, SideFacts]): GameResult | null {
+  return claimResult(facts) ?? boardResult(facts);
 }
