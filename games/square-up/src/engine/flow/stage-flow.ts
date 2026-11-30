@@ -7,7 +7,7 @@ import { type FlowState, showMenuScene, showPlayScene } from './flow-state.ts';
 
 /** Puts `stage`'s match, seats and panel in place and queues its scene. */
 export function showStage(state: FlowState, stage: StageName): void {
-  const staged = stagedPanel(stage);
+  const staged = stagedPanel(stage, state.touch);
   if (staged.scene === 'play') showPlayScene(state);
   else showMenuScene(state, true);
   state.match = stagedMatch(stage, state.events);
