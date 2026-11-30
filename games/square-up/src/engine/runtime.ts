@@ -1,7 +1,7 @@
 /**
  * The state the scenes share and the only place logic ticks. `Runtime` owns the event log, the
  * fixed step, the current scene and panel, the match and the save. Each tick it reads input,
- * moves the solo flow along (title, difficulty, tutorial, play, pause, results, settings) and
+ * moves the flow along (title, difficulty, tutorial, solo or versus play, pause, results) and
  * hands the tick's events to the run's stats and the audio. It never imports Phaser: it asks for
  * scene switches through `startScene`, and scenes call `entered` once they are built, so the flow
  * runs in Vitest. The pieces of the flow are plain functions in `flow/`.
@@ -18,13 +18,14 @@ import { boardSetupFor } from './flow/board-setups.ts';
 import { clearPlay, createFlowState, type FlowEffect, type FlowState, settingsOf } from './flow/flow-state.ts';
 import { followRoute } from './flow/follow.ts';
 import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
+import { playLaunchFor, startPlay } from './flow/launch.ts';
 import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
-import { readMenuKeys, readSeatIntent } from './flow/read-input.ts';
-import { pauseRun, startRun, tickRun } from './flow/run-flow.ts';
+import { tickPlay } from './flow/play-tick.ts';
+import { readMenuKeys } from './flow/read-input.ts';
+import { pauseRun } from './flow/run-flow.ts';
 import { countEvents } from './flow/run-stats.ts';
 import { SaveQueue } from './flow/save-queue.ts';
 import { mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
-import { tickTutorial } from './flow/tutorial-flow.ts';
 import { input } from './input.ts';
 import type { Panel } from './panels.ts';
 import type { SeatInfo } from './seats.ts';
@@ -52,8 +53,10 @@ export interface RuntimeOptions {
   audio: AudioPort;
   /** Stops the running scenes and starts `scene`. Phaser does the switch; the runtime only asks for it. */
   startScene(scene: SceneKey): void;
-  /** The page's query string (`location.search`), read for `?stage=` and `?setup=`. Empty when there is none. */
+  /** The page's query string (`location.search`) with `?stage=`, `?setup=` and `?mode=`; empty when there is none. */
   search?: string;
+  /** True when the device shows touch controls, so the title leaves out versus on one keyboard. */
+  touch?: boolean;
   /** Restyles anything outside the scenes (the touch controls) after the palette or motion setting changed. */
   restyle?(settings: Settings): void;
 }
@@ -95,8 +98,9 @@ export class Runtime {
     this.restyle = options.restyle ?? (() => {});
     this.search = options.search ?? '';
     this.log = createLogger(options.ctx.manifest.id);
-    const setup = boardSetupFor(options.ctx.params, this.search, this.log);
-    this.flow = createFlowState(this.events, options.ctx.params.seed, setup, options.save);
+    const { ctx, save, touch = false } = options;
+    const setup = boardSetupFor(ctx.params, this.search, this.log);
+    this.flow = createFlowState({ events: this.events, seed: ctx.params.seed, setup, save, touch });
     this.saves = new SaveQueue(
       options.saves,
       {
@@ -137,12 +141,12 @@ export class Runtime {
     return this.saves.saving;
   }
 
-  /** Leaves boot for the `?stage=` screen, a run at the saved difficulty for `?scene=play`, or the title. */
+  /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, or the title. */
   start(): void {
     this.stage = stageFor(this.ctx.params, this.search, this.log);
     this.audio.setMuted(mutedFor(this.settings));
     if (this.stage) this.showStage(this.stage);
-    else if (this.ctx.params.scene === 'play') startRun(this.flow, this.settings.difficulty);
+    else if (this.ctx.params.scene === 'play') startPlay(this.flow, playLaunchFor(this.search, this.log));
     else openMenu(this.flow, 'title');
     this.applyEffects();
   }
@@ -226,10 +230,7 @@ export class Runtime {
     this.queuedPress = null;
     if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
     else if (this.scene === 'menu') followRoute(flow, navigate(flow, moves));
-    else if (this.scene !== 'play') return;
-    else if (flow.tutorial) tickTutorial(flow, moves.back || moves.confirm, readSeatIntent);
-    else if (flow.panel) followRoute(flow, navigate(flow, moves));
-    else tickRun(flow, moves.back, readSeatIntent);
+    else if (this.scene === 'play') tickPlay(flow, moves);
   }
 
   /** Carries out what the flow asked for since the last call, in order. */
@@ -286,15 +287,7 @@ export class Runtime {
 /** Engine event types, which the audio and views skip. */
 const ENGINE_EVENT_TYPES: ReadonlySet<string> = new Set(['scene.started', 'save.written', 'save.failed']);
 
-function isEngineEvent(event: RuntimeEvent): event is EngineEvent {
-  return ENGINE_EVENT_TYPES.has(event.type);
-}
-
 /** The events the logic emitted, in order, leaving out the ones the engine added. */
 export function gameEvents(events: readonly RuntimeEvent[]): GameEvent[] {
-  const logic: GameEvent[] = [];
-  for (const event of events) {
-    if (!isEngineEvent(event)) logic.push(event);
-  }
-  return logic;
+  return events.filter((event): event is GameEvent => !ENGINE_EVENT_TYPES.has(event.type));
 }

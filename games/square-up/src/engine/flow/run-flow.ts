@@ -57,9 +57,10 @@ export function tickRun(state: FlowState, pause: boolean, intent: () => Intent):
   if (ending) showResult(state, run, match, ending);
 }
 
-/** Opens the pause panel when a run's match is playing; otherwise nothing happens. */
+/** Opens the pause panel when a solo run's or versus match is playing; otherwise nothing happens. */
 export function pauseRun(state: FlowState): void {
-  if (state.run && !state.panel && state.match?.status === 'playing') state.panel = panels.pausePanel();
+  const inPlay = state.run !== null || state.versus !== null;
+  if (inPlay && !state.panel && state.match?.status === 'playing') state.panel = panels.pausePanel();
 }
 
 /** Closes the pause panel. */

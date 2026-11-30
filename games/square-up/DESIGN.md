@@ -6,43 +6,48 @@ A falling-pair colour-matching puzzle drawn as 1990s flat shapes. The board star
 
 Steer and turn the falling pair, lock it, and lines of four or more of one colour (triangles and squares alike) clear. Squares left unsupported fall, which can clear more lines: a chain. Clear every triangle to finish the level; the next level has more. The run ends when a new pair has no room to appear.
 
+Versus puts two boards side by side, against the cpu or two people on one keyboard. A move that clears two or more lines sends junk squares to the other board, which drop after that player's next move. The first to clear their board wins the game (a top-out hands it to the other seat; both on one tick is a draw, which replays); first to 3 games takes the match.
+
 ## Rules
 
 The exact values (board 8 by 16, speeds, lock timing, clear and fall delays, scoring, junk, board generation, seeds) are in "Rules, settled" in `plans/sprint-square-up.md` and pinned by the tests in `src/logic/`. Two paces: Classic locks on the gravity tick; Modern adds hard drop and a 15-tick lock delay capped at 30 grounded ticks.
 
 ## Controls
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| move | Left / Right, A / D | d-pad |
-| fall faster | Down, S | d-pad down |
-| hard drop (Modern) | Up, W | d-pad up |
-| turn right / left | X or K / Z or J | pink / yellow button |
-| confirm | Enter, Space, or a turn button | a turn button |
-| pause | Escape, P | |
+| Action | Main keys | Alt keys | Touch |
+| --- | --- | --- | --- |
+| move | Left / Right | A / D | d-pad |
+| fall faster | Down | S | d-pad down |
+| hard drop (Modern) | Up | W | d-pad up |
+| turn right / left | X or L / Z or K | G / F | pink / yellow button |
+| confirm | Enter, Space, or a turn button | | a turn button |
+| pause | Escape, P | | |
+
+Solo, the menus and versus cpu read both key sets. Versus on one device gives the alt keys (W A S D, F and G) to player 1 on the left board and the main keys (arrows, Z X or K L) to player 2 on the right; Enter, Space, Escape and P are shared.
 
 ## Flow
 
-Title (solo, settings) → Solo opens the first-board tutorial until it has been seen, then the difficulty pick (six rungs, cursor on the saved pick, best score as a hint) → a run. Menus take up and down (held: once, again after 16 ticks, then every 6), left and right to cycle a setting, confirm or a turn button to choose, pause or Escape to go back to the title. A tap on an item moves the cursor there and confirms.
+Title (solo, versus cpu, versus, settings; "versus" is left out on a touch device) → Solo opens the first-board tutorial until it has been seen, then the difficulty pick (six rungs, cursor on the saved pick, best score as a hint) → a run. Menus take up and down (held: once, again after 16 ticks, then every 6), left and right to cycle a setting, confirm or a turn button to choose, pause or Escape to go back to the title. A tap on an item moves the cursor there and confirms.
 
 - Run: pause or the round pause button opens resume, retry, quit, and stops ticks, sounds and the run clock; a hidden tab pauses too. A cleared board shows the level panel 40 ticks later (triangles, best chain, time; confirm for the next level, score kept). A top-out shows game over 60 ticks later (score, level, best chain, time, "new best" when a score above zero beats the saved one, otherwise the saved best), recorded once per run; retry gets a new board.
 - Tutorial: three steps (move and turn, line up four, set off a chain) on fixed boards, with the prompt in a strip above the board. Enter, Space, Escape or a tap on skip ends it; finishing or skipping saves it as seen and opens the difficulty pick. Settings can show it again.
+- Versus cpu and versus each open one setup panel: for cpu "your level" (the six names; the cpu plays at your level, so its skill is the only lever), "cpu skill" (1 to 5) and "even it out" (on by default); for versus, "player 1" and "player 2" levels and even it out; then start and back. Picks last for the session and are never saved, and versus records no bests. The match is first to 3 at the saved pace. 60 ticks after a game ends the result panel names the winner ("you win", "cpu wins", "player 2 wins", "draw"), the games as "2 - 1", and with even it out each seat's level for the next game when the winner moved one step up; confirm starts the next game on new boards. On the third win the match-over panel offers rematch (0 to 0, a new seed, the starting levels), change setup and title. Pause stops both seats; its retry is a rematch.
 - Settings: pace, ghost, music (track a, track b, off), sound, reduced motion, high contrast, show tutorial. Each change saves at once; a palette or motion change rebuilds the screen. Music plays in a run or the tutorial and stops on the menus.
 
 Panels are plain data from `src/engine/panels.ts`; bests come from `src/logic/best.ts`.
 
 ## Scenes and launch parameters
 
-- `menu`: the kit with the title, difficulty or settings panel. `play`: the board, kit and HUD, with the pause, results or tutorial panel over it.
-- `?scene=play` starts a run at the saved difficulty, skipping the title.
-- `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen screen for captures: `kit`, `clearing`, and the panels `title`, `difficulty`, `settings`, `paused`, `levelClear`, `gameOver`. Stages live in `src/engine/capture-stages.ts`; they are never stepped or saved and ignore input.
-- `?setup=<name>` (same gate) swaps a new run's first board and pair for a small one, so scenarios reach an ending fast: `oneTriangle` (drop the pink pair to clear the level) and `nearFull` (a pair dropped straight down tops out; moved two columns left first, it clears two triangles and scores). The run is real: it ticks, scores and saves bests. Setups live in `src/engine/flow/board-setups.ts`.
+- `menu`: the kit with the title, difficulty, versus setup or settings panel. `play`: the board, kit and HUD, with the pause, results or tutorial panel over it.
+- `?scene=play` starts a run at the saved difficulty, skipping the title. Add `&mode=cpu` or `&mode=local` for a versus match with the session's (first: default) picks, and `&skill=1..5` for the cpu's skill (default 3). An unknown mode or skill is warned about and ignored.
+- `?stage=<name>` (with `?debug=1` or in test mode) shows a frozen screen for captures: `kit`, `clearing`, `versus` (you against the cpu at 2 games to 1 with three junk squares incoming), and the panels `title`, `difficulty`, `settings`, `paused`, `levelClear`, `gameOver`. Stages live in `src/engine/capture-stages.ts`; they are never stepped or saved and ignore input.
+- `?setup=<name>` (same gate) swaps a new run's first board and pair for a small one, so scenarios reach an ending fast: `oneTriangle` (drop the pink pair to clear the level) and `nearFull` (a pair dropped straight down tops out; moved two columns left first, it clears two triangles and scores). The run is real: it ticks, scores and saves bests. In versus it shapes seat 0's board in every game, so `oneTriangle` wins a game and `nearFull` loses one. Setups live in `src/engine/flow/board-setups.ts`.
 
 ## Structure
 
 - `src/logic/`: the rules. `playfield.ts` is one player's board and its per-tick phases, `active.ts` steers the falling pair, `settle.ts` runs what follows a lock (clear, fall, chain, junk), `replica.ts` advances a board from move records for online play, `match.ts` holds the seats and results. `hash.ts` gives the hash that smoke and replicas compare.
 - `src/engine/runtime.ts`: the only place logic ticks; reads input, runs the flow and carries out its effects (save writes, audio, scene switches). No Phaser import.
-- `src/engine/flow/`: the solo flow as plain functions over a `FlowState`: menus and routes, the run, the tutorial, settings, run stats, key repeat and the save queue.
+- `src/engine/flow/`: the flow as plain functions over a `FlowState`: menus and routes, the solo run, the versus match (`versus-flow.ts`, `versus-run.ts`, picks in `versus-setup.ts`, panels in `versus-panels.ts`, per-seat intents from keys or the bot in `seat-intents.ts`), the launch params, the tutorial, settings, run stats, key repeat and the save queue.
 - `src/engine/layout.ts`: board, HUD and next-pair rectangles for a viewport; pure.
 - `src/engine/view/`: `playfield-view.ts` draws a board from its state and animates it from events (`cell-motion.ts` holds the slide and squash state, `fx.ts` and `particles.ts` the callout, pops, confetti and shake); `kit-view.ts` and `kit-shapes.ts` draw the background, `hud.ts` the numbers, next pair and key legend; `touch-skin.ts` restyles the shared touch controls.
 - `src/engine/audio/`: effects and two music tracks synthesized with WebAudio; no audio files.
@@ -53,4 +58,4 @@ Flat vector only: ink outlines, hard shadows, no gradients or glows. Colours com
 
 ## Scenarios
 
-`kit-stage` (the staged board stays frozen), `title-to-play` (title, solo, Chill, a pair falling), `pause-resume` (ticks stop while paused), `level-clear` (`?setup=oneTriangle`, panel, next level), `game-over-best` (`?setup=nearFull`, game over, result saved, no "new best" for a zero score), `settings-persist` (a pace change is saved). `scenarios/kit.ts` holds shared presets. Smoke pins the board hash of a scripted 300-tick `?scene=play` run across browsers and walks title to play by touch on the phone.
+`kit-stage` (the staged board stays frozen), `title-to-play` (title, solo, Chill, a pair falling), `pause-resume` (ticks stop while paused), `level-clear` (`?setup=oneTriangle`, panel, next level), `game-over-best` (`?setup=nearFull`, game over, result saved, no "new best" for a zero score), `settings-persist` (a pace change is saved), `versus-cpu-game` (`?mode=cpu&setup=oneTriangle`: the drop wins game one, confirm starts game two), `versus-local-keys` (W A S D move seat 0 only), `title-to-versus` (title, versus cpu, start, two boards falling). `scenarios/kit.ts` holds shared presets. Smoke pins the board hash of a scripted 300-tick `?scene=play` run, and both boards' hashes of the same script with `&mode=cpu`, across browsers and walks title to play by touch on the phone.

@@ -52,6 +52,8 @@ interface HarnessOptions {
   search?: string;
   /** `?scene=play` starts a run at the saved difficulty. */
   scene?: string | null;
+  /** The device shows touch controls. */
+  touch?: boolean;
 }
 
 interface Harness {
@@ -61,7 +63,10 @@ interface Harness {
   restyled: Settings[];
 }
 
-function boot(saves: SaveStore<SaveData>, { save = null, search = '', scene = null }: HarnessOptions = {}): Harness {
+function boot(
+  saves: SaveStore<SaveData>,
+  { save = null, search = '', scene = null, touch = false }: HarnessOptions = {},
+): Harness {
   const gameErrors: string[] = [];
   const restyled: Settings[] = [];
   const ctx = {
@@ -78,6 +83,7 @@ function boot(saves: SaveStore<SaveData>, { save = null, search = '', scene = nu
     save,
     audio: port,
     search,
+    touch,
     startScene,
     restyle: (s) => restyled.push(s),
   });
@@ -117,9 +123,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   configureLogging(() => {});
-  for (const action of ['left', 'right', 'up', 'down', 'rotateCw', 'rotateCcw', 'confirm', 'pause'] as const) {
-    input.inject(action, false);
-  }
+  for (const action of input.actions) input.inject(action, false);
 });
 
 describe('the title', () => {
@@ -130,6 +134,13 @@ describe('the title', () => {
     expect(selected(rt)).toBe('solo');
     expect(rt.match).toBeNull();
     expect(audio.tracks).toEqual([null]);
+  });
+
+  it('lists solo, versus cpu, versus and settings, and leaves out versus on a touch device', async () => {
+    const { rt } = boot(await realStore());
+    expect(rt.panel?.items.map((item) => item.label)).toEqual(['solo', 'versus cpu', 'versus', 'settings']);
+    const phone = boot(await realStore(), { touch: true }).rt;
+    expect(phone.panel?.items.map((item) => item.label)).toEqual(['solo', 'versus cpu', 'settings']);
   });
 
   it('sends Solo to the tutorial until it has been seen', async () => {
@@ -152,7 +163,7 @@ describe('the title', () => {
 
   it('opens an item on a tap, on the next tick, and refuses an index that is not there', async () => {
     const { rt } = boot(await realStore());
-    rt.press(1);
+    rt.press(3);
     expect(rt.panel?.id).toBe('title');
     rt.step.advance(1);
     expect(rt.panel?.id).toBe('settings');
@@ -358,7 +369,7 @@ describe('settings', () => {
   async function openSettings(save: SaveData | null = null) {
     const saves = await realStore();
     const harness = boot(saves, { save });
-    tap(harness.rt, 'down');
+    tap(harness.rt, 'up');
     tap(harness.rt, 'confirm');
     expect(harness.rt.panel?.id).toBe('settings');
     return { ...harness, saves };
@@ -418,7 +429,7 @@ describe('settings', () => {
     select(rt, 'back');
     tap(rt, 'confirm');
     expect(rt.panel?.id).toBe('title');
-    tap(rt, 'down');
+    tap(rt, 'up');
     tap(rt, 'confirm');
     tap(rt, 'pause');
     expect(rt.panel?.id).toBe('title');
@@ -479,7 +490,7 @@ describe('the tutorial', () => {
 
   it('can be shown again from settings', async () => {
     const { rt } = boot(await realStore(), { save: SEEN });
-    tap(rt, 'down');
+    tap(rt, 'up');
     tap(rt, 'confirm');
     for (let moves = 0; selected(rt) !== 'tutorial' && moves < 8; moves++) tap(rt, 'down');
     tap(rt, 'confirm');
@@ -524,5 +535,242 @@ describe('a scripted run from ?scene=play', () => {
     const seat = rt.match?.seats[0];
     expect(rt.match?.tick).toBe(300);
     expect(seat && hashPlayfield(seat)).toBe(SCRIPTED_RUN_HASH);
+  });
+});
+
+describe('versus', () => {
+  /** Holds down on seat 0 until the game ends; with `?setup=oneTriangle` seat 0 clears and wins. */
+  function finishGame(rt: Runtime): void {
+    input.inject('down', true);
+    for (let ticks = 0; rt.match?.status === 'playing' && ticks < 200; ticks++) rt.step.advance(1);
+    input.inject('down', false);
+    expect(rt.match?.status).not.toBe('playing');
+  }
+
+  /** Finishes the game and waits out the delay before its panel. */
+  function finishGameToPanel(rt: Runtime): void {
+    finishGame(rt);
+    rt.step.advance(60);
+  }
+
+  /** A versus match straight from `?scene=play`; by default against the cpu on the one-triangle board. */
+  const launch = async (search = '?mode=cpu&setup=oneTriangle') =>
+    boot(await realStore(), { save: SEEN, scene: 'play', search }).rt;
+  const columns = (rt: Runtime) => rt.match?.seats.map((seat) => seat.active?.placement.col);
+  const hashes = (rt: Runtime) => rt.match?.seats.map(hashPlayfield);
+  const rows = (rt: Runtime) => rt.panel?.items.map((item) => [item.label, item.value]);
+  const cpuLocks = (rt: Runtime) => rt.events.all().filter((e) => e.type === 'piece.locked' && e.seat === 1).length;
+
+  it('opens the cpu setup from the title with your difficulty, cpu skill, even it out, start and back', async () => {
+    const save = { ...SEEN, settings: { ...SEEN.settings, difficulty: 'fly' as const } };
+    const { rt, audio } = boot(await realStore(), { save });
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    expect(rt.scene).toBe('menu');
+    expect(rt.panel?.id).toBe('versusSetup');
+    expect(rows(rt)).toEqual([
+      ['your level', 'fly'],
+      ['cpu skill', '3'],
+      ['even it out', 'on'],
+      ['start', undefined],
+      ['back', undefined],
+    ]);
+    expect(audio.tracks.at(-1)).toBeNull();
+  });
+
+  it('cycles each value with left and right, and goes back to the title', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN });
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    tap(rt, 'right');
+    tap(rt, 'down');
+    tap(rt, 'left');
+    tap(rt, 'down');
+    tap(rt, 'right');
+    expect(rows(rt)?.slice(0, 3)).toEqual([
+      ['your level', 'fresh'],
+      ['cpu skill', '2'],
+      ['even it out', 'off'],
+    ]);
+    expect(rt.panel?.cursor).toBe(2);
+    tap(rt, 'pause');
+    expect(rt.panel?.id).toBe('title');
+  });
+
+  it('sets up local versus with a level per player, and keeps the picks for the session unsaved', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN });
+    tap(rt, 'down');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    tap(rt, 'down');
+    tap(rt, 'right');
+    expect(rows(rt)?.slice(0, 3)).toEqual([
+      ['player 1', 'chill'],
+      ['player 2', 'fresh'],
+      ['even it out', 'on'],
+    ]);
+    tap(rt, 'pause');
+    tap(rt, 'down');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    expect(rows(rt)?.[1]).toEqual(['player 2', 'fresh']);
+    expect(eventsOf(rt, 'save.written')).toHaveLength(0);
+  });
+
+  it('starts a first-to-3 match against the cpu at the picked difficulty and the saved pace', async () => {
+    const save = { ...SEEN, settings: { ...SEEN.settings, pace: 'modern' as const } };
+    const { rt, audio } = boot(await realStore(), { save });
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    tap(rt, 'right');
+    for (let moves = 0; selected(rt) !== 'start' && moves < 5; moves++) tap(rt, 'down');
+    tap(rt, 'confirm');
+
+    expect(rt.scene).toBe('play');
+    expect(rt.panel).toBeNull();
+    expect(rt.match?.config).toMatchObject({ mode: 'versus', winsNeeded: 3, evenItOut: true, pace: 'modern' });
+    expect(rt.match?.handicaps).toEqual([
+      { level: 4, speed: 'low' },
+      { level: 4, speed: 'low' },
+    ]);
+    expect(rt.seats).toEqual([
+      { name: 'you', kind: 'human' },
+      { name: 'cpu', kind: 'cpu' },
+    ]);
+    expect(audio.tracks.at(-1)).toBe('a');
+  });
+
+  it('lets the cpu seat lock pieces with no input', async () => {
+    const rt = await launch('?mode=cpu&skill=5');
+    rt.step.advance(300);
+    expect(cpuLocks(rt)).toBeGreaterThan(0);
+  });
+
+  it('gives the alt keys to seat 0 and the main keys to seat 1 on one keyboard', async () => {
+    const rt = await launch('?mode=local');
+    expect(rt.seats.map((seat) => seat.name)).toEqual(['player 1', 'player 2']);
+    expect(columns(rt)).toEqual([3, 3]);
+    tap(rt, 'altLeft');
+    expect(columns(rt)).toEqual([2, 3]);
+    tap(rt, 'right');
+    expect(columns(rt)).toEqual([2, 4]);
+  });
+
+  it('lets either key set steer the pair in solo', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play' });
+    tap(rt, 'altLeft');
+    tap(rt, 'left');
+    expect(columns(rt)).toEqual([1]);
+  });
+
+  it('shows the result 60 ticks after a game ends, and confirm starts the next game on new boards', async () => {
+    const rt = await launch();
+    const firstBoard = rt.match?.seats[1]?.config.boardSeed;
+    finishGame(rt);
+    expect(rt.match?.wins).toEqual([1, 0]);
+    rt.step.advance(59);
+    expect(rt.panel).toBeNull();
+    rt.step.advance(1);
+    expect(rt.panel).toMatchObject({ id: 'gameResult', title: 'you win' });
+    expect(rt.panel?.stats[0]).toEqual({ label: 'games', value: '1 - 0' });
+
+    tap(rt, 'confirm');
+    expect(rt.panel).toBeNull();
+    expect(rt.match).toMatchObject({ status: 'playing', game: 1, wins: [1, 0] });
+    expect(rt.match?.seats[1]?.config.boardSeed).not.toBe(firstBoard);
+  });
+
+  it("raises the winner's level one step with even it out on, and leaves it with it off", async () => {
+    const on = await launch();
+    finishGameToPanel(on);
+    expect(on.panel?.stats).toEqual([
+      { label: 'games', value: '1 - 0' },
+      { label: 'you next', value: 'level 4, low' },
+      { label: 'cpu next', value: 'level 1, low' },
+    ]);
+    tap(on, 'confirm');
+    expect(on.match?.handicaps).toEqual([
+      { level: 4, speed: 'low' },
+      { level: 1, speed: 'low' },
+    ]);
+
+    // From the title: versus cpu, even it out off, start.
+    const off = boot(await realStore(), { save: SEEN, search: '?setup=oneTriangle' }).rt;
+    tap(off, 'down');
+    tap(off, 'confirm');
+    tap(off, 'down');
+    tap(off, 'down');
+    tap(off, 'right');
+    tap(off, 'down');
+    tap(off, 'confirm');
+    finishGameToPanel(off);
+    expect(off.panel?.stats).toEqual([{ label: 'games', value: '1 - 0' }]);
+    tap(off, 'confirm');
+    expect(off.match?.handicaps).toEqual([
+      { level: 1, speed: 'low' },
+      { level: 1, speed: 'low' },
+    ]);
+  });
+
+  it('shows match over on the third win, and a rematch starts at 0 to 0 on a new seed at the starting levels', async () => {
+    const rt = await launch();
+    const firstSeed = rt.match?.config.seed;
+    for (let game = 0; game < 2; game++) {
+      finishGameToPanel(rt);
+      expect(rt.panel?.id).toBe('gameResult');
+      tap(rt, 'confirm');
+    }
+    finishGameToPanel(rt);
+    expect(rt.match).toMatchObject({ status: 'over', winner: 0, wins: [3, 0] });
+    expect(rt.panel).toMatchObject({ id: 'matchOver', title: 'you win the match' });
+    expect(rt.panel?.items.map((item) => item.label)).toEqual(['rematch', 'change setup', 'title']);
+
+    tap(rt, 'confirm');
+    expect(rt.panel).toBeNull();
+    expect(rt.match).toMatchObject({ status: 'playing', game: 0, wins: [0, 0] });
+    expect(rt.match?.config.seed).not.toBe(firstSeed);
+    expect(rt.match?.handicaps).toEqual([
+      { level: 1, speed: 'low' },
+      { level: 1, speed: 'low' },
+    ]);
+  });
+
+  it('stops both seats while paused', async () => {
+    const rt = await launch('?mode=cpu&skill=5');
+    rt.step.advance(30);
+    tap(rt, 'pause');
+    expect(rt.panel?.id).toBe('pause');
+    const before = hashes(rt);
+    const ticks = rt.match?.seats.map((seat) => seat.tick);
+    rt.step.advance(120);
+    expect(rt.match?.seats.map((seat) => seat.tick)).toEqual(ticks);
+    expect(hashes(rt)).toEqual(before);
+    tap(rt, 'pause');
+    expect(rt.match?.seats.map((seat) => seat.tick)).toEqual(ticks?.map((tick) => tick + 1));
+  });
+
+  it('never writes a best score', async () => {
+    const rt = await launch();
+    finishGameToPanel(rt);
+    await settled(rt);
+    expect(eventsOf(rt, 'save.written')).toHaveLength(0);
+    expect(rt.save?.solo.best).toEqual({});
+  });
+
+  it('reaches the same hashes on both seats from the same seed and input', async () => {
+    const play = async () => {
+      const rt = await launch('?mode=cpu');
+      hold(rt, 'left', 20);
+      hold(rt, 'down', 40);
+      tap(rt, 'rotateCw');
+      hold(rt, 'right', 30);
+      rt.step.advance(208);
+      return rt;
+    };
+    const first = await play();
+    const second = await play();
+    expect(first.match?.tick).toBe(300);
+    expect(cpuLocks(first)).toBeGreaterThan(0);
+    expect(hashes(second)).toEqual(hashes(first));
   });
 });

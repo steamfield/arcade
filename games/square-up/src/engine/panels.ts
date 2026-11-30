@@ -7,9 +7,20 @@ import type { RunResult } from '../logic/best.ts';
 import { DIFFICULTIES, type DifficultyId } from '../logic/difficulty.ts';
 import type { Best, SaveData, Settings } from '../logic/save.ts';
 import type { TutorialStep } from '../logic/tutorial.ts';
+import type { VersusKind } from './flow/versus-setup.ts';
 
 /** Which panel this is; a scene picks its layout from it. */
-export type PanelId = 'title' | 'difficulty' | 'settings' | 'pause' | 'levelClear' | 'gameOver' | 'tutorial';
+export type PanelId =
+  | 'title'
+  | 'difficulty'
+  | 'settings'
+  | 'pause'
+  | 'levelClear'
+  | 'gameOver'
+  | 'tutorial'
+  | 'versusSetup'
+  | 'gameResult'
+  | 'matchOver';
 
 /** One selectable row. */
 export interface PanelItem {
@@ -50,6 +61,13 @@ export type PanelAction =
   | { type: 'next' }
   | { type: 'retry' }
   | { type: 'quit' }
+  /** Opens the versus setup panel for that kind of versus. */
+  | { type: 'versus'; kind: VersusKind }
+  | { type: 'startVersus' }
+  | { type: 'nextGame' }
+  | { type: 'rematch' }
+  /** Back to the setup panel of the versus that just ended. */
+  | { type: 'changeSetup' }
   | { type: 'none' };
 
 const TICKS_PER_SECOND = 60;
@@ -91,18 +109,15 @@ function runStats(result: RunResult): PanelStat[] {
   ];
 }
 
-/** The title menu: solo, settings. */
-export function titlePanel(): Panel {
-  return {
-    id: 'title',
-    title: 'square up',
-    stats: [],
-    items: [
-      { id: 'solo', label: 'solo' },
-      { id: 'settings', label: 'settings' },
-    ],
-    cursor: 0,
-  };
+/** The title menu: solo, versus cpu, versus, settings. Versus on one keyboard is left out on a touch device. */
+export function titlePanel(touch: boolean): Panel {
+  const items: PanelItem[] = [
+    { id: 'solo', label: 'solo' },
+    { id: 'versusCpu', label: 'versus cpu' },
+  ];
+  if (!touch) items.push({ id: 'versusLocal', label: 'versus' });
+  items.push({ id: 'settings', label: 'settings' });
+  return { id: 'title', title: 'square up', stats: [], items, cursor: 0 };
 }
 
 /** Six difficulties, each with its level and speed and the saved best; the cursor starts on the saved pick. */
@@ -242,6 +257,18 @@ function confirmAction(panelId: PanelId, itemId: string): PanelAction {
       return { type: 'quit' };
     case 'next':
       return { type: 'next' };
+    case 'versusCpu':
+      return { type: 'versus', kind: 'cpu' };
+    case 'versusLocal':
+      return { type: 'versus', kind: 'local' };
+    case 'start':
+      return { type: 'startVersus' };
+    case 'nextGame':
+      return { type: 'nextGame' };
+    case 'rematch':
+      return { type: 'rematch' };
+    case 'setup':
+      return { type: 'changeSetup' };
     case 'skip':
       return panelId === 'tutorial' ? { type: 'next' } : { type: 'none' };
     default: {
