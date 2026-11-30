@@ -376,6 +376,7 @@ Test cases:
 Demo: from the title, Versus CPU and Versus (this device): two boards, junk flying to the incoming tray, first to 3, difficulty per seat, Even it out, CPU skill 1 to 5.
 Depends on: phase 2
 Scaffold: a0d053b55985fc5202c491b7c7b61e217b99d479
+Tag: square-up-phase-3
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
