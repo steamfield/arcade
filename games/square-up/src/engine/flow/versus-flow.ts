@@ -20,9 +20,11 @@ import { defaultPicks, type VersusKind, type VersusPicks, versusHandicaps, versu
 /** Game wins that take a versus match. */
 export const VERSUS_WINS_NEEDED = 3;
 
-/** The session's picks switched to `kind`, or first picks at the saved difficulty. */
+/** The session's picks switched to `kind` (never a demo), or first picks at the saved difficulty. */
 function picksFor(state: FlowState, kind: VersusKind): VersusPicks {
-  return state.picks ? { ...state.picks, kind } : defaultPicks(kind, settingsOf(state).difficulty);
+  if (!state.picks) return defaultPicks(kind, settingsOf(state).difficulty);
+  const { demo: _demo, ...picks } = state.picks;
+  return { ...picks, kind };
 }
 
 /** Leaves any match and shows the setup panel for `kind` on the menu scene, with the music stopped. */
@@ -72,9 +74,9 @@ export function startVersus(state: FlowState, picks: VersusPicks): void {
 }
 
 /** A versus of `kind` from the session's picks, or first picks at the saved difficulty, as `?mode=` launches it. */
-export function launchVersus(state: FlowState, kind: VersusKind, skill: number | null): void {
+export function launchVersus(state: FlowState, kind: VersusKind, skill: number | null, demo = false): void {
   const picks = picksFor(state, kind);
-  startVersus(state, skill === null ? picks : { ...picks, skill });
+  startVersus(state, { ...picks, skill: skill ?? picks.skill, ...(demo ? { demo } : {}) });
 }
 
 /** A new match at 0 to 0 on a new seed, from the picks the last one started with. */

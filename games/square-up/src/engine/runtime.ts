@@ -209,6 +209,7 @@ export class Runtime {
   /** Makes `data` the current save and starts again from it, as when a save fixture is loaded. */
   loadSave(data: SaveData): void {
     this.flow.save = data;
+    this.flow.picks = null;
     this.start();
   }
 

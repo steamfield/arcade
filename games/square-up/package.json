@@ -45,6 +45,13 @@
           "src/logic/handicap/"
         ]
       }
+    },
+    "attract": {
+      "scenario": "attract-demo",
+      "from": 1050,
+      "to": 1800,
+      "every": 3,
+      "cover": 1680
     }
   }
 }

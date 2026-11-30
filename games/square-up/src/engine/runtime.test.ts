@@ -668,6 +668,14 @@ describe('versus', () => {
     expect(cpuLocks(rt)).toBeGreaterThan(0);
   });
 
+  it('puts the cpu on both boards for ?mode=demo, so seat 0 steers its pieces with no input', async () => {
+    const rt = await launch('?mode=demo&skill=5');
+    rt.step.advance(600);
+    const seat0 = rt.events.all().flatMap((e) => (e.type === 'move.settled' && e.seat === 0 ? [e.record] : []));
+    expect(seat0.length).toBeGreaterThan(2);
+    expect(seat0.some((record) => record.col !== 3 || record.orientation !== seat0[0]?.orientation)).toBe(true);
+  });
+
   it('gives the alt keys to seat 0 and the main keys to seat 1 on one keyboard', async () => {
     const rt = await launch('?mode=local');
     expect(rt.seats.map((seat) => seat.name)).toEqual(['player 1', 'player 2']);

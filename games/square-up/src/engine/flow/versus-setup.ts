@@ -17,6 +17,8 @@ export interface VersusPicks {
   /** The cpu's skill, 1 (weakest) to `BOT_SKILLS.length`. */
   skill: number;
   evenItOut: boolean;
+  /** Versus cpu with a bot on seat 0 too, at the same skill: the landing page's footage (`?mode=demo`). */
+  demo?: boolean;
 }
 
 /** The setup rows that hold a pick, by item id. */
