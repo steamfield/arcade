@@ -87,7 +87,7 @@ export class BoardFx {
     this.shake.x = 0;
     this.shake.y = 0;
     this.announcedChain = 0;
-    this.callout.hide();
+    this.callout.reset();
     for (const pop of this.pops) {
       pop.age = POP_MS;
       pop.image.setVisible(false);

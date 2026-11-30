@@ -62,6 +62,8 @@ const MIN_SEGMENT_CSS_PX = 8;
 const CARD_METER_WIDTH = 112;
 const CARD_INSET = 14;
 const CARD_LABEL_PX = 13;
+/** The phone row's meter width in board cells, so it holds still while the score's digits change. */
+const ROW_METER_CELLS = 2.5;
 /** The bar's height and the gap above it, as shares of a segment's height. */
 const BAR_SHARE = 0.45;
 const BAR_GAP_SHARE = 0.3;
@@ -73,7 +75,8 @@ const MULTIPLIER_TO_LABEL = 1.25;
 
 /**
  * Where the meter goes under the score: below its label with a gap of at least half the label's
- * height, a fixed width on the card and the score's width in the phone's row.
+ * height. Its width never follows the score text: a fixed width on the card, and a fixed number of
+ * board cells in the phone's row, cut short only where the HUD rectangle ends.
  */
 export function heatPlacementUnder(score: ScoreTexts, context: HeatContext): HeatPlacement {
   const { label, number } = score;
@@ -92,7 +95,7 @@ export function heatPlacementUnder(score: ScoreTexts, context: HeatContext): Hea
   return {
     x: number.x,
     y,
-    width: Math.max(number.width, label.width) * context.fit,
+    width: Math.max(0, Math.min(context.cell * ROW_METER_CELLS, context.right - number.x)),
     segment: Math.max(MIN_SEGMENT_CSS_PX * context.pixelRatio, context.cell * SEGMENT_CELLS),
     textRight: context.right,
     labelPx: labelHeight * 0.8,

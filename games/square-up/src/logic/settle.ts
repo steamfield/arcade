@@ -152,9 +152,10 @@ function finishClearStep(pf: Playfield): void {
 
 /**
  * Ends a resolution once the board is stable with no lines. A move scores its combo, moves the
- * streak when it cleared a triangle, emits `move.settled`, sends junk for two or more lines, and
- * fixes how many queued batches land before the next spawn. Then, with no triangles left, the
- * playfield is cleared. Junk batches do none of the move's part.
+ * streak and restarts its window when it cleared a triangle (emitting `streak.changed` only when
+ * the value moved), emits `move.settled`, sends junk for two or more lines, and fixes how many
+ * queued batches land before the next spawn. Then, with no triangles left, the playfield is
+ * cleared. Junk batches do none of the move's part.
  */
 function finishResolution(pf: Playfield, { move, lineColours, triangles }: Resolution): void {
   pf.resolution = null;
@@ -165,8 +166,9 @@ function finishResolution(pf: Playfield, { move, lineColours, triangles }: Resol
     const combo = comboPoints(lines, pf.config.speed);
     pf.score += combo;
     if (triangles > 0) {
+      const before = pf.streak.streak;
       pf.streak = nextStreak(pf.streak, move.tick, pf.config.speed);
-      pf.events.emit({ type: 'streak.changed', seat, ...pf.streak });
+      if (pf.streak.streak !== before) pf.events.emit({ type: 'streak.changed', seat, ...pf.streak });
     }
     const record: MoveRecord = { ...move, hash: hashPlayfield(pf) };
     pf.events.emit({ type: 'move.settled', seat, record, lines, triangles, combo });

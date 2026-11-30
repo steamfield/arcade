@@ -62,6 +62,11 @@ export class Callout {
   private size = 0;
   private shown = '';
   private age = IN_MS;
+  /**
+   * True once the callout has been hidden on a frame since the last reset. Live play hides it every
+   * frame before a clear, while a frozen stage shows it from its first frame, so this tells them apart.
+   */
+  private hiddenSinceReset = false;
   /** The board rectangle the callout was placed for, so a relayout places it again. */
   private placedFor: BoardRect | null = null;
 
@@ -98,7 +103,8 @@ export class Callout {
 
   /**
    * Shows the callout beside a cleared row, over the board's edge or empty board space. It scales
-   * in when `chain` is the step just announced, and appears at full size otherwise.
+   * in when it appears after having been hidden (a live clear, combo words included) or when
+   * `chain` is the step just announced, and appears at full size otherwise, as on a frozen stage.
    */
   show(chain: number, lines: number, row: number, rowIsEmpty: RowIsEmpty, announcedChain: number): void {
     const label = calloutLabel(chain, lines);
@@ -110,7 +116,9 @@ export class Callout {
     // Placed once per label and layout: while squares settle the cleared row is gone, and the
     // callout should stay where the line was.
     if (text === this.shown && this.placedFor === this.rect) return;
-    if (chain !== this.chain) this.age = chain === announcedChain ? 0 : IN_MS;
+    const appearing = this.shown === '';
+    if (appearing && this.hiddenSinceReset) this.age = 0;
+    else if (chain !== this.chain) this.age = chain === announcedChain ? 0 : IN_MS;
     this.chain = chain;
     this.size = Math.max(chain, lines);
     this.shown = text;
@@ -122,8 +130,19 @@ export class Callout {
     this.container.setPosition(x, y).setVisible(true);
   }
 
-  /** Hides the callout. */
+  /** Hides the callout; the next one to appear scales in. */
   hide(): void {
+    this.hiddenSinceReset = true;
+    this.clear();
+  }
+
+  /** Hides the callout for a new playfield; until it has been hidden on a frame, one appears at full size. */
+  reset(): void {
+    this.hiddenSinceReset = false;
+    this.clear();
+  }
+
+  private clear(): void {
     this.chain = 0;
     this.size = 0;
     this.shown = '';

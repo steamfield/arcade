@@ -2,7 +2,6 @@ import { EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { BOT_SKILLS, type BotSkill, bestPlacement, botIntent, createBot } from './bot.ts';
 import type { GameEvent } from './events.ts';
-import { generateBoard } from './generate.ts';
 import { parseGrid } from './grid.ts';
 import { hashPlayfield } from './hash.ts';
 import { canRest, fits, pairCells } from './pair.ts';
@@ -104,11 +103,12 @@ describe('bestPlacement', () => {
     expect(canRest(pf.grid, placement)).toBe(true);
   });
 
-  it('only returns placements that fit and can rest, on boards from every early level', () => {
+  it('only returns placements that fit and can rest, on the boards levels 2 to 24 start with', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const level = seed * 2;
       const pf = newPlayfield({ level, boardSeed: seed, sequenceSeed: seed * 7 });
-      pf.grid = generateBoard(level, seed);
+      // From level 7 the board starts with loose squares among the triangles.
+      expect(pf.grid.some((cell) => cell?.kind === 'square')).toBe(level >= 7);
       for (const lookahead of [0, 1] as const) {
         const placement = bestPlacement(pf, lookahead);
         expect(fits(pf.grid, placement)).toBe(true);

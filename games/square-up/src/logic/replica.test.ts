@@ -174,36 +174,78 @@ describe('a replica fed move records', () => {
 });
 
 describe('a replica of a bot game with streaks', () => {
-  it('ends every move with the live hash and score, streak multiplier included', () => {
-    // Level 10 starts with loose squares too; the strongest bot clears triangles fast enough to streak.
-    const config = { level: 10, speed: 'medium' as const, boardSeed: 8, sequenceSeed: 9, junkSeed: 10 };
-    const live = newPlayfield(config);
-    const bot = createBot(BOT_SKILLS[BOT_SKILLS.length - 1] as (typeof BOT_SKILLS)[number], 11);
+  // Level 10 starts with loose squares too. The second-weakest bot on this seed climbs to the cap, lets
+  // the window close, then climbs again, so the run has both rises and a reset.
+  const BOT_GAME = { level: 10, speed: 'medium' as const, boardSeed: 8, sequenceSeed: 9, junkSeed: 10 };
+  const MOVES = 40;
+  const JUNK: JunkBatch[] = [{ colours: ['p', 'y'] }, { colours: ['v', 'p', 'y'] }, { colours: ['y', 'v'] }];
+
+  const windowOpen = (pf: Playfield) => pf.streak.streak >= 1 && pf.tick < pf.streak.expiresAt;
+
+  /**
+   * Plays the bot for `MOVES` moves, recording the score after each. With `junk`, each
+   * batch is pushed into the inbox on a tick when a streak window is open and the previous batch has landed.
+   */
+  function playBot(junk: JunkBatch[] = []): { live: { pf: Playfield; log: Log }; scores: number[]; pushed: number } {
+    const live = newPlayfield(BOT_GAME);
+    const bot = createBot(BOT_SKILLS[1] as (typeof BOT_SKILLS)[number], 11);
     const scores: number[] = [];
-    for (let tick = 0; tick < 20_000 && scores.length < 40; tick++) {
+    let pushed = 0;
+    for (let tick = 0; tick < 20_000 && scores.length < MOVES; tick++) {
       if (live.pf.phase === 'cleared' || live.pf.phase === 'toppedOut') break;
+      const batch = junk[pushed];
+      if (batch && live.pf.inbox.length === 0 && live.pf.junkApplied === pushed && windowOpen(live.pf)) {
+        live.pf.inbox.push(batch);
+        pushed += 1;
+      }
       const settled = eventsOf(live.log, 'move.settled').length;
       stepPlayfield(live.pf, botIntent(bot, live.pf));
       if (eventsOf(live.log, 'move.settled').length > settled) scores.push(live.pf.score);
     }
-    const records = recordsOf(live.log);
-    expect(records.length).toBeGreaterThanOrEqual(40);
-    expect(Math.max(...eventsOf(live.log, 'streak.changed').map((event) => event.streak))).toBeGreaterThanOrEqual(2);
+    return { live, scores, pushed };
+  }
 
-    const replica = newPlayfield({ ...config, replica: true });
-    const followed = records.slice(0, scores.length).map((record) => {
+  /** Feeds every record to a fresh replica, queueing each junk batch before the record that includes it. */
+  function follow(records: MoveRecord[], junk: JunkBatch[] = []) {
+    const replica = newPlayfield({ ...BOT_GAME, replica: true });
+    let queued = 0;
+    const followed = records.map((record) => {
+      while (queued < record.junkApplied) replica.pf.inbox.push(junk[queued++] as JunkBatch);
       const result = applyMove(replica.pf, record);
       return { result, hash: hashPlayfield(replica.pf), score: replica.pf.score };
     });
-    expect(followed).toEqual(
-      records
-        .slice(0, scores.length)
-        .map((record, piece) => ({ result: { ok: true }, hash: record.hash, score: scores[piece] })),
-    );
-    expect(eventsOf(replica.log, 'streak.changed').map(({ streak, expiresAt }) => ({ streak, expiresAt }))).toEqual(
-      eventsOf(live.log, 'streak.changed')
-        .slice(0, eventsOf(replica.log, 'streak.changed').length)
-        .map(({ streak, expiresAt }) => ({ streak, expiresAt })),
+    return { replica, followed };
+  }
+
+  const streaks = (log: Log) => eventsOf(log, 'streak.changed').map(({ streak, expiresAt }) => ({ streak, expiresAt }));
+  const expected = (records: MoveRecord[], scores: number[]) =>
+    records.map((record, piece) => ({ result: { ok: true }, hash: record.hash, score: scores[piece] }));
+
+  it('ends every move with the live hash and score, streak multiplier and resets included', () => {
+    const { live, scores } = playBot();
+    const records = recordsOf(live.log);
+    expect(records).toHaveLength(MOVES);
+    const values = streaks(live.log).map((change) => change.streak);
+    expect(Math.max(...values)).toBeGreaterThanOrEqual(2);
+    expect(values.some((value, i) => value === 0 && (values[i - 1] ?? 0) >= 1)).toBe(true);
+
+    const { replica, followed } = follow(records);
+    expect(followed).toEqual(expected(records, scores));
+    expect(streaks(replica.log)).toEqual(streaks(live.log));
+  });
+
+  it('still matches when junk lands while a streak window is open', () => {
+    const { live, scores, pushed } = playBot(JUNK);
+    const records = recordsOf(live.log);
+    expect(records).toHaveLength(MOVES);
+    expect(pushed).toBe(JUNK.length);
+    expect(records.at(-1)?.junkApplied).toBe(JUNK.length);
+
+    const { replica, followed } = follow(records, JUNK);
+    expect(followed).toEqual(expected(records, scores));
+    expect(streaks(replica.log)).toEqual(streaks(live.log));
+    expect(eventsOf(replica.log, 'junk.dropped').map(({ columns }) => columns)).toEqual(
+      eventsOf(live.log, 'junk.dropped').map(({ columns }) => columns),
     );
   });
 });

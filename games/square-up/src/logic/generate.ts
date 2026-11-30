@@ -10,8 +10,6 @@ const RANDOM_TRIES = 2000;
 /** The first level that starts with loose squares in the way, and the most it ever gets. */
 const FIRST_CLUTTER_LEVEL = 7;
 const MAX_CLUTTER = 12;
-/** Loose squares never go above this row, so the spawn rows stay clear. */
-const HIGHEST_CLUTTER_ROW = 2;
 
 /** How many triangles a level starts with: `4 * (level + 1)`, with the level capped at 20. */
 export function triangleCount(level: number): number {
@@ -97,7 +95,7 @@ export function generateBoard(level: number, seed: number): Grid {
  */
 export function generateLevelBoard(level: number, seed: number): Grid {
   const { grid, rng } = placeTriangles(level, seed);
-  placeClutter(grid, ROWS - triangleRows(level), clutterCount(level), rng);
+  placeClutter(grid, level, seed, rng);
   return grid;
 }
 
@@ -126,23 +124,21 @@ export function clutterCount(level: number): number {
 }
 
 /**
- * Places `count` loose squares, each drawn from every legal (cell, colour) choice: an empty cell
- * resting on the floor or a filled cell, in a colour that makes no run of three. Choices come from
- * the triangle rows; when those have none left, the area grows upward one row at a time, never
- * above `HIGHEST_CLUTTER_ROW`. Draws nothing when `count` is 0.
+ * Places the level's `clutterCount` loose squares in its triangle rows, each drawn from every legal
+ * (cell, colour) choice: an empty cell resting on the floor or a filled cell, in a colour that makes
+ * no run of three. Draws nothing when the count is 0.
  *
- * @throws {Error} When no legal choice is left even with every allowed row open.
+ * @throws {Error} When the triangle rows have no legal choice left for a square.
  */
-function placeClutter(grid: Grid, topRow: number, count: number, rng: Rng): void {
-  let top = topRow;
+function placeClutter(grid: Grid, level: number, seed: number, rng: Rng): void {
+  const topRow = ROWS - triangleRows(level);
+  const count = clutterCount(level);
   for (let placed = 0; placed < count; placed++) {
-    let choices = clutterChoices(grid, top);
-    while (choices.length === 0 && top > HIGHEST_CLUTTER_ROW) {
-      top -= 1;
-      choices = clutterChoices(grid, top);
-    }
+    const choices = clutterChoices(grid, topRow);
     if (choices.length === 0) {
-      throw new Error(`generateLevelBoard: no legal cell for loose square ${placed + 1} of ${count} above row ${top}`);
+      throw new Error(
+        `generateLevelBoard: no legal cell in rows ${topRow} and below for loose square ${placed + 1} of ${count} (level ${level}, seed ${seed})`,
+      );
     }
     const { pos, colour } = rng.pick(choices);
     setCell(grid, pos.col, pos.row, { kind: 'square', colour, link: 'none' });

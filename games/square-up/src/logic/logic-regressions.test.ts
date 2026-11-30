@@ -318,15 +318,19 @@ describe('settleLock', () => {
     stepUntil(ticked.pf, inPlay(ticked.pf, 2));
     settleLock(instant.pf, ghostPlacement(instant.pf) as Placement);
 
-    const comparable = (log: Log) =>
-      log
+    // The paths lock a tick apart, so the streak window is compared as an offset from each path's own lock.
+    const comparable = (log: Log) => {
+      const lockTick = eventsOf(log, 'move.settled')[0]?.record.tick ?? Number.NaN;
+      return log
         .all()
         .filter((event) => event.type !== 'piece.rotated')
         .map(({ tick: _tick, seq: _seq, ...event }: Stamped<GameEvent>) => {
           if (event.type === 'piece.locked') return { ...event, hard: 'either' };
           if (event.type === 'move.settled') return { ...event, record: { ...event.record, tick: 'either' } };
+          if (event.type === 'streak.changed') return { ...event, expiresAt: event.expiresAt - lockTick };
           return event;
         });
+    };
     expect(instant.pf.phase).toBe('falling');
     expect(instant.pf.pieceIndex).toBe(2);
     expect(instant.pf.score).toBe(400); // 100 + 200 for the triangles, 100 for the double the two steps make

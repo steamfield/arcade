@@ -107,7 +107,7 @@ describe('the streak', () => {
     const changes = eventsOf(log, 'streak.changed');
     const locks = eventsOf(log, 'move.settled').map((event) => event.record.tick);
     expect(changes.map(({ seat, streak, expiresAt }) => ({ seat, streak, expiresAt }))).toEqual(
-      locks.map((tick, i) => ({ seat: 0, streak: i, expiresAt: tick + 600 })),
+      locks.slice(1).map((tick, i) => ({ seat: 0, streak: i + 1, expiresAt: tick + 600 })),
     );
     expect(pf.streak.streak).toBe(2);
   });
@@ -121,7 +121,7 @@ describe('the streak', () => {
     play(pf, NO_LINE, { slow: true });
     expect(pf.tick).toBeGreaterThan(pf.streak.expiresAt);
     expect(play(pf, ONE_TRIANGLE_LINE)).toBe(100);
-    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([0, 1, 2, 0]);
+    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([1, 2, 0]);
   });
 
   it('is left alone by a move that clears no triangle between two that do', () => {
@@ -133,14 +133,17 @@ describe('the streak', () => {
     play(pf, SQUARES_DOUBLE);
     expect(pf.streak).toEqual(streak);
     expect(play(pf, ONE_TRIANGLE_LINE)).toBe(125);
-    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([0, 1, 2]);
+    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([1, 2]);
   });
 
   it('stops at 5, where triangles score 9/4', () => {
     const { pf, log } = newPlayfield();
     const scored = Array.from({ length: 8 }, () => play(pf, ONE_TRIANGLE_LINE));
     expect(scored).toEqual([100, 100, 125, 150, 175, 200, 225, 225]);
-    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([0, 1, 2, 3, 4, 5, 5, 5]);
+    // Only changes of value are announced; a clear at the cap still restarts the window.
+    expect(eventsOf(log, 'streak.changed').map((event) => event.streak)).toEqual([1, 2, 3, 4, 5]);
+    const lastLock = eventsOf(log, 'move.settled').at(-1)?.record.tick ?? Number.NaN;
+    expect(pf.streak).toEqual({ streak: 5, expiresAt: lastLock + 600 });
   });
 
   it('starts at 0 on the next level', () => {
@@ -187,7 +190,7 @@ describe('junk-caused clears', () => {
     expect(pf.score - before).toBe(100);
     expect(pf.streak).toEqual(streak);
     expect(eventsOf(log, 'move.settled').slice(settledBefore)).toMatchObject([{ lines: 0, combo: 0 }]);
-    expect(eventsOf(log, 'streak.changed')).toHaveLength(2);
+    expect(eventsOf(log, 'streak.changed')).toHaveLength(1);
   });
 });
 

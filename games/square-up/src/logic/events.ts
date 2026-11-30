@@ -27,7 +27,11 @@ export type PlayfieldEvent =
       /** Combo points the move scored for clearing two or more lines, 0 for fewer. */
       combo: number;
     }
-  /** A triangle-clearing move set the streak; the next one must lock before `expiresAt` to raise it. */
+  /**
+   * A triangle-clearing move changed the streak's value; the next one must lock before `expiresAt`
+   * to raise it. A move that restarts the window without changing the value (0 to 0, 5 to 5) emits
+   * nothing; `Playfield.streak` always holds the current window.
+   */
   | { type: 'streak.changed'; seat: number; streak: number; expiresAt: number }
   | { type: 'junk.sent'; seat: number; colours: Colour[] }
   | { type: 'junk.dropped'; seat: number; columns: number[]; colours: Colour[] }
