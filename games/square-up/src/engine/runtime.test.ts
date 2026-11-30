@@ -167,7 +167,7 @@ describe('the title', () => {
     const { rt, audio } = boot(await realStore());
     tap(rt, 'confirm');
     expect(rt.scene).toBe('play');
-    expect(rt.panel).toMatchObject({ id: 'tutorial', title: 'move with the arrows, turn with z and x' });
+    expect(rt.panel).toMatchObject({ id: 'tutorial', title: 'slide the pair left and right, and turn it' });
     expect(rt.match?.status).toBe('playing');
     expect(audio.tracks).toEqual([null, 'a']);
   });
@@ -563,7 +563,7 @@ describe('the tutorial', () => {
     await settled(rt);
 
     expect(prompts).toEqual([
-      'move with the arrows, turn with z and x',
+      'slide the pair left and right, and turn it',
       'line up four of a colour',
       'clear one line so another falls into place',
       'difficulty',
