@@ -2,7 +2,7 @@ import { EventLog, type Stamped } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from './events.ts';
 import { gridToAscii, parseGrid } from './grid.ts';
-import { createMatch, type Match, type MatchConfig, nextGame, stepMatch } from './match.ts';
+import { createMatch, endGame, endMatch, type Match, type MatchConfig, nextGame, stepMatch } from './match.ts';
 import type { Playfield } from './playfield.ts';
 import { mixSeed } from './seeds.ts';
 import { type Intent, NO_INTENT, type PairColours, ROWS } from './types.ts';
@@ -257,5 +257,86 @@ describe('versus games', () => {
       nextGame(match);
       expect(match.handicaps).toEqual([FRESH, FRESH]);
     });
+  });
+});
+
+describe('a versus match with a replica seat', () => {
+  const ONLINE: MatchConfig = { ...VERSUS, replicaSeats: [1] };
+
+  it('marks only the listed seat as a replica and steps the other', () => {
+    const { match } = newMatch(ONLINE);
+    const [live, replica] = match.seats as [Playfield, Playfield];
+    expect(live.config.replica).toBeUndefined();
+    expect(replica.config.replica).toBe(true);
+    stepMatch(match, [NO_INTENT, NO_INTENT]);
+    expect([live.tick, replica.tick]).toEqual([1, 0]);
+  });
+
+  it('still routes junk both ways', () => {
+    const { match } = newMatch(ONLINE);
+    const [live, replica] = match.seats as [Playfield, Playfield];
+    live.outbox.push({ colours: ['p', 'y'] });
+    replica.outbox.push({ colours: ['v', 'v'] });
+    stepMatch(match, [NO_INTENT, NO_INTENT]);
+    expect(replica.inbox).toEqual([{ colours: ['p', 'y'] }]);
+    expect(live.inbox).toEqual([{ colours: ['v', 'v'] }]);
+  });
+
+  it('keeps playing when a seat finishes, leaving the verdict to endGame', () => {
+    const { match, log } = newMatch(ONLINE);
+    blockSpawn(match.seats[0] as Playfield);
+    stepUntil(match, [DROP, NO_INTENT], () => (match.seats[0] as Playfield).phase === 'toppedOut');
+    stepMatch(match, [NO_INTENT, NO_INTENT]);
+    expect(match.status).toBe('playing');
+    expect(eventsOf(log, 'game.ended')).toEqual([]);
+
+    endGame(match, 1);
+    expect(match.status).toBe('between');
+    expect(match.wins).toEqual([0, 1]);
+    expect(eventsOf(log, 'game.ended')).toMatchObject([{ winner: 1 }]);
+  });
+
+  it('lets endGame replace a verdict before the next game starts', () => {
+    const { match, log } = newMatch(ONLINE);
+    endGame(match, 0);
+    endGame(match, null);
+    expect(match.wins).toEqual([0, 0]);
+    expect(match.lastWinner).toBeNull();
+    expect(eventsOf(log, 'game.ended').map((event) => event.winner)).toEqual([0, null]);
+  });
+
+  it('reopens a match that a replaced verdict had ended', () => {
+    const { match } = newMatch({ ...ONLINE, winsNeeded: 1 });
+    endGame(match, 0);
+    expect(match.status).toBe('over');
+    endGame(match, 1);
+    expect(match.wins).toEqual([0, 1]);
+    expect(match.winner).toBe(1);
+    endGame(match, null);
+    expect(match.status).toBe('between');
+    expect(match.winner).toBeNull();
+  });
+
+  it('ends the match early for one seat with endMatch, counting the game in progress as theirs', () => {
+    const { match, log } = newMatch(ONLINE);
+    endMatch(match, 1);
+    expect(match.status).toBe('over');
+    expect(match.wins).toEqual([0, 1]);
+    expect(match.winner).toBe(1);
+    expect(eventsOf(log, 'match.ended')).toMatchObject([{ winner: 1 }]);
+  });
+
+  it('ends the match between games without adding a win', () => {
+    const { match } = newMatch(ONLINE);
+    endGame(match, 0);
+    endMatch(match, 1);
+    expect(match.wins).toEqual([1, 0]);
+    expect(match.status).toBe('over');
+    expect(match.winner).toBe(1);
+  });
+
+  it('refuses endGame in solo', () => {
+    const { match } = newMatch(SOLO);
+    expect(() => endGame(match, 0)).toThrow(/versus/);
   });
 });
