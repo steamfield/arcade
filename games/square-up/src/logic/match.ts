@@ -20,6 +20,11 @@ export interface MatchConfig {
   winsNeeded: number;
   /** Versus: after each game the winner moves one difficulty step up. */
   evenItOut: boolean;
+  /**
+   * Seats whose playfield copies another browser's board, advanced only by its records. A match
+   * with any never ends a game itself: its owner decides each game with `endGame`.
+   */
+  replicaSeats?: readonly number[];
 }
 
 /** `playing` steps the seats, `between` waits for `nextGame`, `over` is final. */
@@ -52,8 +57,9 @@ function startGame(match: Match, carriedScores: readonly number[]): void {
   match.seats = match.handicaps.map((handicap, seat) => {
     match.events.emit({ type: 'level.started', seat, level: handicap.level });
     const seeds = streamSeeds(match.config.seed, match.game, seat, handicap.level);
+    const replica = match.config.replicaSeats?.includes(seat) ? { replica: true } : {};
     return createPlayfield(
-      { seat, ...handicap, pace: match.config.pace, ...seeds, score: carriedScores[seat] ?? 0 },
+      { seat, ...handicap, pace: match.config.pace, ...seeds, score: carriedScores[seat] ?? 0, ...replica },
       match.events,
     );
   });
@@ -122,8 +128,8 @@ function gameWinner(finished: readonly Playfield[]): number | null {
   return 1 - (finished[0] as Playfield).config.seat;
 }
 
-function endVersusGame(match: Match, finished: readonly Playfield[]): void {
-  const winner = gameWinner(finished);
+/** Records a versus game's winner (null for a draw) and moves on to `between` or `over`. */
+function endVersusGame(match: Match, winner: number | null): void {
   match.lastWinner = winner;
   // `game.ended` names the winning seat, or seat 0 for a draw.
   match.events.emit({ type: 'game.ended', seat: winner ?? 0, winner });
@@ -136,6 +142,10 @@ function endVersusGame(match: Match, finished: readonly Playfield[]): void {
     match.status = 'between';
     return;
   }
+  overFor(match, winner);
+}
+
+function overFor(match: Match, winner: number): void {
   match.status = 'over';
   match.winner = winner;
   match.events.emit({ type: 'match.ended', seat: winner, winner });
@@ -153,10 +163,47 @@ export function stepMatch(match: Match, intents: readonly Intent[]): void {
     if (!seat.config.replica) stepPlayfield(seat, intents[index] ?? NO_INTENT);
   });
   routeJunk(match);
+  if (match.config.replicaSeats?.length) return;
   const finished = match.seats.filter((seat) => seat.phase === 'cleared' || seat.phase === 'toppedOut');
   if (finished.length === 0) return;
   if (match.config.mode === 'solo') endSoloLevel(match, finished[0] as Playfield);
-  else endVersusGame(match, finished);
+  else endVersusGame(match, gameWinner(finished));
+}
+
+/** Takes back the verdict of a game that has ended but not yet been followed by `nextGame`. */
+function withdrawVerdict(match: Match): void {
+  const winner = match.lastWinner;
+  if (winner !== null) match.wins[winner] = (match.wins[winner] ?? 0) - 1;
+  match.lastWinner = null;
+  match.winner = null;
+  match.status = 'playing';
+}
+
+/**
+ * Ends the current versus game with `winner`, or null for a draw, for a match whose games are
+ * decided outside it (online, where each browser sees one board live). Called again before
+ * `nextGame`, it replaces the earlier verdict, reopening a match that verdict had ended.
+ *
+ * @throws {Error} When the match is solo.
+ */
+export function endGame(match: Match, winner: number | null): void {
+  if (match.config.mode !== 'versus') throw new Error('endGame: only a versus match has games to decide');
+  if (match.status !== 'playing') withdrawVerdict(match);
+  endVersusGame(match, winner);
+}
+
+/**
+ * Ends a versus match early for `winner`, as when the other player leaves: a game in progress
+ * counts as theirs, and between games no win is added. Does nothing once the match is over.
+ */
+export function endMatch(match: Match, winner: number): void {
+  if (match.status === 'over') return;
+  if (match.status === 'playing') {
+    match.lastWinner = winner;
+    match.wins[winner] = (match.wins[winner] ?? 0) + 1;
+    match.events.emit({ type: 'game.ended', seat: winner, winner });
+  }
+  overFor(match, winner);
 }
 
 /**
