@@ -17,6 +17,7 @@ This code renders logic state, feeds it input, and runs engine-side physics. Che
 - Assets: import them (`?url` for JSON, maps, models) and key them through typed consts. Route loader, decode and context-loss errors to `ctx.reportError`. Keep `idle()` false while anything loads.
 - The canvas fits `ctx.container`, which the shell sizes and pads for safe areas. Don't size the canvas from `window`.
 - Effects (shake, particles, sounds) fire from drained logic events and keep their own visual state; see `game-feel`.
+- Pay per frame only for what changes per frame. A Phaser `Graphics` is rebuilt and re-uploaded every frame it is visible, still or not, so static decoration, backgrounds and cards are baked to a texture once per layout and shown as an Image; skip decorative motion nobody would miss. For three.js, the same goes for geometry or textures rebuilt in the render loop. Measure vertices and uploads per frame before and after (`phaser-game` skill, `references/render-cost.md`).
 - Logging through `createLogger`, not `console`.
 - Keep `debugSummary()` small and add fields that new scenarios need.
 - Verify with `pnpm arcade see <slug>` (and `--mobile` for HUD or controls) before claiming a visual change works; see `verify-game`.

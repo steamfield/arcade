@@ -1,6 +1,6 @@
 ---
 name: phaser-game
-description: Build, extend or review a Phaser 4 game in this repo (game.json engine set to phaser, or templates/phaser-2d). Use when writing or changing Phaser scenes, sprites, atlases, Tiled tilemaps, cameras, audio, pixel-art scaling or the HUD, when porting Phaser 3 examples, or when a Phaser API from memory might be out of date. Covers how Phaser fits the logic/engine split and the shell's test mode, Phaser 4 changes agents get wrong, asset imports, and a review checklist. Points to Phaser's own bundled skills for API detail.
+description: Build, extend or review a Phaser 4 game in this repo (game.json engine set to phaser, or templates/phaser-2d). Use when writing or changing Phaser scenes, sprites, atlases, Tiled tilemaps, cameras, audio, pixel-art scaling or the HUD, when porting Phaser 3 examples, or when a Phaser API from memory might be out of date. Covers how Phaser fits the logic/engine split and the shell's test mode, Phaser 4 changes agents get wrong, asset imports, render cost (Graphics rebuilt every frame, baking static drawings, measuring vertices per frame), and a review checklist. Also use when a Phaser game runs hot or heavy for what it shows. Points to Phaser's own bundled skills for API detail.
 ---
 
 # Phaser 4 games in this repo
@@ -146,6 +146,8 @@ game.events.once(Phaser.Core.Events.READY, () => {
 
 Play sounds from logic events (drain the `EventLog`, see `game-feel`), never from inside logic. The sound manager is global: stop looping music on scene shutdown yourself. The AX plan calls for an engine audio adapter that emits `audio.played { key }` once playback has actually started, so tests can "hear" the game. Neither template has one yet; add it when you add the game's first sound.
 
+**Render cost.** A `Graphics` object is rebuilt into triangles and uploaded to the GPU every frame it is visible, whether or not it changed, and Phaser renders every frame at the display's refresh rate. Static or rarely-changing drawings (backgrounds, decoration, cards, patterns) are baked once into a canvas texture with `generateTexture` and shown as an Image; a still Graphics costs as much as a moving one. `references/render-cost.md` has the baking pattern, its 4.2.1 traps, and a script that counts vertices and uploads per frame.
+
 ## 7. Debug views
 
 - `debugSummary()` is small and stable: scene, status, counts, the player's tile. It's printed by `arcade see` and asserted in scenarios.
@@ -171,6 +173,7 @@ Play sounds from logic events (drain the `EventLog`, see `game-feel`), never fro
 - [ ] Every asset is imported, keyed through a typed const, and loaded with `loaderror` routed to `ctx.reportError`.
 - [ ] New scenes keep `idle()` false until `create()` has run and call `rt.entered()`.
 - [ ] Pixel art: integer zoom, `pixelArt: true`, rounded positions, extruded atlases, legible HUD text at 1x.
+- [ ] No large Graphics that only change on layout or level: baked to a texture (`references/render-cost.md`). New decoration was measured in vertices per frame, not just looked at.
 - [ ] Audio context registered with the shell; sounds triggered from events; music stops on scene shutdown.
 - [ ] `debugSummary` has the fields new scenarios assert on, and a scenario covers the new behavior.
 - [ ] `pnpm arcade test <slug>` on the tests covering your files and `pnpm arcade check <slug> --skip-tests` pass, and `see` on the changed scene (desktop and `--mobile`) looks right. Whoever merges runs the full `check` and `smoke` (`verify-game`, AGENTS.md "Test scope").
