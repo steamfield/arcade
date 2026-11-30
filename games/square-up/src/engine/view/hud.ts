@@ -1,12 +1,13 @@
 /**
- * One seat's HUD: level, triangles left and score as pop-style numbers with small labels, and the
- * next pair as two joined squares. A lone landscape board gets paper cards behind them (over the
+ * One seat's HUD: level, triangles left and score as pop-style numbers with small labels, the heat
+ * meter under the score (`heat-meter.ts`), and the next pair as two joined squares. A lone landscape board gets paper cards behind them (over the
  * kit's sprinkle panel); otherwise the numbers sit in a row on the ground. Numbers that change
  * count up to the new value with a brief scale pop, unless reduced motion is on.
  */
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
 import type { Layout, Rect } from '../layout.ts';
+import { HeatMeter } from './heat-meter.ts';
 import { drawCard, hasHudPanel } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
@@ -42,6 +43,10 @@ const STAT_LABEL_PX = 13;
 const NEXT_PAIR_INSET = 12;
 const NEXT_PAIR_SIZE = 38;
 const NEXT_LABEL_TOP = 64;
+/** The heat meter under the score on the card, in mock units. */
+const HEAT_GAP = 2;
+const HEAT_WIDTH = 112;
+const HEAT_HEIGHT = 19;
 /** The key legend under the cards: rows 46 apart, 58 below the stats card, caps 30 square. */
 const LEGEND_TOP = 58;
 const LEGEND_STEP = 46;
@@ -119,6 +124,7 @@ export class HudView {
   private readonly cards: Graphics;
   private readonly pair: Graphics;
   private readonly nextLabel: Text;
+  private readonly heat: HeatMeter;
   private current: Layout | null = null;
   private pairColours = { a: '', b: '' };
   private fit = 1;
@@ -137,6 +143,7 @@ export class HudView {
     this.cards = scene.add.graphics().setDepth(CARD_DEPTH);
     this.pair = scene.add.graphics().setDepth(PAIR_DEPTH);
     this.nextLabel = scene.add.text(0, 0, 'next').setDepth(TEXT_DEPTH);
+    this.heat = new HeatMeter(scene, { ...options, depth: TEXT_DEPTH });
   }
 
   /** Places the HUD from the layout's rectangles for its seat. */
@@ -177,6 +184,7 @@ export class HudView {
     }
     if (textChanged) this.placeStats(this.current.huds[this.options.seat], hasHudPanel(this.current));
     this.drawPair(playfield.next.a, playfield.next.b);
+    this.heat.sync(playfield.streak, playfield.tick, playfield.config.speed);
   }
 
   /**
@@ -190,6 +198,7 @@ export class HudView {
       stat.number.setVisible(!hidden);
       stat.label.setVisible(!hidden);
     }
+    this.heat.setVisible(!hidden);
     if (this.current) this.layout(this.current);
   }
 
@@ -197,6 +206,7 @@ export class HudView {
   destroy(): void {
     for (const stat of this.stats) stat.destroy();
     for (const text of this.legend) text.destroy();
+    this.heat.destroy();
     this.cards.destroy();
     this.pair.destroy();
     this.nextLabel.destroy();
@@ -232,6 +242,17 @@ export class HudView {
       stat.label.setScale(this.fit).setPosition(x, y + stat.number.height * this.fit);
       if (!stacked) x += (Math.max(stat.number.width, stat.label.width) + gap) * this.fit;
     });
+    this.placeHeat(hud, stacked);
+  }
+
+  /** The heat meter sits under the score's label: a fixed card width when stacked, the score's width in a row. */
+  private placeHeat(hud: Rect, stacked: boolean): void {
+    const score = this.stats[2];
+    if (!score) return;
+    const top = score.label.y + score.label.height * this.fit + (stacked ? HEAT_GAP * this.unit : 2);
+    const width = stacked ? HEAT_WIDTH * this.unit : Math.max(score.number.width, score.label.width) * this.fit;
+    const height = stacked ? HEAT_HEIGHT * this.unit : Math.min(hud.y + hud.height - top, width * 0.22);
+    this.heat.place({ x: score.number.x, y: top, width, height });
   }
 
   /** The stats card is the HUD rectangle and the next card the next rectangle, each turned a little. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateBoard, triangleCount, triangleRows } from './generate.ts';
+import { clutterCount, generateBoard, generateLevelBoard, triangleCount, triangleRows } from './generate.ts';
 import { cellAt, gridToAscii } from './grid.ts';
 import { COLOURS, COLS, type Colour, type Grid, ROWS } from './types.ts';
 
@@ -92,5 +92,109 @@ describe('seeds', () => {
 
   it('gives different boards for different seeds', () => {
     expect(gridToAscii(generateBoard(10, 7))).not.toBe(gridToAscii(generateBoard(10, 8)));
+  });
+});
+
+describe('seeded squares', () => {
+  const MANY_SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
+  const CLUTTERED_LEVELS = Array.from({ length: 14 }, (_, i) => i + 7);
+  const NEIGHBOURS = [
+    { dCol: -1, dRow: 0 },
+    { dCol: 1, dRow: 0 },
+    { dCol: 0, dRow: -1 },
+    { dCol: 0, dRow: 1 },
+  ];
+
+  function cellsOfKind(grid: Grid, kind: 'triangle' | 'square'): Triangle[] {
+    return grid.flatMap((cell, i) =>
+      cell?.kind === kind ? [{ col: i % COLS, row: Math.floor(i / COLS), colour: cell.colour }] : [],
+    );
+  }
+
+  function hasEmptyNeighbour(grid: Grid, col: number, row: number): boolean {
+    return NEIGHBOURS.some(({ dCol, dRow }) => {
+      const [c, r] = [col + dCol, row + dRow];
+      return c >= 0 && c < COLS && r >= 0 && r < ROWS && cellAt(grid, c, r) === null;
+    });
+  }
+
+  /** The longest run of one colour through a cell, along its row or its column. */
+  function longestRunThrough(grid: Grid, col: number, row: number): number {
+    const colour = cellAt(grid, col, row)?.colour;
+    const run = (dCol: number, dRow: number) => {
+      let length = 1;
+      for (const sign of [1, -1]) {
+        for (let k = 1; cellAt(grid, col + sign * k * dCol, row + sign * k * dRow)?.colour === colour; k++) length++;
+      }
+      return length;
+    };
+    return Math.max(run(1, 0), run(0, 1));
+  }
+
+  // 0 below level 7, then min(level - 5, 12): 2 at Fly, 5 at Rad, 9 at Wicked, 12 at Gnarly.
+  it.each([
+    { level: 0, count: 0 },
+    { level: 6, count: 0 },
+    { level: 7, count: 2 },
+    { level: 10, count: 5 },
+    { level: 14, count: 9 },
+    { level: 17, count: 12 },
+    { level: 18, count: 12 },
+    { level: 25, count: 12 },
+  ])('level $level asks for $count loose squares and keeps its usual triangles', ({ level, count }) => {
+    expect(clutterCount(level)).toBe(count);
+    for (const seed of [1, 2, 3]) {
+      const grid = generateLevelBoard(level, seed);
+      expect(cellsOfKind(grid, 'square').length, `level ${level}, seed ${seed}`).toBeLessThanOrEqual(count);
+      expect(cellsOfKind(grid, 'triangle')).toHaveLength(triangleCount(level));
+      expect(grid.every((cell) => cell === null || cell.link === 'none')).toBe(true);
+    }
+  });
+
+  // Dense boards above level 11 often have fewer legal cells than the count; those get what fits.
+  it.each([7, 8, 9, 10])('level %i places its full count on every seed', (level) => {
+    for (const seed of MANY_SEEDS) {
+      const squares = cellsOfKind(generateLevelBoard(level, seed), 'square');
+      expect(squares, `level ${level}, seed ${seed}`).toHaveLength(clutterCount(level));
+    }
+  });
+
+  it('leaves boards below level 7 exactly as the triangles-only generator makes them', () => {
+    for (let level = 0; level <= 6; level++) {
+      for (const seed of MANY_SEEDS.slice(0, 50)) {
+        expect(generateLevelBoard(level, seed), `level ${level}, seed ${seed}`).toEqual(generateBoard(level, seed));
+      }
+    }
+  });
+
+  it('keeps the triangles where the triangles-only generator put them', () => {
+    const trianglesOnly = (grid: Grid) => gridToAscii(grid).replace(/[pyv]/g, '.');
+    for (const level of [7, 14, 20]) {
+      expect(trianglesOnly(generateLevelBoard(level, 9))).toBe(gridToAscii(generateBoard(level, 9)));
+    }
+  });
+
+  it('puts every square on support in the triangle rows, with no three of a colour and no triangle walled in', () => {
+    for (const level of CLUTTERED_LEVELS) {
+      const topRow = ROWS - triangleRows(level);
+      for (const seed of MANY_SEEDS) {
+        const before = generateBoard(level, seed);
+        const grid = generateLevelBoard(level, seed);
+        const where = `level ${level}, seed ${seed}:\n${gridToAscii(grid)}`;
+        for (const square of cellsOfKind(grid, 'square')) {
+          expect(square.row, where).toBeGreaterThanOrEqual(topRow);
+          expect(square.row === ROWS - 1 || cellAt(grid, square.col, square.row + 1) !== null, where).toBe(true);
+          expect(longestRunThrough(grid, square.col, square.row), where).toBeLessThan(3);
+        }
+        const walledIn = cellsOfKind(before, 'triangle').filter(
+          ({ col, row }) => hasEmptyNeighbour(before, col, row) && !hasEmptyNeighbour(grid, col, row),
+        );
+        expect(walledIn, where).toEqual([]);
+      }
+    }
+  });
+
+  it('gives the same board for the same level and seed', () => {
+    expect(generateLevelBoard(14, 31)).toEqual(generateLevelBoard(14, 31));
   });
 });

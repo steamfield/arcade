@@ -18,7 +18,20 @@ export type PlayfieldEvent =
   | { type: 'piece.locked'; seat: number; index: number; hard: boolean }
   | { type: 'line.cleared'; seat: number; colour: Colour; cells: ClearedCell[]; chain: number }
   | { type: 'chain.step'; seat: number; chain: number }
-  | { type: 'move.settled'; seat: number; record: MoveRecord; lines: number; triangles: number }
+  | {
+      type: 'move.settled';
+      seat: number;
+      record: MoveRecord;
+      lines: number;
+      triangles: number;
+      /**
+       * Combo points the move scored for clearing two or more lines. The playfield always sets it;
+       * it is optional only so events built by hand before combos existed still type-check.
+       */
+      combo?: number;
+    }
+  /** A triangle-clearing move set the streak; the next one must lock before `expiresAt` to raise it. */
+  | { type: 'streak.changed'; seat: number; streak: number; expiresAt: number }
   | { type: 'junk.sent'; seat: number; colours: Colour[] }
   | { type: 'junk.dropped'; seat: number; columns: number[]; colours: Colour[] }
   | { type: 'playfield.cleared'; seat: number; finish: FinishRecord }

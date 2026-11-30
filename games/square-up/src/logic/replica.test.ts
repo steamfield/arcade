@@ -1,5 +1,6 @@
 import { createRng, EventLog, type Stamped } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
+import { BOT_SKILLS, botIntent, createBot } from './bot.ts';
 import type { GameEvent } from './events.ts';
 import { parseGrid } from './grid.ts';
 import { hashPlayfield } from './hash.ts';
@@ -169,6 +170,41 @@ describe('a replica fed move records', () => {
       expect(applyMove(replica, record), `piece ${piece}`).toEqual({ ok: true });
       expect(replica.junkApplied, `piece ${piece}`).toBe(record.junkApplied);
     });
+  });
+});
+
+describe('a replica of a bot game with streaks', () => {
+  it('ends every move with the live hash and score, streak multiplier included', () => {
+    // Level 10 starts with loose squares too; the strongest bot clears triangles fast enough to streak.
+    const config = { level: 10, speed: 'medium' as const, boardSeed: 8, sequenceSeed: 9, junkSeed: 10 };
+    const live = newPlayfield(config);
+    const bot = createBot(BOT_SKILLS[BOT_SKILLS.length - 1] as (typeof BOT_SKILLS)[number], 11);
+    const scores: number[] = [];
+    for (let tick = 0; tick < 20_000 && scores.length < 40; tick++) {
+      if (live.pf.phase === 'cleared' || live.pf.phase === 'toppedOut') break;
+      const settled = eventsOf(live.log, 'move.settled').length;
+      stepPlayfield(live.pf, botIntent(bot, live.pf));
+      if (eventsOf(live.log, 'move.settled').length > settled) scores.push(live.pf.score);
+    }
+    const records = recordsOf(live.log);
+    expect(records.length).toBeGreaterThanOrEqual(40);
+    expect(Math.max(...eventsOf(live.log, 'streak.changed').map((event) => event.streak))).toBeGreaterThanOrEqual(2);
+
+    const replica = newPlayfield({ ...config, replica: true });
+    const followed = records.slice(0, scores.length).map((record) => {
+      const result = applyMove(replica.pf, record);
+      return { result, hash: hashPlayfield(replica.pf), score: replica.pf.score };
+    });
+    expect(followed).toEqual(
+      records
+        .slice(0, scores.length)
+        .map((record, piece) => ({ result: { ok: true }, hash: record.hash, score: scores[piece] })),
+    );
+    expect(eventsOf(replica.log, 'streak.changed').map(({ streak, expiresAt }) => ({ streak, expiresAt }))).toEqual(
+      eventsOf(live.log, 'streak.changed')
+        .slice(0, eventsOf(replica.log, 'streak.changed').length)
+        .map(({ streak, expiresAt }) => ({ streak, expiresAt })),
+    );
   });
 });
 

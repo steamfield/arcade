@@ -71,6 +71,9 @@ export class BoardFx {
   private rect: BoardRect = { x: 0, y: 0, width: 0, height: 0, cell: 0 };
   private screenWidth = 0;
   private calloutChain = 0;
+  /** The chain or line count the callout is sized for, and the text it shows. */
+  private calloutSize = 0;
+  private calloutLabel = '';
   private calloutAge = CALLOUT_IN_MS;
   /** The board rectangle the callout was placed for, so a relayout places it again. */
   private calloutRect: BoardRect | null = null;
@@ -166,27 +169,38 @@ export class BoardFx {
   }
 
   /**
-   * Shows the chain callout beside a cleared row, over the board's edge or empty board space,
-   * scaling it in when the chain is new.
+   * Shows the callout beside a cleared row, over the board's edge or empty board space: the chain
+   * from step 2, and "double", "triple" or "mega" once the move has cleared `lines` of 2 or more.
+   * It scales in when the chain is new and grows with the chain or the line count.
    */
-  showCallout(chain: number, row: number, rowIsEmpty: RowIsEmpty): void {
-    // Placed once per chain step and layout: while squares settle the cleared row is gone, and
-    // the callout should stay where the line was.
-    if (chain === this.calloutChain && this.calloutRect === this.rect) return;
+  showCallout(chain: number, row: number, rowIsEmpty: RowIsEmpty, lines = 0): void {
+    const label = calloutLabel(chain, lines);
+    if (!label) {
+      this.hideCallout();
+      return;
+    }
+    // Placed once per label and layout: while squares settle the cleared row is gone, and the
+    // callout should stay where the line was.
+    if (label === this.calloutLabel && this.calloutRect === this.rect) return;
     if (chain !== this.calloutChain) {
       // A callout shown from state alone, as in a frozen capture, appears at full size.
       this.calloutAge = chain === this.announcedChain ? 0 : CALLOUT_IN_MS;
     }
     this.calloutChain = chain;
+    this.calloutSize = Math.max(chain, lines);
+    this.calloutLabel = label;
     this.calloutRect = this.rect;
-    this.calloutText.setText(`chain\nx${chain}`);
-    const { x, y } = this.calloutSpot(row, this.rect.cell * CALLOUT_RADIUS * calloutGrowth(chain), rowIsEmpty);
+    this.calloutText.setText(label);
+    const radius = this.rect.cell * CALLOUT_RADIUS * calloutGrowth(this.calloutSize);
+    const { x, y } = this.calloutSpot(row, radius, rowIsEmpty);
     this.callout.setPosition(x, y).setVisible(true);
   }
 
-  /** Hides the chain callout. */
+  /** Hides the callout. */
   hideCallout(): void {
     this.calloutChain = 0;
+    this.calloutSize = 0;
+    this.calloutLabel = '';
     this.calloutRect = null;
     this.callout.setVisible(false);
   }
@@ -198,7 +212,7 @@ export class BoardFx {
     this.particles.update(deltaMs);
     this.calloutAge += deltaMs;
     const grow = this.options.reducedMotion ? 1 : backOut(Math.min(1, this.calloutAge / CALLOUT_IN_MS));
-    this.callout.setScale(grow * calloutGrowth(this.calloutChain));
+    this.callout.setScale(grow * calloutGrowth(this.calloutSize));
     this.trauma = Math.max(0, this.trauma - SHAKE_DECAY * dt);
     const reach = this.rect.cell * SHAKE_CELLS * this.trauma * this.trauma;
     this.shake.x = reach === 0 ? 0 : (this.rng.next() * 2 - 1) * reach;
@@ -265,9 +279,19 @@ export class BoardFx {
   }
 }
 
-/** How much bigger the callout is drawn for a chain step than for chain 2, capped at `CALLOUT_MAX_CHAIN`. */
-function calloutGrowth(chain: number): number {
-  return 1 + CALLOUT_GROWTH * Math.max(0, Math.min(chain, CALLOUT_MAX_CHAIN) - 2);
+/** How much bigger the callout is drawn for a chain step (or line count) than for 2, capped at `CALLOUT_MAX_CHAIN`. */
+function calloutGrowth(size: number): number {
+  return 1 + CALLOUT_GROWTH * Math.max(0, Math.min(size, CALLOUT_MAX_CHAIN) - 2);
+}
+
+/** The combo word for a move's line count: "double", "triple", then "mega" from 4. */
+const COMBO_WORDS = ['double', 'triple', 'mega'] as const;
+
+/** The callout's text: "chain" and "x2" from chain step 2, then the combo word, or '' for neither. */
+export function calloutLabel(chain: number, lines: number): string {
+  const parts = chain >= 2 ? ['chain', `x${chain}`] : [];
+  if (lines >= 2) parts.push(COMBO_WORDS[Math.min(lines, 4) - 2] as string);
+  return parts.join('\n');
 }
 
 /** The callout's lettering, as in the mock: plain ink display face, centred, no outline or shadow. */

@@ -13,7 +13,7 @@ import { junkColumns, junkFor } from './junk.ts';
 import { canRest, pairCells } from './pair.ts';
 import type { Playfield } from './playfield.ts';
 import { canFall, fallStep, findLines, removeCells } from './resolve.ts';
-import { trianglePoints } from './scoring.ts';
+import { comboPoints, nextStreak, streakAt, streakPoints, trianglePoints } from './scoring.ts';
 import { type CellPos, COLS, type Colour, type FinishRecord, type MoveRecord, type Placement } from './types.ts';
 
 /** The lock a move resolution started from: everything its `MoveRecord` needs but the hash. */
@@ -133,31 +133,43 @@ function startClearStep(pf: Playfield, resolution: Resolution): boolean {
   return true;
 }
 
-/** Removes the clearing cells and scores their triangles on the resolution's ladder. */
+/**
+ * Removes the clearing cells and scores their triangles on the resolution's ladder. A move's
+ * triangles are multiplied by the streak as it stood at the move's lock tick; junk's are not.
+ */
 function finishClearStep(pf: Playfield): void {
   const resolution = pf.resolution;
   if (!resolution) throw new Error(`finishClearStep: seat ${pf.config.seat} is not resolving a move or junk batch`);
   const triangles = removeCells(pf.grid, pf.clearing);
+  const streak = resolution.move ? streakAt(pf.streak, resolution.move.tick) : 0;
   for (let i = 0; i < triangles; i++) {
     resolution.triangles += 1;
-    pf.score += trianglePoints(resolution.triangles, pf.config.speed);
+    pf.score += streakPoints(trianglePoints(resolution.triangles, pf.config.speed), streak);
   }
   pf.trianglesLeft -= triangles;
   pf.clearing = [];
 }
 
 /**
- * Ends a resolution once the board is stable with no lines. A move emits `move.settled`, sends
- * junk for two or more lines, and fixes how many queued batches land before the next spawn. Then,
- * with no triangles left, the playfield is cleared.
+ * Ends a resolution once the board is stable with no lines. A move scores its combo, moves the
+ * streak when it cleared a triangle, emits `move.settled`, sends junk for two or more lines, and
+ * fixes how many queued batches land before the next spawn. Then, with no triangles left, the
+ * playfield is cleared. Junk batches do none of the move's part.
  */
 function finishResolution(pf: Playfield, { move, lineColours, triangles }: Resolution): void {
   pf.resolution = null;
   pf.chain = 0;
   if (move) {
     const seat = pf.config.seat;
+    const lines = lineColours.length;
+    const combo = comboPoints(lines, pf.config.speed);
+    pf.score += combo;
+    if (triangles > 0) {
+      pf.streak = nextStreak(pf.streak, move.tick, pf.config.speed);
+      pf.events.emit({ type: 'streak.changed', seat, ...pf.streak });
+    }
     const record: MoveRecord = { ...move, hash: hashPlayfield(pf) };
-    pf.events.emit({ type: 'move.settled', seat, record, lines: lineColours.length, triangles });
+    pf.events.emit({ type: 'move.settled', seat, record, lines, triangles, combo });
     const batch = junkFor(lineColours);
     if (batch) {
       pf.outbox.push(batch);
