@@ -37,6 +37,8 @@ export interface PlayfieldViewOptions {
   ghost: boolean;
   /** Skip all motion and show only the end state. */
   reducedMotion: boolean;
+  /** A miniature: drawn at the textures' cell size and scaled down, with no callouts. Feed it no events. */
+  mini?: boolean;
 }
 
 /** Mock sizes at a 36 px cell: hard shadow offset and board frame. */
@@ -125,9 +127,16 @@ export class PlayfieldView {
     this.pairLayer = scene.add.container(0, 0, this.images.slice(2 * CELLS)).setDepth(PAIR_DEPTH);
   }
 
-  /** Moves and resizes the board, redrawing its field, grid, frame and shadow panel. */
-  layout(rect: BoardRect): void {
+  /**
+   * Moves and resizes the board, redrawing its field, grid, frame and shadow panel. A miniature
+   * passes the cell size of the textures too, and draws at that size under a scaled container.
+   */
+  layout(target: BoardRect, textureCell = target.cell): void {
+    const rect = this.options.mini ? boardAt(target, textureCell) : target;
     this.rect = rect;
+    const scale = target.cell / rect.cell;
+    this.root.setScale(scale);
+    this.pairLayer.setScale(scale);
     this.fx.layout(rect);
     if (this.textures !== textureGeneration()) {
       this.textures = textureGeneration();
@@ -160,7 +169,7 @@ export class PlayfieldView {
     this.squashLockedPair(now);
     this.drawCells(pf, now);
     this.drawPair(pf, now, caughtUp);
-    this.showCallout(pf);
+    if (!this.options.mini) this.showCallout(pf);
     this.fx.update(deltaMs);
     const shake = this.fx.shakeOffset();
     this.root.setPosition(this.rect.x + shake.x, this.rect.y + shake.y);
@@ -399,6 +408,11 @@ export class PlayfieldView {
     for (let col = 0; col < COLS; col++) if (grid[row * COLS + col]) return false;
     return true;
   }
+}
+
+/** `rect`'s origin with cells of `cell` pixels: where a miniature draws itself before scaling. */
+function boardAt(rect: BoardRect, cell: number): BoardRect {
+  return { x: rect.x, y: rect.y, cell, width: cell * COLS, height: cell * ROWS };
 }
 
 function newHalf(): Half {
