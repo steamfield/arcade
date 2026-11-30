@@ -8,6 +8,7 @@ import type { FlowState } from './flow-state.ts';
 import { clearPlay, saveDataOf, settingsOf } from './flow-state.ts';
 import type { AxisStep } from './key-repeat.ts';
 import { backRoute, type MenuPanelId, type Route, routeAction } from './navigation.ts';
+import { pickChange } from './versus-panels.ts';
 
 /** One tick's menu input, with held directions already turned into repeated steps. */
 export interface MenuMoves {
@@ -32,7 +33,7 @@ export function openMenu(state: FlowState, id: MenuPanelId): void {
 }
 
 function buildMenu(state: FlowState, id: MenuPanelId): panels.Panel {
-  if (id === 'title') return panels.titlePanel();
+  if (id === 'title') return panels.titlePanel(state.touch);
   if (id === 'difficulty') return panels.difficultyPanel(saveDataOf(state));
   return panels.settingsPanel(settingsOf(state));
 }
@@ -56,10 +57,12 @@ export function tapItem(state: FlowState, index: number): Route {
   return choose(state, 0);
 }
 
-/** Activates the selected item; `direction` 0 confirms, -1 and 1 cycle a setting. */
+/** Activates the selected item; `direction` 0 confirms, -1 and 1 cycle a setting or a versus pick. */
 function choose(state: FlowState, direction: -1 | 0 | 1): Route {
   const panel = state.panel;
   if (!panel) return { to: 'none' };
+  const picks = state.picks && pickChange(panel, state.picks, direction);
+  if (picks) return { to: 'picks', picks };
   const settings = settingsOf(state);
   return routeAction(panels.activate(panel, settings, direction), panel.id, settings);
 }

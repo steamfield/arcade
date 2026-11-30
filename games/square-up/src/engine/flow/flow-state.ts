@@ -1,7 +1,8 @@
 /**
- * The solo flow's state: the panel, the match, the run or tutorial in progress and the save as
- * the game knows it. Flow functions change it and queue `FlowEffect`s for what only the runtime
- * can do (write the save, talk to the audio, switch scenes), so the flow itself does no I/O.
+ * The flow's state: the panel, the match, the solo run, versus run or tutorial in progress, the
+ * session's versus picks and the save as the game knows it. Flow functions change it and queue
+ * `FlowEffect`s for what only the runtime can do (write the save, talk to the audio, switch
+ * scenes), so the flow itself does no I/O.
  */
 import type { EventSink } from '@arcade/core';
 import type { GameEvent } from '../../logic/events.ts';
@@ -12,6 +13,8 @@ import type { Panel } from '../panels.ts';
 import { type SeatInfo, SOLO_SEATS } from '../seats.ts';
 import type { BoardSetup } from './board-setups.ts';
 import type { SoloRun } from './solo-run.ts';
+import type { VersusRun } from './versus-run.ts';
+import type { VersusPicks } from './versus-setup.ts';
 
 /** Something the flow asks the runtime to do. */
 export type FlowEffect =
@@ -32,6 +35,8 @@ export interface FlowState {
   readonly seed: number;
   /** The `?setup=` board for new runs, or null. */
   readonly setup: BoardSetup | null;
+  /** True on a touch device, where versus on one keyboard is left off the title. */
+  readonly touch: boolean;
   /** The save as the game knows it; null until there is anything to write. */
   save: SaveData | null;
   panel: Panel | null;
@@ -39,6 +44,9 @@ export interface FlowState {
   /** Who sits at each of `match`'s boards. */
   seats: readonly SeatInfo[];
   run: SoloRun | null;
+  versus: VersusRun | null;
+  /** The versus setup as last picked this session; null until a setup panel first opens. */
+  picks: VersusPicks | null;
   tutorial: Tutorial | null;
   /** The tutorial step the panel shows. */
   tutorialShown: TutorialStepId | null;
@@ -48,22 +56,29 @@ export interface FlowState {
   effects: FlowEffect[];
 }
 
+/** What a flow starts from. */
+export interface FlowOptions {
+  events: EventSink<GameEvent>;
+  seed: number;
+  setup: BoardSetup | null;
+  save: SaveData | null;
+  touch: boolean;
+}
+
 /** A flow with nothing on screen yet. */
-export function createFlowState(
-  events: EventSink<GameEvent>,
-  seed: number,
-  setup: BoardSetup | null,
-  save: SaveData | null,
-): FlowState {
+export function createFlowState({ events, seed, setup, save, touch }: FlowOptions): FlowState {
   return {
     events,
     seed,
     setup,
+    touch,
     save,
     panel: null,
     match: null,
     seats: SOLO_SEATS,
     run: null,
+    versus: null,
+    picks: null,
     tutorial: null,
     tutorialShown: null,
     runs: 0,
@@ -92,11 +107,12 @@ export function writeSettings(state: FlowState, settings: Settings): void {
   writeSave(state, { ...saveDataOf(state), settings });
 }
 
-/** Drops the match and whatever run or tutorial was using it. */
+/** Drops the match and whatever run, versus or tutorial was using it. */
 export function clearPlay(state: FlowState): void {
   state.match = null;
   state.seats = SOLO_SEATS;
   state.run = null;
+  state.versus = null;
   state.tutorial = null;
   state.tutorialShown = null;
 }

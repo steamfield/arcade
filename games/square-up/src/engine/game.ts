@@ -45,6 +45,7 @@ export async function startPhaser(ctx: GameContext, saves: SaveStore<SaveData>):
     save,
     audio: createAudio(ctx, ALWAYS_SOUND),
     search: window.location.search,
+    touch: hasTouchControls(ctx.container),
     restyle: (settings) => applyTouchSkin(paletteFor(settings.highContrast)),
     startScene: (scene) => {
       if (game) switchScene(game, scene);
@@ -63,8 +64,13 @@ function measure(container: HTMLElement): Viewport {
     width: Math.max(1, Math.round(width * pixelRatio)),
     height: Math.max(1, Math.round(height * pixelRatio)),
     pixelRatio,
-    touch: container.querySelector('.arcade-touch') !== null,
+    touch: hasTouchControls(container),
   };
+}
+
+/** Whether the shell mounted the on-screen touch controls, which it does on a touch device or with `?touch=1`. */
+function hasTouchControls(container: HTMLElement): boolean {
+  return container.querySelector('.arcade-touch') !== null;
 }
 
 /** The saved game, or null when there is none or it can't be read (the player is told, and it is never overwritten). */

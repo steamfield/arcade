@@ -231,6 +231,8 @@ export function stagedPanel(stage: StageName): { scene: 'menu' | 'play'; panel: 
           stats: [],
           items: [
             { id: 'solo', label: 'solo' },
+            { id: 'versusCpu', label: 'versus cpu' },
+            { id: 'versusLocal', label: 'versus' },
             { id: 'settings', label: 'settings' },
           ],
           cursor: 0,

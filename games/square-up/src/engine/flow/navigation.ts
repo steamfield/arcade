@@ -6,6 +6,7 @@
 import type { DifficultyId } from '../../logic/difficulty.ts';
 import type { Settings } from '../../logic/save.ts';
 import type { PanelAction, PanelId } from '../panels.ts';
+import type { VersusKind, VersusPicks } from './versus-setup.ts';
 
 /** A menu panel, shown on the menu scene. */
 export type MenuPanelId = 'title' | 'difficulty' | 'settings';
@@ -20,6 +21,12 @@ export type Route =
   | { to: 'next' }
   | { to: 'resume' }
   | { to: 'settings'; settings: Settings }
+  | { to: 'versusSetup'; kind: VersusKind }
+  | { to: 'picks'; picks: VersusPicks }
+  | { to: 'startVersus' }
+  | { to: 'nextGame' }
+  | { to: 'rematch' }
+  | { to: 'changeSetup' }
   | { to: 'none' };
 
 /**
@@ -46,6 +53,13 @@ export function routeAction(action: PanelAction, from: PanelId, settings: Settin
       return { to: 'retry' };
     case 'quit':
       return { to: 'menu', panel: 'title' };
+    case 'versus':
+      return { to: 'versusSetup', kind: action.kind };
+    case 'startVersus':
+    case 'nextGame':
+    case 'rematch':
+    case 'changeSetup':
+      return { to: action.type };
     case 'none':
       return { to: 'none' };
   }
@@ -56,6 +70,7 @@ export function backRoute(from: PanelId): Route {
   switch (from) {
     case 'difficulty':
     case 'settings':
+    case 'versusSetup':
       return { to: 'menu', panel: 'title' };
     case 'pause':
       return { to: 'resume' };
