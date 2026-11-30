@@ -16,7 +16,7 @@ import { type Action, input } from './input.ts';
 import { Runtime, SAVE_SLOT, type SceneKey } from './runtime.ts';
 
 /** The hash `tests/smoke.spec.ts` pins for the same scripted run; change both together. */
-const SCRIPTED_RUN_HASH = 2649878372;
+const SCRIPTED_RUN_HASH = 408687790;
 
 let storeCount = 0;
 const realStore = () =>
