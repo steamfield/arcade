@@ -9,10 +9,15 @@ import type { FlowState } from './flow-state.ts';
 /** Ticks after a results panel opens before it takes a confirm, a turn key or a tap. */
 export const PANEL_HOLD_TICKS = 30;
 
+/** Makes the panel up now ignore input for `PANEL_HOLD_TICKS`. */
+export function startPanelHold(state: FlowState): void {
+  state.panelHold = PANEL_HOLD_TICKS;
+}
+
 /** Shows a results panel and starts its hold. */
 export function showResultPanel(state: FlowState, panel: Panel): void {
   state.panel = panel;
-  state.panelHold = PANEL_HOLD_TICKS;
+  startPanelHold(state);
 }
 
 /**

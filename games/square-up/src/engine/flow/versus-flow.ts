@@ -7,14 +7,14 @@ import { createMatch, nextGame, stepMatch } from '../../logic/match.ts';
 import { mixSeed } from '../../logic/seeds.ts';
 import type { Intent } from '../../logic/types.ts';
 import { applyBoardSetup } from './board-setups.ts';
-import { clearPlay, type FlowState, settingsOf } from './flow-state.ts';
+import { advanceEnding } from './ending-wait.ts';
+import { type FlowState, settingsOf, showMenuScene, showPlayScene } from './flow-state.ts';
 import { showResultPanel } from './panel-hold.ts';
 import type { KeySet } from './read-input.ts';
 import { pauseRun } from './run-flow.ts';
 import { seatIntents } from './seat-intents.ts';
-import { trackFor } from './sound-policy.ts';
 import { gameResultPanel, matchOverPanel, versusSetupPanel } from './versus-panels.ts';
-import { advanceEnding, createVersusRun, startNextVersusGame, versusResult } from './versus-run.ts';
+import { createVersusRun, startNextVersusGame, VERSUS_RESULT_DELAY_TICKS, versusResult } from './versus-run.ts';
 import { defaultPicks, type VersusKind, type VersusPicks, versusHandicaps, versusSeats } from './versus-setup.ts';
 
 /** Game wins that take a versus match. */
@@ -29,10 +29,9 @@ function picksFor(state: FlowState, kind: VersusKind): VersusPicks {
 
 /** Leaves any match and shows the setup panel for `kind` on the menu scene, with the music stopped. */
 export function openVersusSetup(state: FlowState, kind: VersusKind): void {
-  clearPlay(state);
+  showMenuScene(state);
   state.picks = picksFor(state, kind);
   state.panel = versusSetupPanel(state.picks);
-  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart: false });
 }
 
 /** Back to the setup of the versus that just ended. */
@@ -52,7 +51,7 @@ export function changePicks(state: FlowState, picks: VersusPicks): void {
  */
 export function startVersus(state: FlowState, picks: VersusPicks): void {
   const settings = settingsOf(state);
-  clearPlay(state);
+  showPlayScene(state);
   state.picks = picks;
   const match = createMatch(
     {
@@ -67,10 +66,9 @@ export function startVersus(state: FlowState, picks: VersusPicks): void {
   );
   if (state.setup) applyBoardSetup(match, state.setup);
   state.match = match;
-  state.seats = versusSeats(picks.kind);
+  state.seats = versusSeats(picks.kind, picks.demo);
   state.versus = createVersusRun(picks, match);
   state.panel = null;
-  state.effects.push({ type: 'track', track: trackFor(settings) }, { type: 'show', scene: 'play', restart: true });
 }
 
 /** A versus of `kind` from the session's picks, or first picks at the saved difficulty, as `?mode=` launches it. */
@@ -97,7 +95,7 @@ export function tickVersus(state: FlowState, pause: boolean, read: (keys: KeySet
     return;
   }
   if (match.status === 'playing') stepMatch(match, seatIntents(match, versus.controls, read));
-  if (!advanceEnding(versus, match.status !== 'playing')) return;
+  if (!advanceEnding(versus, match.status !== 'playing', VERSUS_RESULT_DELAY_TICKS)) return;
   const result = versusResult(match, state.seats);
   showResultPanel(state, match.status === 'over' ? matchOverPanel(result) : gameResultPanel(result));
 }

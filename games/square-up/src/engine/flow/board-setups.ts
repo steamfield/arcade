@@ -1,8 +1,9 @@
 /**
  * Launch boards for scenarios: `?setup=<name>` (with `?debug=1` or in test mode) swaps a fresh
- * solo run's first board and first pair for a small hand-written one, so a scenario can reach a
- * level clear or a top-out in a few moves. Unlike a capture stage the run is real: it ticks,
- * scores, saves bests and goes on to generated levels.
+ * solo run's first board and first pair for a small hand-written one, and in versus seat 0's board
+ * in every game, so a scenario can reach a level clear, a top-out or a game's end in a few moves.
+ * Unlike a capture stage the run is real: it ticks, scores, saves bests and goes on to generated
+ * levels.
  */
 import type { Logger } from '@arcade/core';
 import { parseGrid } from '../../logic/grid.ts';

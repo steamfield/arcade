@@ -30,12 +30,8 @@ export type Route =
   | { to: 'online' }
   | { to: 'none' };
 
-/**
- * The route for `action`, activated on panel `from`. Anything confirmed on the tutorial strip
- * skips it, whatever its one item reports, and Solo opens the tutorial while it is unseen.
- */
+/** The route for `action`, activated on panel `from`. Solo opens the tutorial while it is unseen. */
 export function routeAction(action: PanelAction, from: PanelId, settings: Settings): Route {
-  if (from === 'tutorial') return { to: 'skipTutorial' };
   switch (action.type) {
     case 'open':
       if (action.panel === 'difficulty' && from === 'title' && !settings.tutorialSeen) return { to: 'tutorial' };
@@ -44,6 +40,8 @@ export function routeAction(action: PanelAction, from: PanelId, settings: Settin
       return { to: 'play', difficulty: action.difficulty };
     case 'tutorial':
       return { to: 'tutorial' };
+    case 'skipTutorial':
+      return { to: 'skipTutorial' };
     case 'settings':
       return { to: 'settings', settings: action.settings };
     case 'resume':

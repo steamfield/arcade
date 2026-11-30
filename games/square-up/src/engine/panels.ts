@@ -62,6 +62,8 @@ export type PanelAction =
   | { type: 'open'; panel: 'title' | 'difficulty' | 'settings' }
   | { type: 'play'; difficulty: DifficultyId }
   | { type: 'tutorial' }
+  /** Ends the tutorial early, from its strip's skip. */
+  | { type: 'skipTutorial' }
   | { type: 'settings'; settings: Settings }
   | { type: 'resume' }
   | { type: 'next' }
@@ -245,7 +247,7 @@ function advanceSetting(settings: Settings, id: string, direction: -1 | 1): Sett
 }
 
 /** What confirming a row does, for rows that are not settings values. */
-function confirmAction(panelId: PanelId, itemId: string): PanelAction {
+function confirmAction(itemId: string): PanelAction {
   switch (itemId) {
     case 'solo':
     case 'difficulty':
@@ -274,7 +276,7 @@ function confirmAction(panelId: PanelId, itemId: string): PanelAction {
     case 'setup':
       return { type: 'changeSetup' };
     case 'skip':
-      return panelId === 'tutorial' ? { type: 'next' } : { type: 'none' };
+      return { type: 'skipTutorial' };
     default: {
       const rung = DIFFICULTIES.find((candidate) => candidate.id === itemId);
       return rung ? { type: 'play', difficulty: rung.id } : { type: 'none' };
@@ -294,5 +296,5 @@ export function activate(panel: Panel, settings: Settings, direction: -1 | 0 | 1
     return changed ? { type: 'settings', settings: changed } : { type: 'none' };
   }
   if (direction !== 0) return { type: 'none' };
-  return confirmAction(panel.id, item.id);
+  return confirmAction(item.id);
 }

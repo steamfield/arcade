@@ -17,7 +17,10 @@ export interface VersusPicks {
   /** The cpu's skill, 1 (weakest) to `BOT_SKILLS.length`. */
   skill: number;
   evenItOut: boolean;
-  /** Versus cpu with a bot on seat 0 too, at the same skill: the landing page's footage (`?mode=demo`). */
+  /**
+   * Versus cpu with a bot on seat 0 too, one skill below `skill` (both at skill 1 when `skill` is
+   * 1): the landing page's footage (`?mode=demo`).
+   */
   demo?: boolean;
 }
 
@@ -42,7 +45,8 @@ function wrap(value: number, direction: -1 | 1, from: number, count: number): nu
   return ((value - from + direction + count) % count) + from;
 }
 
-function nextLevel(id: DifficultyId, direction: -1 | 1): DifficultyId {
+/** The difficulty one step from `id` in `direction`, wrapping at either end of the six. */
+export function stepDifficulty(id: DifficultyId, direction: -1 | 1): DifficultyId {
   const index = wrap(DIFFICULTY_IDS.indexOf(id), direction, 0, DIFFICULTY_IDS.length);
   return DIFFICULTY_IDS[index] as DifficultyId;
 }
@@ -52,9 +56,9 @@ export function cyclePick(picks: VersusPicks, row: PickRow, direction: -1 | 1): 
   const [first, second] = picks.levels;
   switch (row) {
     case 'level':
-      return { ...picks, levels: [nextLevel(first, direction), second] };
+      return { ...picks, levels: [stepDifficulty(first, direction), second] };
     case 'level2':
-      return { ...picks, levels: [first, nextLevel(second, direction)] };
+      return { ...picks, levels: [first, stepDifficulty(second, direction)] };
     case 'skill':
       return { ...picks, skill: wrap(picks.skill, direction, 1, BOT_SKILLS.length) };
     case 'evenItOut':
@@ -71,8 +75,14 @@ export function versusHandicaps(picks: VersusPicks): Handicap[] {
   });
 }
 
-/** Who sits at each board for `kind`. */
-export function versusSeats(kind: VersusKind): readonly SeatInfo[] {
+/** Who sits at each board for `kind`; a demo has the cpu on both, so no seat is "you". */
+export function versusSeats(kind: VersusKind, demo = false): readonly SeatInfo[] {
+  if (demo) {
+    return [
+      { name: 'cpu 1', kind: 'cpu' },
+      { name: 'cpu 2', kind: 'cpu' },
+    ];
+  }
   return kind === 'cpu'
     ? [
         { name: 'you', kind: 'human' },

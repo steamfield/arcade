@@ -9,11 +9,18 @@ import type { MenuMoves } from './menus.ts';
 import { moveOnline } from './online-choices.ts';
 import { tickOnline } from './online-flow.ts';
 import type { OnlineState } from './online-state.ts';
+import { holdingInput } from './panel-hold.ts';
+import type { PanelTap } from './panel-tap.ts';
 
-/** One tick while online: the client with the local intent from `read`, then this tick's menu input. */
-export function stepOnline(state: FlowState, moves: MenuMoves, tapped: number | null, read: () => Intent): void {
-  if (!tickOnline(state, read)) return;
-  if (state.online) moveOnline(state, state.online, moves, tapped);
+/**
+ * One tick while online: the client with the local intent from `read`, then this tick's menu input
+ * unless a results panel holds. The hold is counted before the client ticks, as offline, so a panel
+ * the client opens this tick starts counting on the next one and holds `PANEL_HOLD_TICKS`.
+ */
+export function stepOnline(state: FlowState, moves: MenuMoves, tap: PanelTap | null, read: () => Intent): void {
+  const holding = holdingInput(state);
+  if (!tickOnline(state, read) || holding) return;
+  if (state.online) moveOnline(state, state.online, moves, tap);
 }
 
 /** Tells the rival the local tab was hidden or shown. The client sends at once, since a hidden tab stops ticking. */

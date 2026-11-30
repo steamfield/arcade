@@ -192,7 +192,7 @@ describe('activate', () => {
     const settings = settingsPanel(SETTINGS);
     expect(confirmOn(settings, 'tutorial')).toEqual({ type: 'tutorial' });
     expect(confirmOn(settings, 'back')).toEqual({ type: 'open', panel: 'title' });
-    expect(confirmOn(tutorialPanel({ id: 'move', prompt: 'x' }), 'skip')).toEqual({ type: 'next' });
+    expect(confirmOn(tutorialPanel({ id: 'move', prompt: 'x' }), 'skip')).toEqual({ type: 'skipTutorial' });
   });
 
   it('cycles pace both ways', () => {

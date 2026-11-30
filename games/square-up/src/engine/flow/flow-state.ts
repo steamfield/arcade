@@ -15,6 +15,7 @@ import { type SeatInfo, SOLO_SEATS } from '../seats.ts';
 import type { BoardSetup } from './board-setups.ts';
 import type { OnlineState } from './online-state.ts';
 import type { SoloRun } from './solo-run.ts';
+import { trackFor } from './sound-policy.ts';
 import type { VersusRun } from './versus-run.ts';
 import type { VersusPicks } from './versus-setup.ts';
 
@@ -132,4 +133,25 @@ export function clearPlay(state: FlowState): void {
   state.versus = null;
   state.tutorial = null;
   state.tutorialShown = null;
+}
+
+/**
+ * Drops any match and queues the menu scene with the music stopped. The caller sets the panel.
+ * `restart` rebuilds the scene even when it already shows, as a capture stage's fresh build needs.
+ */
+export function showMenuScene(state: FlowState, restart = false): void {
+  clearPlay(state);
+  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart });
+}
+
+/**
+ * Drops any match and queues the play scene, rebuilt from the start, with the player's track. The
+ * caller then puts the new match (and its run, versus or tutorial) in place.
+ */
+export function showPlayScene(state: FlowState): void {
+  clearPlay(state);
+  state.effects.push(
+    { type: 'track', track: trackFor(settingsOf(state)) },
+    { type: 'show', scene: 'play', restart: true },
+  );
 }

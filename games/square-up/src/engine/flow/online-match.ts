@@ -7,12 +7,12 @@
 import { type Intent, NO_INTENT } from '../../logic/types.ts';
 import type { OnlineClient } from '../../net/contracts.ts';
 import { onlineSeats } from '../seats.ts';
-import { clearPlay, type FlowState, settingsOf } from './flow-state.ts';
+import { advanceEnding } from './ending-wait.ts';
+import { type FlowState, showMenuScene, showPlayScene } from './flow-state.ts';
 import { onlineMatchOverPanel, onlineResultPanel, roomPanel } from './online-panels.ts';
 import type { OnlineState } from './online-state.ts';
 import { showResultPanel } from './panel-hold.ts';
-import { trackFor } from './sound-policy.ts';
-import { advanceEnding } from './versus-run.ts';
+import { VERSUS_RESULT_DELAY_TICKS } from './versus-run.ts';
 
 /** The local player's intent this tick: read only while their board is in play with no panel over it. */
 export function localIntent(state: FlowState, client: OnlineClient, read: () => Intent): Intent {
@@ -22,15 +22,11 @@ export function localIntent(state: FlowState, client: OnlineClient, read: () => 
 
 /** Shows the client's new match on the play scene, the local board first. */
 function enterMatch(state: FlowState, online: OnlineState, client: OnlineClient): void {
-  clearPlay(state);
+  showPlayScene(state);
   state.match = client.match;
   state.seats = onlineSeats(client.view.session?.localSeat ?? 0);
   state.panel = null;
   Object.assign(online, { wait: null, game: 0, message: null });
-  state.effects.push(
-    { type: 'track', track: trackFor(settingsOf(state)) },
-    { type: 'show', scene: 'play', restart: true },
-  );
 }
 
 /**
@@ -51,7 +47,7 @@ export function followMatch(state: FlowState, online: OnlineState, client: Onlin
   }
   const over = match.status === 'over';
   const leftBetweenGames = over && state.panel?.id === 'gameResult';
-  if (advanceEnding(online, match.status !== 'playing') || leftBetweenGames) {
+  if (advanceEnding(online, match.status !== 'playing', VERSUS_RESULT_DELAY_TICKS) || leftBetweenGames) {
     showResultPanel(state, over ? onlineMatchOverPanel(match, session) : onlineResultPanel(match, session));
   } else if (state.panel?.id === 'gameResult') {
     state.panel = { ...onlineResultPanel(match, session), cursor: state.panel.cursor };
@@ -61,8 +57,7 @@ export function followMatch(state: FlowState, online: OnlineState, client: Onlin
 /** From match over: the room again, everyone unready, on the menu scene. */
 export function rematchOnline(state: FlowState, online: OnlineState, client: OnlineClient): void {
   client.backToLobby();
-  clearPlay(state);
+  showMenuScene(state);
   Object.assign(online, { wait: null, game: 0, message: null });
   state.panel = roomPanel(client.view, online.code ?? '', null);
-  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart: false });
 }

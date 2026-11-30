@@ -3,7 +3,6 @@
  * on the online, room, pause, result and match-over panels, the back key, and the pause key on the
  * board. Each choice calls the client (whose setters send at once) or changes the screen.
  */
-import { DIFFICULTY_IDS, type DifficultyId } from '../../logic/difficulty.ts';
 import type { OnlineClient } from '../../net/contracts.ts';
 import { moveCursor } from '../panels.ts';
 import type { FlowState } from './flow-state.ts';
@@ -12,17 +11,11 @@ import { createRoom, leaveOnline } from './online-flow.ts';
 import { rematchOnline } from './online-match.ts';
 import { onlinePausePanel } from './online-panels.ts';
 import type { OnlineState } from './online-state.ts';
-import { holdingInput } from './panel-hold.ts';
+import { type PanelTap, tappedIndex } from './panel-tap.ts';
+import { stepDifficulty } from './versus-setup.ts';
 
 /** A confirm (0) or a cycle (-1, 1) on the selected item. */
 type Direction = -1 | 0 | 1;
-
-/** The difficulty `direction` steps from `pick`, wrapping; confirm steps forward. */
-function cyclePick(pick: DifficultyId, direction: Direction): DifficultyId {
-  const count = DIFFICULTY_IDS.length;
-  const index = (DIFFICULTY_IDS.indexOf(pick) + (direction === -1 ? -1 : 1) + count) % count;
-  return DIFFICULTY_IDS[index] as DifficultyId;
-}
 
 /** A room row: your pick and ready, the link, the host's options and start. */
 function chooseInRoom(state: FlowState, online: OnlineState, client: OnlineClient, item: string, direction: Direction) {
@@ -34,7 +27,8 @@ function chooseInRoom(state: FlowState, online: OnlineState, client: OnlineClien
   }
   if (client.view.status !== 'lobby' || !you) return;
   online.message = null;
-  if (item === 'level') client.setPick(cyclePick(you.pick, direction));
+  // Confirm on your level steps it forward, like a cycle to the right.
+  if (item === 'level') client.setPick(stepDifficulty(you.pick, direction === -1 ? -1 : 1));
   else if (item === 'pace') client.setOptions(lobby.pace === 'classic' ? 'modern' : 'classic', lobby.evenItOut);
   else if (item === 'evenItOut') client.setOptions(lobby.pace, !lobby.evenItOut);
   else if (direction !== 0) return;
@@ -74,17 +68,20 @@ function back(state: FlowState): void {
 }
 
 /**
- * One tick of menu input while online: a tap on item `tapped`, else back, the cursor, a cycle or a
- * confirm. Results panels ignore input while they hold.
+ * One tick of menu input while online: a tap, else back, the cursor, a cycle or a confirm. The tap
+ * is taken only when its panel is still up with its item, wherever a rebuild this tick moved it,
+ * and dropped otherwise; either way a tick with a tap takes no keys, as offline. The caller skips
+ * all of it while a results panel holds.
  */
-export function moveOnline(state: FlowState, online: OnlineState, moves: MenuMoves, tapped: number | null): void {
-  if (holdingInput(state)) return;
+export function moveOnline(state: FlowState, online: OnlineState, moves: MenuMoves, tap: PanelTap | null): void {
   const panel = state.panel;
+  const tapped = tap && tappedIndex(panel, tap);
   if (tapped !== null && panel) {
     state.panel = { ...panel, cursor: tapped };
     choose(state, online, panel.items[tapped]?.id ?? '', 0);
     return;
   }
+  if (tap) return;
   if (moves.back) {
     back(state);
     return;

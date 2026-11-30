@@ -5,9 +5,10 @@
  */
 import * as panels from '../panels.ts';
 import type { FlowState } from './flow-state.ts';
-import { clearPlay, saveDataOf, settingsOf } from './flow-state.ts';
+import { saveDataOf, settingsOf, showMenuScene } from './flow-state.ts';
 import type { AxisStep } from './key-repeat.ts';
 import { backRoute, type MenuPanelId, type Route, routeAction } from './navigation.ts';
+import { type PanelTap, tappedIndex } from './panel-tap.ts';
 import { pickChange } from './versus-panels.ts';
 
 /** One tick's menu input, with held directions already turned into repeated steps. */
@@ -27,9 +28,8 @@ export const NO_MOVES: MenuMoves = { cursor: 0, cycle: 0, confirm: false, turn: 
 
 /** Leaves any run or tutorial and shows a menu panel on the menu scene, with the music stopped. */
 export function openMenu(state: FlowState, id: MenuPanelId): void {
-  clearPlay(state);
+  showMenuScene(state);
   state.panel = buildMenu(state, id);
-  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart: false });
 }
 
 function buildMenu(state: FlowState, id: MenuPanelId): panels.Panel {
@@ -49,10 +49,14 @@ export function navigate(state: FlowState, moves: MenuMoves): Route {
   return { to: 'none' };
 }
 
-/** A tap on item `index`: the cursor moves there and the item is confirmed. Out of range does nothing. */
-export function tapItem(state: FlowState, index: number): Route {
+/**
+ * A tap: the cursor moves to the tapped item and it is confirmed. A tap on a panel that is no
+ * longer up, or an item it no longer has, does nothing.
+ */
+export function tapItem(state: FlowState, tap: PanelTap): Route {
   const panel = state.panel;
-  if (!panel || index < 0 || index >= panel.items.length) return { to: 'none' };
+  const index = tappedIndex(panel, tap);
+  if (!panel || index === null) return { to: 'none' };
   state.panel = { ...panel, cursor: index };
   return choose(state, 0);
 }

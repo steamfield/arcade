@@ -181,13 +181,17 @@ describe('the title', () => {
     expect(selected(rt)).toBe('rad');
   });
 
-  it('opens an item on a tap, on the next tick, and refuses an index that is not there', async () => {
+  it('opens an item on a tap, on the next tick, and drops a tap on an index the panel no longer has', async () => {
     const { rt } = boot(await realStore());
     rt.press(4);
     expect(rt.panel?.id).toBe('title');
     rt.step.advance(1);
     expect(rt.panel?.id).toBe('settings');
-    expect(() => rt.press(8)).toThrow('Runtime.press: no item 8 on the settings panel, which has 8');
+    // The view can be a frame behind the panel, so a tap on a row that is gone does nothing.
+    rt.press(8);
+    rt.step.advance(1);
+    expect(rt.panel).toMatchObject({ id: 'settings', cursor: 0 });
+    expect(() => rt.press(-1)).toThrow('Runtime.press: -1 is not an item index');
   });
 });
 
@@ -207,6 +211,16 @@ describe('the difficulty pick', () => {
     expect(rt.match?.handicaps).toEqual([{ level: 7, speed: 'medium' }]);
     expect(rt.match?.seats[0]?.phase).toBe('falling');
     expect(await saves.load(SAVE_SLOT)).toMatchObject({ kind: 'ok', data: { settings: { difficulty: 'fly' } } });
+  });
+
+  it('writes no save when the pick is the difficulty already saved', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN });
+    tap(rt, 'confirm');
+    tap(rt, 'confirm');
+    await settled(rt);
+    expect(rt.scene).toBe('play');
+    expect(rt.match?.handicaps).toEqual([{ level: 1, speed: 'low' }]);
+    expect(eventsOf(rt, 'save.written')).toHaveLength(0);
   });
 
   it('moves the cursor on the press, again after 16 ticks held, then every 6', async () => {
@@ -251,6 +265,21 @@ describe('pausing a run', () => {
     expect(rt.match?.tick).toBe(11);
   });
 
+  it('waits for a direction held into the pause panel to be released before it moves the cursor', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play' });
+    input.inject('down', true);
+    rt.step.advance(5);
+    input.inject('pause', true);
+    rt.step.advance(1);
+    input.inject('pause', false);
+    rt.step.advance(40);
+    expect(rt.panel).toMatchObject({ id: 'pause', cursor: 0 });
+    input.inject('down', false);
+    rt.step.advance(1);
+    tap(rt, 'down');
+    expect(selected(rt)).toBe('retry');
+  });
+
   it('opens the pause panel when the tab is hidden', async () => {
     const { rt } = boot(await realStore(), { save: SEEN, scene: 'play' });
     rt.step.advance(5);
@@ -271,6 +300,45 @@ describe('pausing a run', () => {
     expect(rt.panel?.id).toBe('title');
     expect(rt.match).toBeNull();
     expect(audio.tracks.at(-1)).toBeNull();
+  });
+});
+
+describe('loading a save', () => {
+  it('starts a ?scene=play run as solo, leaving nothing of a versus match behind', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play' });
+    tap(rt, 'pause');
+    tap(rt, 'down');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    for (let moves = 0; selected(rt) !== 'start' && moves < 5; moves++) tap(rt, 'down');
+    tap(rt, 'confirm');
+    expect(rt.seats).toHaveLength(2);
+
+    rt.loadSave(SEEN);
+    expect(rt.seats).toEqual([{ name: 'you', kind: 'human' }]);
+    expect(rt.match?.seats).toHaveLength(1);
+    hold(rt, 'down', 10);
+    expect(rt.match?.tick).toBe(10);
+  });
+
+  it('goes straight to the play scene from versus online, without showing the menu first', async () => {
+    const { rt } = boot(await realStore(), { save: SEEN, scene: 'play' });
+    tap(rt, 'pause');
+    tap(rt, 'down');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    tap(rt, 'down');
+    tap(rt, 'down');
+    tap(rt, 'confirm');
+    expect(rt.panel?.id).toBe('online');
+    const before = eventsOf(rt, 'scene.started').length;
+
+    rt.loadSave(SEEN);
+    expect(eventsOf(rt, 'scene.started').slice(before)).toMatchObject([{ scene: 'play' }]);
+    expect(rt.online).toBeNull();
+    expect(rt.panel).toBeNull();
   });
 });
 
@@ -410,17 +478,25 @@ describe('settings', () => {
     expect(await saves.load(SAVE_SLOT)).toMatchObject({ kind: 'ok', data: { settings: { pace: 'modern' } } });
   });
 
-  it('plays the new track when the music changes, and mutes only with music and sound both off', async () => {
+  it('keeps the menu silent when the music changes, plays the new track in a run, and mutes only with music and sound both off', async () => {
     const { rt, audio } = await openSettings();
     select(rt, 'track');
     tap(rt, 'right');
-    expect(audio.tracks.at(-1)).toBe('b');
+    expect(rt.settings.track).toBe('b');
+    expect(audio.tracks).toEqual([null, null]);
     tap(rt, 'right');
-    expect(audio.tracks.at(-1)).toBeNull();
+    expect(rt.settings.track).toBe('off');
+    expect(audio.tracks).toEqual([null, null]);
     expect(audio.muted).toEqual([false]);
     select(rt, 'sound');
     tap(rt, 'confirm');
     expect(audio.muted).toEqual([false, true]);
+
+    const run = boot(await realStore(), {
+      save: { ...SEEN, settings: { ...SEEN.settings, track: 'b' } },
+      scene: 'play',
+    });
+    expect(run.audio.tracks).toEqual(['b']);
   });
 
   it('keeps game sounds from the audio once sound is off', async () => {
@@ -508,6 +584,24 @@ describe('the tutorial', () => {
     expect(rt.settings.tutorialSeen).toBe(true);
   });
 
+  it('ignores the round pause button, which would otherwise skip it', async () => {
+    const { rt } = boot(await realStore());
+    tap(rt, 'confirm');
+    rt.togglePause();
+    rt.step.advance(1);
+    expect(rt.panel?.id).toBe('tutorial');
+    expect(rt.settings.tutorialSeen).toBe(false);
+  });
+
+  it('opens the difficulty pick with the panel hold, so a turn press just after does not start a run', async () => {
+    const { rt } = boot(await realStore());
+    tap(rt, 'confirm');
+    tap(rt, 'confirm');
+    expect(rt.panel?.id).toBe('difficulty');
+    tapThroughHold(rt, 'rotateCw', () => expect(rt.scene).toBe('menu'));
+    expect(rt.scene).toBe('play');
+  });
+
   it('can be shown again from settings', async () => {
     const { rt } = boot(await realStore(), { save: SEEN });
     tap(rt, 'up');
@@ -528,13 +622,15 @@ describe('a save that cannot be written', () => {
     const failing = { ...store, save: () => Promise.reject(new Error('IndexedDB is gone')) } as SaveStore<SaveData>;
     const { rt, gameErrors } = boot(failing, { save: SEEN });
     tap(rt, 'confirm');
+    tap(rt, 'down');
     tap(rt, 'confirm');
     await settled(rt);
     const before = rt.match?.tick ?? 0;
     hold(rt, 'down', 30);
 
     expect(rt.match?.tick).toBe(before + 30);
-    expect(rt.settings.difficulty).toBe('chill');
+    // The game keeps the pick it could not write.
+    expect(rt.settings.difficulty).toBe('fresh');
     expect(eventsOf(rt, 'save.failed')).toMatchObject([{ reason: 'IndexedDB is gone' }]);
     expect(logged.map((entry) => `${entry.level} ${entry.message}`)).toEqual([
       'warn progress not saved: IndexedDB is gone',
@@ -669,8 +765,13 @@ describe('versus', () => {
   });
 
   it('puts the cpu on both boards for ?mode=demo, so seat 0 steers its pieces with no input', async () => {
-    const rt = await launch('?mode=demo&skill=5');
+    const { rt, audio } = boot(await realStore(), { save: SEEN, scene: 'play', search: '?mode=demo&skill=5' });
+    expect(rt.seats).toEqual([
+      { name: 'cpu 1', kind: 'cpu' },
+      { name: 'cpu 2', kind: 'cpu' },
+    ]);
     rt.step.advance(600);
+    expect(audio.events.filter((e) => e.type.startsWith('piece.'))).toEqual([]);
     const seat0 = rt.events.all().flatMap((e) => (e.type === 'move.settled' && e.seat === 0 ? [e.record] : []));
     expect(seat0.length).toBeGreaterThan(2);
     expect(seat0.some((record) => record.col !== 3 || record.orientation !== seat0[0]?.orientation)).toBe(true);

@@ -8,7 +8,10 @@ import { changeSettings } from './settings-flow.ts';
 import { finishTutorial, startTutorial } from './tutorial-flow.ts';
 import { changePicks, changeSetup, nextVersusGame, openVersusSetup, rematch, startVersus } from './versus-flow.ts';
 
-/** Does what `route` says. Picking a difficulty also saves it as the player's pick; versus picks are never saved. */
+/**
+ * Does what `route` says. Picking a difficulty also saves it as the player's pick when it changed;
+ * versus picks are never saved.
+ */
 export function followRoute(state: FlowState, route: Route): void {
   switch (route.to) {
     case 'menu':
@@ -21,7 +24,9 @@ export function followRoute(state: FlowState, route: Route): void {
       finishTutorial(state);
       break;
     case 'play':
-      writeSettings(state, { ...settingsOf(state), difficulty: route.difficulty });
+      if (settingsOf(state).difficulty !== route.difficulty) {
+        writeSettings(state, { ...settingsOf(state), difficulty: route.difficulty });
+      }
       startRun(state, route.difficulty);
       break;
     case 'retry':

@@ -1,6 +1,7 @@
 /**
  * The menu screen: the background kit with the runtime's panel over it (title, difficulty,
- * settings), and on the title panel the Square Up logo in the space the panel reserves for it.
+ * settings, versus setup, and versus online's first panel and room), and on the title panel the
+ * Square Up logo in the space the panel reserves for it.
  */
 import Phaser from 'phaser';
 import { computeLayout, type Viewport } from '../layout.ts';

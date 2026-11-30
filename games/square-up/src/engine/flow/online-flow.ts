@@ -12,7 +12,7 @@ import { createSession } from '../../net/session.ts';
 import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import { closedNotice, LINK_NOTICES, NOTICES } from '../online/notices.ts';
 import { roomLinkParam } from '../online/room-link.ts';
-import { clearPlay, type FlowState, settingsOf } from './flow-state.ts';
+import { type FlowState, settingsOf, showMenuScene } from './flow-state.ts';
 import { openMenu } from './menus.ts';
 import { followMatch, localIntent } from './online-match.ts';
 import { onlineMenuPanel, roomPanel } from './online-panels.ts';
@@ -31,17 +31,21 @@ export function keepCursor(state: FlowState, panel: FlowState['panel']): void {
 
 /** Leaves any room and shows versus online's first panel on the menu scene. */
 export function openOnlineMenu(state: FlowState): void {
-  state.online?.client?.leave();
-  clearPlay(state);
+  closeOnline(state);
+  showMenuScene(state);
   state.online = createOnlineState();
   state.panel = onlineMenuPanel(null);
-  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart: false });
+}
+
+/** Leaves any room and drops online play, without changing the screen. */
+export function closeOnline(state: FlowState): void {
+  state.online?.client?.leave();
+  state.online = null;
 }
 
 /** Leaves online play for the title, which shows `notice` when there is one. */
 export function leaveOnline(state: FlowState, notice: string | null): void {
-  state.online?.client?.leave();
-  state.online = null;
+  closeOnline(state);
   openMenu(state, 'title');
   if (notice !== null && state.panel) state.panel = { ...state.panel, message: notice };
 }
@@ -63,10 +67,9 @@ export function joinRoom(state: FlowState, code: string): void {
     warn: state.warn,
   });
   Object.assign(online, { code, message: null, wait: null, game: 0 });
-  clearPlay(state);
+  showMenuScene(state);
   state.online = online;
   state.panel = roomPanel(online.client.view, code, null);
-  state.effects.push({ type: 'track', track: null }, { type: 'show', scene: 'menu', restart: false });
 }
 
 /**

@@ -516,6 +516,62 @@ describe('versus online between two runtimes', () => {
     expect(pair.guest.panel?.stats.map((stat) => stat.label)).toEqual(['you, not ready']);
   });
 
+  it('a tap acts on the item it landed on when the panel is rebuilt with that row moved on the same tick', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    await pair.join();
+    pair.runUntil(() => pair.guest.panel?.stats.length === 2, 20, 'guest in');
+    tap(pair.host, 'leave');
+    pair.host.step.advance(1);
+    pair.room.deliver();
+
+    // Leave is the guest's fourth row; on this tick the guest becomes host and the fourth row is pace.
+    expect(itemIndex(pair.guest, 'leave')).toBe(3);
+    tap(pair.guest, 'leave');
+    pair.guest.step.advance(1);
+
+    expect(pair.guest.panel?.id).toBe('title');
+    expect(pair.guest.online).toBeNull();
+  });
+
+  it('a tap on a room row the title no longer has, once the connection dropped, does nothing', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    await pair.join();
+    pair.runUntil(() => pair.host.panel?.stats.length === 2, 20, 'guest in');
+    const leaveRow = itemIndex(pair.host, 'leave');
+    pair.room.drop(pair.host.online?.client?.view.lobby.you ?? 0, 'lost');
+    pair.runUntil(() => pair.host.panel?.id === 'title', 20, 'host at the title');
+
+    // The view can still show the room panel for a frame, and its leave row is past the title's last.
+    expect(leaveRow).toBeGreaterThanOrEqual(pair.host.panel?.items.length ?? 0);
+    pair.host.press(leaveRow);
+    pair.host.step.advance(1);
+
+    expect(pair.host.scene).toBe('menu');
+    expect(pair.host.panel).toMatchObject({ id: 'title', cursor: 0, message: 'the connection was lost' });
+  });
+
+  it('a result panel ignores input for 30 ticks after it opens, as offline', async () => {
+    const pair = await createPair();
+    await startMatch(pair);
+    pair.holdDown(true);
+    pair.runUntil(() => localBoard(pair.guest).phase === 'toppedOut', 2000, 'guest topped out');
+    pair.holdDown(false);
+    pair.runUntil(() => pair.host.panel?.id === 'gameResult', 400, 'result on the host');
+
+    for (let i = 0; i < 28; i++) pair.step();
+    tap(pair.host, 'nextGame');
+    pair.step();
+    pair.step();
+    expect(label(pair.host, 'nextGame')).toBe('next game');
+
+    tap(pair.host, 'nextGame');
+    pair.step();
+    pair.step();
+    expect(label(pair.host, 'nextGame')).toBe('waiting for rival');
+  });
+
   it("the host's pace and even it out show on the guest's room panel as they change", async () => {
     const pair = await createPair();
     await hostCreates(pair);

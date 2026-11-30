@@ -91,7 +91,10 @@ export class PlayScene extends Phaser.Scene {
 
   private build(): void {
     const match = this.rt.match;
-    if (!match) throw new Error('PlayScene started without a match: call Runtime.startSolo, not goTo("play")');
+    if (!match)
+      throw new Error(
+        'PlayScene started without a match: start a run, versus or the tutorial through the flow, not goTo("play")',
+      );
     this.teardown();
     const { settings } = this.rt;
     const palette = paletteFor(settings.highContrast);
