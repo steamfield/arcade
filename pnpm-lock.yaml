@@ -367,6 +367,9 @@ importers:
 
   games/square-up:
     dependencies:
+      '@arcade/api':
+        specifier: workspace:*
+        version: link:../../apps/api
       '@arcade/core':
         specifier: workspace:*
         version: link:../../packages/core
