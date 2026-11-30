@@ -185,7 +185,8 @@ function blend(from: number, to: number, share: number): number {
  * and right-hand points from the right edge, but never come closer to the board than in the mock.
  */
 export function place(mock: Mock, x: number, y: number, layout: Layout, unit: number): { x: number; y: number } {
-  const board = layout.boards[0] ?? { x: 0, width: 0 };
+  // Versus has two boards: points left of centre hang off the first, the others off the last.
+  const board = (x < mock.width / 2 ? layout.boards[0] : layout.boards[layout.boards.length - 1]) ?? { x: 0, width: 0 };
   const { width, height } = layout.viewport;
   const fromEdge = x < mock.width / 2 ? x * unit : width - (mock.width - x) * unit;
   const fromBoard =

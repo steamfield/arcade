@@ -13,6 +13,25 @@ const overlaps = (a: Rect, b: Rect) =>
 
 const everyRect = (layout: Layout) => [...layout.boards, ...layout.huds, ...layout.nexts];
 
+const phoneCss: Viewport = { width: 390, height: 844, pixelRatio: 1, touch: true };
+
+/** Every rectangle a versus layout places, boards included. */
+const versusRects = (layout: Layout): Rect[] => {
+  const slots = layout.versus;
+  if (!slots) throw new Error('expected a versus layout');
+  return [
+    ...layout.boards,
+    ...layout.nexts.filter((rect) => rect.width > 0),
+    ...slots.names,
+    slots.scoreCard,
+    slots.scoreText,
+    slots.sticker,
+    ...slots.trays,
+    ...slots.triangles,
+    ...slots.legends,
+  ];
+};
+
 describe('computeLayout', () => {
   it('fits a phone board above the touch controls with whole-pixel cells', () => {
     const layout = computeLayout(phone, 1);
@@ -46,5 +65,75 @@ describe('computeLayout', () => {
   it('keeps a tiny canvas from producing a zero-size board', () => {
     const layout = computeLayout({ width: 40, height: 40, pixelRatio: 1, touch: false }, 1);
     expect(layout.boards[0]?.cell).toBeGreaterThanOrEqual(4);
+  });
+
+  it('puts the score card and the tray in a column between two equal desktop boards', () => {
+    const layout = computeLayout(desktop, 2);
+    const [left, right] = layout.boards;
+    const slots = layout.versus;
+    expect(left?.cell).toBe(44);
+    expect(left && right && left.cell === right.cell && left.y === right.y).toBe(true);
+    expect(slots?.trays).toHaveLength(1);
+    for (const rect of [slots?.scoreCard, ...(slots?.trays ?? []), ...(slots?.triangles ?? [])]) {
+      expect(rect && left && rect.x >= left.x + left.width).toBe(true);
+      expect(rect && right && rect.x + rect.width <= right.x).toBe(true);
+    }
+    expect(slots?.trays[0] && overlaps(slots.trays[0], slots.triangles[0] as Rect)).toBe(false);
+    expect(versusRects(layout).every((rect) => inside(rect, desktop))).toBe(true);
+  });
+
+  it('keeps names above their boards and the next pair at the board top right', () => {
+    const layout = computeLayout(desktop, 2);
+    layout.boards.forEach((rect, seat) => {
+      const name = layout.versus?.names[seat];
+      const next = layout.nexts[seat];
+      expect(name && name.y + name.height <= rect.y).toBe(true);
+      expect(next && next.x + next.width <= rect.x + rect.width).toBe(true);
+      expect(next && next.x > rect.x + rect.width / 2).toBe(true);
+      expect(next && next.y + next.height <= rect.y).toBe(true);
+    });
+  });
+
+  it('stacks two trays without touching the triangle counts when both seats are human', () => {
+    const layout = computeLayout(desktop, 2, { trays: 2 });
+    const [first, second] = layout.versus?.trays ?? [];
+    const [triangles] = layout.versus?.triangles ?? [];
+    expect(first && second && second.y >= first.y + first.height).toBe(true);
+    expect(second && triangles && triangles.y >= second.y + second.height).toBe(true);
+    expect(versusRects(layout).every((rect) => inside(rect, desktop))).toBe(true);
+  });
+
+  it('shows a big board and a miniature beside it on a phone, clear of the controls and the top bar', () => {
+    for (const viewport of [phoneCss, phone]) {
+      const layout = computeLayout(viewport, 2);
+      const px = viewport.pixelRatio;
+      const [mine, mini] = layout.boards;
+      expect(layout.versus?.miniBoard).toBe(true);
+      expect((mine?.cell ?? 0) / px).toBeGreaterThanOrEqual(28);
+      expect((mini?.cell ?? 0) / px).toBeGreaterThanOrEqual(10);
+      expect(mine && mini && mini.x >= mine.x + mine.width).toBe(true);
+      for (const rect of versusRects(layout)) {
+        expect(inside(rect, viewport)).toBe(true);
+        expect(rect.y).toBeGreaterThanOrEqual(56 * px);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.height - 172 * px);
+      }
+    }
+  });
+
+  it('keeps every phone rectangle apart from the others in the column', () => {
+    const layout = computeLayout(phoneCss, 2);
+    const slots = layout.versus;
+    const column = [
+      slots?.scoreCard,
+      layout.nexts[0],
+      ...(slots?.trays ?? []),
+      ...(slots?.triangles ?? []),
+      layout.boards[1],
+    ];
+    column.forEach((a, i) => {
+      for (const b of column.slice(i + 1)) {
+        if (a && b && !(slots?.triangles[0] === a && slots?.triangles[1] === b)) expect(overlaps(a, b)).toBe(false);
+      }
+    });
   });
 });

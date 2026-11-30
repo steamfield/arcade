@@ -13,6 +13,8 @@ import { PanelView } from '../view/panel-view.ts';
 import { PauseButton } from '../view/pause-button.ts';
 import { PlayfieldView } from '../view/playfield-view.ts';
 import { ensureCellTextures } from '../view/textures.ts';
+import { TrayView } from '../view/tray.ts';
+import { VersusHud } from '../view/versus-hud.ts';
 
 /** Reads the canvas size the game is running at. */
 export type ViewportSource = () => Viewport;
@@ -23,6 +25,10 @@ export class PlayScene extends Phaser.Scene {
   private readonly viewport: ViewportSource;
   private boards: PlayfieldView[] = [];
   private huds: HudView[] = [];
+  private versusHud: VersusHud | null = null;
+  private trays: TrayView | null = null;
+  /** Seat 1 is drawn as a miniature (versus on a portrait canvas). */
+  private mini = false;
   private kit: KitView | null = null;
   private panelView: PanelView | null = null;
   private pauseButton: PauseButton | null = null;
@@ -55,12 +61,15 @@ export class PlayScene extends Phaser.Scene {
     const events = gameEvents(drained.events);
     this.kit?.onEvents(events);
     this.kit?.update(deltaMs);
+    this.trays?.onEvents(events);
     match.seats.forEach((pf, seat) => {
-      this.boards[seat]?.onEvents(events);
+      if (!(this.mini && seat === 1)) this.boards[seat]?.onEvents(events);
       this.boards[seat]?.sync(pf);
       this.huds[seat]?.setStatsHidden(tutorial);
       this.huds[seat]?.sync(match);
     });
+    this.trays?.sync(match);
+    this.versusHud?.sync(match);
   }
 
   private build(): void {
@@ -72,10 +81,26 @@ export class PlayScene extends Phaser.Scene {
     const reducedMotion = settings.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.cameras.main.setBackgroundColor(palette.sky);
     this.kit = new KitView(this, { palette, reducedMotion });
-    this.boards = match.seats.map(
-      (_, seat) => new PlayfieldView(this, { seat, palette, ghost: settings.ghost, reducedMotion }),
-    );
-    this.huds = match.seats.map((_, seat) => new HudView(this, { seat, palette, reducedMotion }));
+    const versus = match.seats.length === 2;
+    const { width, height } = this.viewport();
+    this.mini = versus && height > width;
+    this.boards = match.seats.map((_, seat) => {
+      const mini = this.mini && seat === 1;
+      return new PlayfieldView(this, { seat, palette, ghost: settings.ghost && !mini, reducedMotion, mini });
+    });
+    if (versus) {
+      const seats = this.rt.seats;
+      const humans = seats.flatMap((info, seat) => (info.kind === 'human' ? [seat] : []));
+      this.versusHud = new VersusHud(this, { palette, reducedMotion, seats });
+      this.trays = new TrayView(this, {
+        palette,
+        reducedMotion,
+        seats: humans.length > 0 ? humans : [0],
+        names: seats,
+      });
+    } else {
+      this.huds = match.seats.map((_, seat) => new HudView(this, { seat, palette, reducedMotion }));
+    }
     this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
     this.pauseButton = new PauseButton(this, { palette, onPress: () => this.rt.togglePause() });
     this.built = match;
@@ -98,14 +123,22 @@ export class PlayScene extends Phaser.Scene {
     ) {
       return;
     }
-    const layout: Layout = computeLayout(viewport, match.seats.length === 2 ? 2 : 1);
+    if (match.seats.length === 2 && this.mini !== viewport.height > viewport.width) {
+      this.build();
+      return;
+    }
+    const layout: Layout = computeLayout(viewport, match.seats.length === 2 ? 2 : 1, {
+      trays: this.trays?.count === 2 ? 2 : 1,
+    });
     const cell = layout.boards[0]?.cell ?? 0;
     ensureCellTextures(this, cell, paletteFor(this.rt.settings.highContrast));
     this.kit?.layout(layout, level);
     layout.boards.forEach((rect, seat) => {
-      this.boards[seat]?.layout(rect);
+      this.boards[seat]?.layout(rect, cell);
     });
     for (const hud of this.huds) hud.layout(layout);
+    this.versusHud?.layout(layout);
+    this.trays?.layout(layout);
     this.panelView?.layout(layout, strip ? 'strip' : 'overlay');
     this.pauseButton?.layout(layout);
     this.laidOut = { width: viewport.width, height: viewport.height, level, strip };
@@ -118,6 +151,10 @@ export class PlayScene extends Phaser.Scene {
     this.panelView = null;
     this.pauseButton = null;
     for (const view of [...this.boards, ...this.huds]) view.destroy();
+    this.versusHud?.destroy();
+    this.trays?.destroy();
+    this.versusHud = null;
+    this.trays = null;
     this.kit = null;
     this.boards = [];
     this.huds = [];
