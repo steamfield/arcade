@@ -28,7 +28,10 @@ function cyclePick(pick: DifficultyId, direction: Direction): DifficultyId {
 function chooseInRoom(state: FlowState, online: OnlineState, client: OnlineClient, item: string, direction: Direction) {
   const { lobby } = client.view;
   const you = lobby.peers.find((peer) => peer.you);
-  if (item === 'leave' && direction === 0) leaveOnline(state, null);
+  if (item === 'leave' && direction === 0) {
+    leaveOnline(state, null);
+    return;
+  }
   if (client.view.status !== 'lobby' || !you) return;
   online.message = null;
   if (item === 'level') client.setPick(cyclePick(you.pick, direction));

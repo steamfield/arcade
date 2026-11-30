@@ -256,15 +256,13 @@ function confirmAction(panelId: PanelId, itemId: string): PanelAction {
     case 'title':
       return { type: 'open', panel: 'title' };
     case 'tutorial':
-      return { type: 'tutorial' };
     case 'resume':
-      return { type: 'resume' };
     case 'retry':
-      return { type: 'retry' };
     case 'quit':
-      return { type: 'quit' };
     case 'next':
-      return { type: 'next' };
+    case 'nextGame':
+    case 'rematch':
+      return { type: itemId };
     case 'versusCpu':
       return { type: 'versus', kind: 'cpu' };
     case 'versusLocal':
@@ -273,10 +271,6 @@ function confirmAction(panelId: PanelId, itemId: string): PanelAction {
       return { type: 'online' };
     case 'start':
       return { type: 'startVersus' };
-    case 'nextGame':
-      return { type: 'nextGame' };
-    case 'rematch':
-      return { type: 'rematch' };
     case 'setup':
       return { type: 'changeSetup' };
     case 'skip':

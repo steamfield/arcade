@@ -83,6 +83,7 @@ export function joinFromLink(state: FlowState, search: string): boolean {
 
 /** Asks the page for a new room; the answer is taken on a later tick. */
 export function createRoom(state: FlowState, online: OnlineState): void {
+  if (online.creation.waiting) return;
   online.message = NOTICES.creating;
   online.creation.start(
     () => state.ports.createRoom(),

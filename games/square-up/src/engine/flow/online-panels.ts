@@ -5,6 +5,7 @@
  */
 import type { Match } from '../../logic/match.ts';
 import type { ClientView, LobbyPeer, LobbyView, SessionView } from '../../net/contracts.ts';
+import { displayOrder, inDisplayOrder } from '../online/display-order.ts';
 import { NOTICES } from '../online/notices.ts';
 import type { Panel, PanelItem, PanelStat } from '../panels.ts';
 import { onlineSeats } from '../seats.ts';
@@ -22,7 +23,7 @@ export function onlineMenuPanel(message: string | null): Panel {
     { id: 'create', label: 'create room' },
     { id: 'back', label: 'back' },
   ];
-  return withMessage({ id: 'online', title: 'versus online', stats: [], items, cursor: 0 }, message);
+  return withMessage({ id: 'online', title: 'versus online', stats: [], items, cursor: 0, steady: true }, message);
 }
 
 /** One player as a stat: their pick large, and who they are, whether ready and their ping under it. */
@@ -38,9 +39,15 @@ function startLabel(lobby: LobbyView): string {
   return lobby.peers.filter((peer) => peer.player).length < 2 ? 'waiting for a player' : 'waiting for ready';
 }
 
+/** What the guest reads of the host's options, which only the host can change. */
+function hostPick(lobby: LobbyView): string {
+  return `host's pick: ${lobby.pace} pace, even it out ${lobby.evenItOut ? 'on' : 'off'}`;
+}
+
 /**
  * The room: its code as the title, you then your rival as stats, and rows for your level, ready,
- * copy link, then for the host pace, even it out and start, and leave. Before the room has
+ * copy link, then for the host pace, even it out and start, and leave. A guest sees the host's
+ * options as the message line instead, unless there is a notice to show. Before the room has
  * welcomed this browser it shows only leave.
  */
 export function roomPanel(view: ClientView, code: string, message: string | null): Panel {
@@ -65,7 +72,8 @@ export function roomPanel(view: ClientView, code: string, message: string | null
   }
   items.push({ id: 'leave', label: 'leave' });
   const stats = [...players].sort((a, b) => Number(b.you) - Number(a.you)).map(playerStat);
-  return withMessage({ id: 'room', title: `room ${code}`, stats, items, cursor: 0, steady: true }, message);
+  const line = message ?? (you && !you.host ? hostPick(lobby) : null);
+  return withMessage({ id: 'room', title: `room ${code}`, stats, items, cursor: 0, steady: true }, line);
 }
 
 /** The online pause panel: resume and leave match. The match keeps running under it. */
@@ -77,16 +85,16 @@ export function onlinePausePanel(): Panel {
   return { id: 'pause', title: 'paused', stats: [], items, cursor: 0 };
 }
 
-/** The finished game's result with you first, as the boards are drawn. */
+/** The finished game's result with you first, in the order the boards are drawn. */
 function localFirst(match: Match, session: SessionView): VersusResult {
-  const result = versusResult(match, onlineSeats(session.localSeat));
-  const order = session.localSeat === 0 ? [0, 1] : [1, 0];
-  const pick = <T>(values: readonly T[]) => order.map((seat) => values[seat] as T);
+  const seats = onlineSeats(session.localSeat);
+  const order = displayOrder(seats);
+  const result = versusResult(match, seats);
   return {
-    seats: pick(result.seats),
-    wins: pick(result.wins),
+    seats: inDisplayOrder(result.seats, order),
+    wins: inDisplayOrder(result.wins, order),
     winner: result.winner === null ? null : order.indexOf(result.winner),
-    nextHandicaps: result.nextHandicaps && pick(result.nextHandicaps),
+    nextHandicaps: result.nextHandicaps && inDisplayOrder(result.nextHandicaps, order),
   };
 }
 
@@ -98,11 +106,17 @@ function claimMessage(session: SessionView): string | null {
   return session.result?.winner === session.localSeat ? "your rival's game stopped" : 'your game stopped';
 }
 
-/** After a game: the result as in versus, and next game, which reads "waiting for rival" once asked. */
+/**
+ * After a game: the result as in versus, next game (which reads "waiting for rival" once asked),
+ * and leave, for a rival who never asks.
+ */
 export function onlineResultPanel(match: Match, session: SessionView): Panel {
   const asked = session.nextReady[session.localSeat] ?? false;
   const panel = gameResultPanel(localFirst(match, session));
-  const items = [{ id: 'nextGame', label: asked ? 'waiting for rival' : 'next game' }];
+  const items = [
+    { id: 'nextGame', label: asked ? 'waiting for rival' : 'next game' },
+    { id: 'leave', label: 'leave' },
+  ];
   return withMessage({ ...panel, items, steady: true }, claimMessage(session));
 }
 

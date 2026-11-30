@@ -357,7 +357,7 @@ describe('versus online between two runtimes', () => {
     pair.runUntil(() => onlineBanner(pair.host.online) === null, 10, 'host hears the guest is back');
   });
 
-  it('boards that go out of sync send both to the title with a sentence', async () => {
+  it('boards out of sync send the side that sees it to the title, and give the other the match', async () => {
     const pair = await createPair();
     await startMatch(pair);
     // The host's copy of the guest's board loses a triangle, so the guest's next lock no longer matches.
@@ -367,6 +367,9 @@ describe('versus online between two runtimes', () => {
     pair.runUntil(() => pair.host.panel?.id === 'title', 400, 'host on the title');
 
     expect(pair.host.panel?.message).toBe('the boards went out of sync');
+    // Only the side whose replica failed knows why; the other hears that its rival left.
+    pair.runUntil(() => pair.guest.panel?.id === 'matchOver', 200, 'match over on the guest');
+    expect(pair.guest.panel).toMatchObject({ title: 'you win the match', message: 'your rival left' });
   });
 
   it('a room the service cannot create says so on the online panel', async () => {
@@ -412,5 +415,119 @@ describe('versus online between two runtimes', () => {
     }
 
     expect(third.panel).toMatchObject({ id: 'title', message: 'this room is full' });
+  });
+
+  it('the rival leaving between games turns the result panel into match over', async () => {
+    const pair = await createPair();
+    await startMatch(pair);
+    guestTopsOut(pair, 'gameResult');
+    for (let i = 0; i < 30; i++) pair.step();
+    tap(pair.host, 'nextGame');
+    for (let i = 0; i < 10; i++) pair.step();
+    expect(label(pair.host, 'nextGame')).toBe('waiting for rival');
+
+    // The guest's network goes; the room tells the host it left.
+    pair.room.drop(pair.guest.online?.client?.view.lobby.you ?? 0, 'lost');
+    pair.runUntil(() => pair.host.panel?.id === 'matchOver', 100, 'match over on the host');
+
+    expect(pair.host.panel).toMatchObject({ title: 'you win the match', message: 'your rival left' });
+    expect(label(pair.host, 'rematch')).toBe('back to room');
+  });
+
+  it('a rival who never asks for the next game can be left, back to the title with the room closed', async () => {
+    const pair = await createPair();
+    await startMatch(pair);
+    guestTopsOut(pair, 'gameResult');
+    for (let i = 0; i < 30; i++) pair.step();
+    tap(pair.host, 'nextGame');
+    for (let i = 0; i < 600; i++) pair.step();
+    expect(pair.host.panel).toMatchObject({ id: 'gameResult' });
+    expect(label(pair.host, 'nextGame')).toBe('waiting for rival');
+
+    const client = pair.host.online?.client;
+    tap(pair.host, 'leave');
+    pair.step();
+
+    expect(pair.host.panel).toMatchObject({ id: 'title' });
+    expect(pair.host.online).toBeNull();
+    expect(client?.view.status).toBe('closed');
+    pair.runUntil(() => pair.guest.panel?.id === 'matchOver', 100, 'match over on the guest');
+    expect(pair.guest.panel).toMatchObject({ message: 'your rival left' });
+  });
+
+  it('loading a save while online leaves the room for the title', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    const client = pair.host.online?.client;
+
+    pair.host.loadSave(SAVE);
+
+    expect(pair.host.panel?.id).toBe('title');
+    expect(pair.host.online).toBeNull();
+    expect(client?.view.status).toBe('closed');
+  });
+
+  it('pressing create room again while one is being created asks the service only once', async () => {
+    let asked = 0;
+    const room = createMemoryRoom();
+    const ports: OnlinePorts = {
+      ...memoryPorts(room),
+      createRoom: async () => {
+        asked += 1;
+        return { ok: true, code: CODE };
+      },
+    };
+    const host = await boot(ports);
+    host.step.advance(1);
+    tap(host, 'versusOnline');
+    host.step.advance(1);
+    tap(host, 'create');
+    host.step.advance(1);
+    tap(host, 'create');
+    host.step.advance(1);
+    await vi.waitFor(() => expect(host.online?.creation.waiting).toBe(false));
+    host.step.advance(1);
+
+    expect(asked).toBe(1);
+    expect(host.online?.code).toBe(CODE);
+    expect(host.panel?.id).toBe('room');
+  });
+
+  it('when the host leaves the room the guest becomes host, with the options and start', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    await pair.join();
+    pair.runUntil(() => pair.guest.panel?.stats.length === 2, 20, 'guest in');
+    expect(itemIndex(pair.guest, 'start')).toBe(-1);
+
+    tap(pair.host, 'leave');
+    pair.runUntil(() => itemIndex(pair.guest, 'start') >= 0, 20, 'guest promoted');
+
+    expect(pair.guest.panel?.items.map((item) => item.id)).toEqual([
+      'level',
+      'ready',
+      'copy',
+      'pace',
+      'evenItOut',
+      'start',
+      'leave',
+    ]);
+    expect(label(pair.guest, 'start')).toBe('waiting for a player');
+    expect(pair.guest.panel?.stats.map((stat) => stat.label)).toEqual(['you, not ready']);
+  });
+
+  it("the host's pace and even it out show on the guest's room panel as they change", async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    await pair.join();
+    pair.runUntil(() => pair.guest.panel?.stats.length === 2, 20, 'guest in');
+    expect(pair.guest.panel?.message).toBe("host's pick: classic pace, even it out on");
+
+    tap(pair.host, 'pace');
+    pair.step();
+    tap(pair.host, 'evenItOut');
+    pair.runUntil(() => pair.guest.panel?.message?.includes('off') === true, 20, 'options reach the guest');
+
+    expect(pair.guest.panel?.message).toBe("host's pick: modern pace, even it out off");
   });
 });

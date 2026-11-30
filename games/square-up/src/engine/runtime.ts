@@ -19,7 +19,7 @@ import { followRoute } from './flow/follow.ts';
 import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
 import { playLaunchFor, startPlay } from './flow/launch.ts';
 import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
-import { joinFromLink } from './flow/online-flow.ts';
+import { joinFromLink, leaveOnline } from './flow/online-flow.ts';
 import type { OnlineState } from './flow/online-state.ts';
 import { setOnlineAway, stepOnline } from './flow/online-step.ts';
 import { holdingInput } from './flow/panel-hold.ts';
@@ -147,6 +147,7 @@ export class Runtime {
 
   /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, a `?room=` link's room, or the title. */
   start(): void {
+    if (this.flow.online) leaveOnline(this.flow, null);
     this.stage = stageFor(this.ctx.params, this.search, this.log);
     this.audio.setMuted(mutedFor(this.settings));
     if (this.stage) this.showStage(this.stage);

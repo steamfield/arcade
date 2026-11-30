@@ -14,7 +14,7 @@ import { pauseRun } from './run-flow.ts';
 import { seatIntents } from './seat-intents.ts';
 import { trackFor } from './sound-policy.ts';
 import { gameResultPanel, matchOverPanel, versusSetupPanel } from './versus-panels.ts';
-import { advanceVersusEnding, createVersusRun, startNextVersusGame, versusResult } from './versus-run.ts';
+import { advanceEnding, createVersusRun, startNextVersusGame, versusResult } from './versus-run.ts';
 import { defaultPicks, type VersusKind, type VersusPicks, versusHandicaps, versusSeats } from './versus-setup.ts';
 
 /** Game wins that take a versus match. */
@@ -95,7 +95,7 @@ export function tickVersus(state: FlowState, pause: boolean, read: (keys: KeySet
     return;
   }
   if (match.status === 'playing') stepMatch(match, seatIntents(match, versus.controls, read));
-  if (!advanceVersusEnding(versus, match)) return;
+  if (!advanceEnding(versus, match.status !== 'playing')) return;
   const result = versusResult(match, state.seats);
   showResultPanel(state, match.status === 'over' ? matchOverPanel(result) : gameResultPanel(result));
 }

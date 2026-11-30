@@ -12,7 +12,7 @@ import { onlineMatchOverPanel, onlineResultPanel, roomPanel } from './online-pan
 import type { OnlineState } from './online-state.ts';
 import { showResultPanel } from './panel-hold.ts';
 import { trackFor } from './sound-policy.ts';
-import { VERSUS_RESULT_DELAY_TICKS } from './versus-run.ts';
+import { advanceEnding } from './versus-run.ts';
 
 /** The local player's intent this tick: read only while their board is in play with no panel over it. */
 export function localIntent(state: FlowState, client: OnlineClient, read: () => Intent): Intent {
@@ -33,22 +33,11 @@ function enterMatch(state: FlowState, online: OnlineState, client: OnlineClient)
   );
 }
 
-/** Counts the wait after a game ends; true on the tick its panel should open. */
-function waitedOut(online: OnlineState, ended: boolean): boolean {
-  if (!ended) return false;
-  if (online.wait === null) {
-    online.wait = VERSUS_RESULT_DELAY_TICKS;
-    return false;
-  }
-  if (online.wait === 0) return false;
-  online.wait -= 1;
-  return online.wait === 0;
-}
-
 /**
  * Keeps the play scene in step with the session: enters a new match, opens the result or
  * match-over panel once a finished game's wait has run out, keeps "waiting for rival" current,
- * and closes the result panel when the next game starts.
+ * swaps the result panel for match over when the rival leaves between games, and closes the
+ * result panel when the next game starts.
  */
 export function followMatch(state: FlowState, online: OnlineState, client: OnlineClient): void {
   const { match } = client;
@@ -60,8 +49,9 @@ export function followMatch(state: FlowState, online: OnlineState, client: Onlin
     online.wait = null;
     if (state.panel?.id === 'gameResult') state.panel = null;
   }
-  if (waitedOut(online, match.status !== 'playing')) {
-    const over = match.status === 'over';
+  const over = match.status === 'over';
+  const leftBetweenGames = over && state.panel?.id === 'gameResult';
+  if (advanceEnding(online, match.status !== 'playing') || leftBetweenGames) {
     showResultPanel(state, over ? onlineMatchOverPanel(match, session) : onlineResultPanel(match, session));
   } else if (state.panel?.id === 'gameResult') {
     state.panel = { ...onlineResultPanel(match, session), cursor: state.panel.cursor };

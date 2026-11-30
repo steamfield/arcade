@@ -14,7 +14,7 @@ const LADDER_CHECKS = 'src/logic/handicap/*.slow.test.ts';
 const LADDER_TIMEOUT_MS = 180_000;
 
 /** Where the room service listens in development: `pnpm --filter @arcade/api dev`, or the port a test run picked. */
-const API_ORIGIN = `http://127.0.0.1:${process.env.ARCADE_API_PORT ?? '8788'}`;
+const API_ORIGIN = `http://127.0.0.1:${process.env.ARCADE_API_PORT_SQUARE_UP ?? '8788'}`;
 
 /**
  * The folders whose code both browsers in an online match must share, relative to this file: the
@@ -54,7 +54,8 @@ function sourceFilesUnder(root: string, folder: string): string[] {
 
 /**
  * Identifies the simulation code in this build: `sq-` and 12 hex characters of a hash of every
- * simulation file by path and content. The room refuses a browser whose id differs from the
+ * simulation file by path and content (with \r\n read as \n, so a Windows checkout agrees, and a
+ * \0 after each path and each file, so no two file sets hash alike). The room refuses a browser whose id differs from the
  * others', which also keeps another game's page (Rush Racers shares the room codes) out.
  */
 function simulationBuildId(): string {
@@ -62,7 +63,11 @@ function simulationBuildId(): string {
   const hash = createHash('sha256');
   for (const folder of SIMULATION_FOLDERS) {
     for (const path of sourceFilesUnder(root, folder)) {
-      hash.update(path).update(readFileSync(join(root, path)));
+      hash
+        .update(path)
+        .update('\0')
+        .update(readFileSync(join(root, path), 'utf8').replaceAll('\r\n', '\n'))
+        .update('\0');
     }
   }
   return `sq-${hash.digest('hex').slice(0, 12)}`;

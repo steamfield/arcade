@@ -20,6 +20,14 @@ function modeOf(rt: Runtime): 'solo' | 'cpu' | 'local' | 'online' {
   return rt.seats.some((seat) => seat.kind === 'cpu') ? 'cpu' : 'local';
 }
 
+/** The first seat a person on this browser steers: online the local seat, which may be 1; else 0. */
+function localSeat(rt: Runtime): number {
+  return Math.max(
+    0,
+    rt.seats.findIndex((seat) => seat.kind === 'human'),
+  );
+}
+
 /** Versus online as scenarios read it: the client's status, the room, its players and the session's view. */
 function onlineSummary(online: OnlineState) {
   const view = online.client?.view;
@@ -60,7 +68,7 @@ export function debugSummary(rt: Runtime, saveStatus: string): Record<string, un
       ? {
           mode: modeOf(rt),
           status: match.status,
-          level: match.handicaps[0]?.level,
+          level: match.handicaps[localSeat(rt)]?.level,
           wins: match.wins,
           seats: match.seats.map((pf, seat) => seatSummary(pf, rt.seats[seat]?.name)),
         }
