@@ -150,11 +150,17 @@ describe('the title', () => {
     expect(audio.tracks).toEqual([null]);
   });
 
-  it('lists solo, versus cpu, versus and settings, and leaves out versus on a touch device', async () => {
+  it('lists solo, versus cpu, versus online, versus and settings, and leaves out versus on a touch device', async () => {
     const { rt } = boot(await realStore());
-    expect(rt.panel?.items.map((item) => item.label)).toEqual(['solo', 'versus cpu', 'versus', 'settings']);
+    expect(rt.panel?.items.map((item) => item.label)).toEqual([
+      'solo',
+      'versus cpu',
+      'versus online',
+      'versus',
+      'settings',
+    ]);
     const phone = boot(await realStore(), { touch: true }).rt;
-    expect(phone.panel?.items.map((item) => item.label)).toEqual(['solo', 'versus cpu', 'settings']);
+    expect(phone.panel?.items.map((item) => item.label)).toEqual(['solo', 'versus cpu', 'versus online', 'settings']);
   });
 
   it('sends Solo to the tutorial until it has been seen', async () => {
@@ -177,7 +183,7 @@ describe('the title', () => {
 
   it('opens an item on a tap, on the next tick, and refuses an index that is not there', async () => {
     const { rt } = boot(await realStore());
-    rt.press(3);
+    rt.press(4);
     expect(rt.panel?.id).toBe('title');
     rt.step.advance(1);
     expect(rt.panel?.id).toBe('settings');
@@ -615,6 +621,7 @@ describe('versus', () => {
     const { rt } = boot(await realStore(), { save: SEEN });
     tap(rt, 'down');
     tap(rt, 'down');
+    tap(rt, 'down');
     tap(rt, 'confirm');
     tap(rt, 'down');
     tap(rt, 'right');
@@ -624,6 +631,7 @@ describe('versus', () => {
       ['even it out', 'on'],
     ]);
     tap(rt, 'pause');
+    tap(rt, 'down');
     tap(rt, 'down');
     tap(rt, 'down');
     tap(rt, 'confirm');

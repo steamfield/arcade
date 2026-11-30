@@ -9,7 +9,6 @@
 import { createLogger, EventLog, FixedStep, type Logger } from '@arcade/core';
 import type { SaveStore } from '@arcade/save';
 import type { GameContext } from '@arcade/shell';
-import type { GameEvent } from '../logic/events.ts';
 import type { Match } from '../logic/match.ts';
 import type { SaveData, Settings } from '../logic/save.ts';
 import type { AudioPort } from './audio/index.ts';
@@ -20,30 +19,24 @@ import { followRoute } from './flow/follow.ts';
 import { createKeyRepeat, stepKeyRepeat } from './flow/key-repeat.ts';
 import { playLaunchFor, startPlay } from './flow/launch.ts';
 import { type MenuMoves, navigate, openMenu, tapItem } from './flow/menus.ts';
+import { joinFromLink, leaveOnline } from './flow/online-flow.ts';
+import type { OnlineState } from './flow/online-state.ts';
+import { setOnlineAway, stepOnline } from './flow/online-step.ts';
 import { holdingInput } from './flow/panel-hold.ts';
 import { tickPlay } from './flow/play-tick.ts';
-import { readMenuKeys } from './flow/read-input.ts';
+import { readMenuKeys, readSeatIntent } from './flow/read-input.ts';
 import { pauseRun } from './flow/run-flow.ts';
 import { countEvents } from './flow/run-stats.ts';
+import { gameEvents, type RuntimeEvent, type SceneKey } from './flow/runtime-events.ts';
 import { SaveQueue } from './flow/save-queue.ts';
 import { heardEvents, mutedFor, stackDanger, trackFor } from './flow/sound-policy.ts';
 import { input } from './input.ts';
+import { OFFLINE_PORTS, type OnlinePorts } from './online/ports.ts';
 import type { Panel } from './panels.ts';
 import type { SeatInfo } from './seats.ts';
 
+export { type EngineEvent, gameEvents, type RuntimeEvent, type SceneKey } from './flow/runtime-events.ts';
 export { SAVE_SLOT } from './flow/save-queue.ts';
-
-/** Phaser scene keys, one per screen. */
-export type SceneKey = 'boot' | 'menu' | 'play';
-
-/** Events the engine adds on top of the logic's. */
-export type EngineEvent =
-  | { type: 'scene.started'; scene: SceneKey }
-  | { type: 'save.written' }
-  | { type: 'save.failed'; reason: string };
-
-/** Everything that can appear in the runtime's event log. */
-export type RuntimeEvent = GameEvent | EngineEvent;
 
 /** What the runtime needs from the outside: the shell context, saves, sound and a scene switcher. */
 export interface RuntimeOptions {
@@ -60,6 +53,8 @@ export interface RuntimeOptions {
   touch?: boolean;
   /** Restyles anything outside the scenes (the touch controls) after the palette or motion setting changed. */
   restyle?(settings: Settings): void;
+  /** The room service, clipboard and seeds for versus online; without them every room request fails. */
+  online?: OnlinePorts;
 }
 
 /** Room in the event log for the busiest stretch between two drains: a long chain on two boards. */
@@ -101,7 +96,10 @@ export class Runtime {
     this.log = createLogger(options.ctx.manifest.id);
     const { ctx, save, touch = false } = options;
     const setup = boardSetupFor(ctx.params, this.search, this.log);
-    this.flow = createFlowState({ events: this.events, seed: ctx.params.seed, setup, save, touch });
+    const { events } = this;
+    const ports = options.online ?? OFFLINE_PORTS;
+    const warn = (message: string) => this.log.warn(message);
+    this.flow = createFlowState({ events, seed: ctx.params.seed, setup, save, touch, ports, warn });
     this.saves = new SaveQueue(
       options.saves,
       {
@@ -142,14 +140,20 @@ export class Runtime {
     return this.saves.saving;
   }
 
-  /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, or the title. */
+  /** Versus online's state (its client, room code and requests to the page), or null outside it. */
+  get online(): OnlineState | null {
+    return this.flow.online;
+  }
+
+  /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, a `?room=` link's room, or the title. */
   start(): void {
+    if (this.flow.online) leaveOnline(this.flow, null);
     this.stage = stageFor(this.ctx.params, this.search, this.log);
     this.audio.setMuted(mutedFor(this.settings));
     if (this.stage) this.showStage(this.stage);
     else if (this.ctx.params.scene === 'play')
       startPlay(this.flow, playLaunchFor(this.search, this.log, this.flow.touch));
-    else openMenu(this.flow, 'title');
+    else if (!joinFromLink(this.flow, this.search)) openMenu(this.flow, 'title');
     this.applyEffects();
   }
 
@@ -191,9 +195,15 @@ export class Runtime {
     if (!this.stage) this.queuedPause = true;
   }
 
-  /** Opens the pause panel at once when a run is in play. The game calls it when the tab is hidden. */
+  /** The tab was hidden: a run in play opens its pause panel at once, and online the rival is told. */
   suspend(): void {
-    if (!this.stage && this.scene === 'play') pauseRun(this.flow);
+    if (this.flow.online) setOnlineAway(this.flow, true);
+    else if (!this.stage && this.scene === 'play') pauseRun(this.flow);
+  }
+
+  /** The tab shows again; online the rival is told. */
+  wake(): void {
+    setOnlineAway(this.flow, false);
   }
 
   /** Makes `data` the current save and starts again from it, as when a save fixture is loaded. */
@@ -230,8 +240,9 @@ export class Runtime {
     const { flow } = this;
     const tapped = this.queuedPress;
     this.queuedPress = null;
-    if (holdingInput(flow)) return;
-    if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
+    if (flow.online) stepOnline(flow, moves, tapped, readSeatIntent);
+    else if (holdingInput(flow)) return;
+    else if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
     else if (this.scene === 'menu') followRoute(flow, navigate(flow, moves));
     else if (this.scene === 'play') tickPlay(flow, moves);
   }
@@ -283,15 +294,7 @@ export class Runtime {
     if (this.flow.run) countEvents(this.flow.run.stats, logicEvents);
     const heard = heardEvents(logicEvents, this.seats);
     if (heard.length > 0 && this.settings.sound) this.audio.onEvents(heard);
-    const seat = this.match?.seats[0];
+    const seat = this.match?.seats[this.seats.findIndex((info) => info.kind === 'human')];
     if (seat) this.audio.setIntensity(seat.chain, stackDanger(seat.grid));
   }
-}
-
-/** Engine event types, which the audio and views skip. */
-const ENGINE_EVENT_TYPES: ReadonlySet<string> = new Set(['scene.started', 'save.written', 'save.failed']);
-
-/** The events the logic emitted, in order, leaving out the ones the engine added. */
-export function gameEvents(events: readonly RuntimeEvent[]): GameEvent[] {
-  return events.filter((event): event is GameEvent => !ENGINE_EVENT_TYPES.has(event.type));
 }

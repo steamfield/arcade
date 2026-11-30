@@ -28,15 +28,18 @@ export function createVersusRun(picks: VersusPicks, match: Match): VersusRun {
 }
 
 /**
- * Counts down once the match has left `playing`; true on the tick the wait runs out and the panel
- * should show. False while playing and on every other tick.
+ * Counts the wait from a game ending to its panel, offline and online: starts it on the first
+ * ended tick, and is true only on the tick it runs out. False while playing and once the wait is
+ * spent, so a match that changes status after its panel opened (the rival leaving between games)
+ * never opens a second one here; the caller swaps that panel itself.
  */
-export function advanceVersusEnding(run: VersusRun, match: Match): boolean {
-  if (match.status === 'playing') return false;
+export function advanceEnding(run: { wait: number | null }, ended: boolean): boolean {
+  if (!ended) return false;
   if (run.wait === null) {
     run.wait = VERSUS_RESULT_DELAY_TICKS;
     return false;
   }
+  if (run.wait === 0) return false;
   run.wait -= 1;
   return run.wait === 0;
 }
