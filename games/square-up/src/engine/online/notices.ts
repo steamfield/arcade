@@ -34,8 +34,8 @@ export function closedNotice(reason: ClientCloseReason | null): string | null {
 
 /** The room panel's sentence for each way sharing a link can go; closing the share sheet says nothing. */
 export const LINK_NOTICES: Readonly<Record<LinkShared, string | null>> = {
-  copied: 'link copied',
+  copied: 'link copied: paste it to your friend',
   shared: 'link shared',
   dismissed: null,
-  failed: 'could not copy the link',
+  failed: 'could not copy: read them the code',
 };

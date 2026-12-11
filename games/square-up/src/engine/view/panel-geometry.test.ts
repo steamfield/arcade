@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { stagedPanel } from '../capture-stages.ts';
 import { computeLayout } from '../layout.ts';
 import { type Panel, titlePanel } from '../panels.ts';
-import { areaFor, statColumns, stickerSize, titleStack } from './panel-geometry.ts';
+import {
+  areaFor,
+  codeTileRects,
+  contentKey,
+  itemHeightAt,
+  PAD,
+  statColumns,
+  stickerSize,
+  titleStack,
+} from './panel-geometry.ts';
 
 const PHONE = { width: 390, height: 844, pixelRatio: 1, touch: true };
 const DESKTOP = { width: 1440, height: 900, pixelRatio: 1, touch: false };
@@ -35,6 +45,41 @@ describe('panel geometry on a touch layout', () => {
     const area = areaFor(computeLayout(PHONE, 1), 'screen', 1);
     expect(stickerSize(listPanel(12), area, 1, 'screen').unit).toBeLessThan(1);
     expect(stickerSize(listPanel(3), area, 1, 'screen').unit).toBe(1);
+  });
+});
+
+describe('online lobby geometry', () => {
+  it.each(['online', 'join', 'roomInvite', 'roomReady'] as const)(
+    'fits %s above the controls at 412x839 with full-height tap targets',
+    (stage) => {
+      const { panel } = stagedPanel(stage, true);
+      if (!panel) throw new Error(`missing panel for ${stage}`);
+      const area = areaFor(computeLayout({ width: 412, height: 839, pixelRatio: 1, touch: true }, 1), 'screen', 1);
+      const size = stickerSize(panel, area, 1, 'screen');
+      expect(size.unit).toBe(1);
+      expect(area.y + (area.height + size.height) / 2 + 8).toBeLessThanOrEqual(839 - 172 - 8);
+      expect(itemHeightAt(panel, size.unit)).toBeGreaterThanOrEqual(44);
+    },
+  );
+
+  it('shrinks the centred code tiles to the phone with room between tap targets', () => {
+    const desktop = codeTileRects(4, 440 - 2 * PAD, 40, 1);
+    const phone = codeTileRects(4, 380 - 2 * PAD, 40, 1);
+    expect(desktop.map((tile) => tile.width)).toEqual([64, 64, 64, 64]);
+    expect(phone.every((tile) => tile.width < 64 && tile.height >= 44)).toBe(true);
+    const [first, second, , last] = phone;
+    if (!first || !second || !last) throw new Error('missing tiles');
+    expect(first.x).toBeCloseTo(-last.x - last.width);
+    expect(second.x - (first.x + first.width)).toBeCloseTo(12);
+  });
+
+  it('only a letter change invalidates an otherwise identical tile row', () => {
+    const { panel } = stagedPanel('join');
+    if (!panel?.codeTiles) throw new Error('missing code tiles');
+    const key = contentKey(panel);
+    expect(contentKey({ ...panel, codeTiles: { ...panel.codeTiles, selected: 0 } })).toBe(key);
+    expect(contentKey({ ...panel, cursor: 0, codeTiles: { ...panel.codeTiles, selected: null } })).toBe(key);
+    expect(contentKey({ ...panel, codeTiles: { ...panel.codeTiles, cells: ['K', 'M', 'R', ''] } })).not.toBe(key);
   });
 });
 

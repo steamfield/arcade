@@ -5,7 +5,7 @@
  * at the start of a tick, never applied from a callback.
  */
 
-import { roomLinkParam } from '@arcade/online';
+import { createCodeEntry, editCodeEntry, roomLinkParam } from '@arcade/online';
 import type { CreateRoomResult } from '@arcade/online/browser';
 import type { Intent } from '../../logic/types.ts';
 import { createClient } from '../../net/client.ts';
@@ -15,18 +15,18 @@ import { closedNotice, LINK_NOTICES, NOTICES } from '../online/notices.ts';
 import { type FlowState, settingsOf, showMenuScene } from './flow-state.ts';
 import { openMenu } from './menus.ts';
 import { followMatch, localIntent } from './online-match.ts';
-import { onlineMenuPanel, roomPanel } from './online-panels.ts';
+import { joinPanel, onlineMenuPanel, roomPanel } from './online-panels.ts';
 import { createOnlineState, type OnlineState } from './online-state.ts';
 
 /**
  * Shows `panel`, keeping the cursor on the item it was on when it is the same panel with the same
- * title and that item is still there. "joining room" becoming "room KQMR" starts at the top.
+ * title and that item is still there. Each room layout starts on its first action.
  */
 export function keepCursor(state: FlowState, panel: FlowState['panel']): void {
   const same = state.panel?.id === panel?.id && state.panel?.title === panel?.title;
   const selected = same ? state.panel?.items[state.panel.cursor]?.id : undefined;
   const cursor = panel?.items.findIndex((item) => item.id === selected) ?? -1;
-  state.panel = panel && { ...panel, cursor: Math.max(0, cursor) };
+  state.panel = panel && { ...panel, cursor: cursor < 0 ? panel.cursor : cursor };
 }
 
 /** Leaves any room and shows versus online's first panel on the menu scene. */
@@ -39,7 +39,9 @@ export function openOnlineMenu(state: FlowState): void {
 
 /** Leaves any room and drops online play, without changing the screen. */
 export function closeOnline(state: FlowState): void {
-  state.online?.client?.leave();
+  if (!state.online) return;
+  state.online.client?.leave();
+  state.ports.setRoomInUrl(null);
   state.online = null;
 }
 
@@ -50,12 +52,23 @@ export function leaveOnline(state: FlowState, notice: string | null): void {
   if (notice !== null && state.panel) state.panel = { ...state.panel, message: notice };
 }
 
+/** Opens code entry, prefilled when the previous join was refused. */
+export function openJoin(state: FlowState, online: OnlineState, code = '', message: string | null = null): void {
+  online.creation.cancel();
+  online.entry = createCodeEntry();
+  editCodeEntry(online.entry, { text: code });
+  online.message = message;
+  state.panel = joinPanel(online.entry, state.touch, message);
+}
+
 /** Connects to room `code` and shows the room panel on the menu scene. */
 export function joinRoom(state: FlowState, code: string): void {
   const online = state.online ?? createOnlineState();
   online.client?.leave();
   online.creation.cancel();
   online.copy.cancel();
+  state.ports.setRoomInUrl(code);
+  online.canShare = state.touch && state.ports.canShareLink(code);
   const settings = settingsOf(state);
   online.client = createClient({
     connection: state.ports.connect(code),
@@ -107,14 +120,22 @@ function takeAnswers(state: FlowState, online: OnlineState): void {
 }
 
 /**
- * Follows what the client's tick changed: a closed connection or boards out of sync go to the
- * title with their sentence; otherwise the match, or the room panel, is brought up to date.
- * False when online play has ended.
+ * Follows what the client's tick changed. A refused join returns to code entry, other closes
+ * return to the title, and an open connection updates the room or match.
+ * False if the tick's input should be dropped after closing.
  */
-function followClient(state: FlowState, online: OnlineState, client: OnlineClient): boolean {
+function followClient(state: FlowState, online: OnlineState, client: OnlineClient, connecting: boolean): boolean {
   const { view } = client;
   if (view.status === 'closed') {
-    leaveOnline(state, closedNotice(view.reason));
+    const notice = closedNotice(view.reason);
+    if (connecting && (view.reason === 'unknown-room' || view.reason === 'full')) {
+      const code = online.code ?? '';
+      state.ports.setRoomInUrl(null);
+      Object.assign(online, { client: null, code: null, canShare: false });
+      openJoin(state, online, code, notice);
+    } else {
+      leaveOnline(state, notice);
+    }
     return false;
   }
   if (view.session?.status === 'desync') {
@@ -122,7 +143,22 @@ function followClient(state: FlowState, online: OnlineState, client: OnlineClien
     return false;
   }
   if (view.status === 'playing') followMatch(state, online, client);
-  else if (state.panel?.id === 'room') keepCursor(state, roomPanel(view, online.code ?? '', online.message));
+  else if (state.panel?.id === 'room') {
+    const code = online.code ?? '';
+    let panel = roomPanel(view, code, online.message, online.canShare);
+    const wasBlocked = state.panel.items.find((item) => item.id === 'start')?.value;
+    const blocked = panel.items.find((item) => item.id === 'start')?.value;
+    // A seat change retires invite feedback; a readiness change updates any start feedback.
+    if (panel.title !== state.panel.title) {
+      online.message = null;
+      online.copy.cancel();
+      panel = roomPanel(view, code, null, online.canShare);
+    } else if (online.message === wasBlocked && wasBlocked !== blocked) {
+      online.message = blocked ?? null;
+      panel = roomPanel(view, code, online.message, online.canShare);
+    }
+    keepCursor(state, panel);
+  }
   return true;
 }
 
@@ -138,6 +174,7 @@ export function tickOnline(state: FlowState, read: () => Intent): boolean {
   if (state.panel?.id === 'online') keepCursor(state, onlineMenuPanel(online.message));
   const client = online.client;
   if (!client) return true;
+  const connecting = client.view.status === 'connecting';
   client.tick(localIntent(state, client, read));
-  return followClient(state, online, client);
+  return followClient(state, online, client, connecting);
 }

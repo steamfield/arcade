@@ -1,8 +1,7 @@
 /**
- * Versus online's panels as plain data, like the rest in `panels.ts`: the first panel (create a
- * room), the room with its players and choices, the pause panel, and the result and match-over
- * panels with online's own items. Built afresh from the client's view each tick. Pure.
+ * Versus online's menu, code entry, room, pause and results panels as plain data.
  */
+import type { CodeEntry } from '@arcade/online';
 import type { Match } from '../../logic/match.ts';
 import type { ClientView, LobbyPeer, LobbyView, SessionView } from '../../net/contracts.ts';
 import { displayOrder, inDisplayOrder } from '../online/display-order.ts';
@@ -17,13 +16,38 @@ function withMessage(panel: Panel, message: string | null): Panel {
   return message === null ? panel : { ...panel, message };
 }
 
-/** Versus online's first panel: create room, back. */
 export function onlineMenuPanel(message: string | null): Panel {
   const items: PanelItem[] = [
-    { id: 'create', label: 'create room' },
+    { id: 'create', label: 'create room', hint: 'get a code to send a friend' },
+    { id: 'join', label: 'join room', hint: "type a friend's code" },
     { id: 'back', label: 'back' },
   ];
-  return withMessage({ id: 'online', title: 'versus online', stats: [], items, cursor: 0, steady: true }, message);
+  return {
+    id: 'online',
+    title: 'versus online',
+    stats: [],
+    items,
+    cursor: 0,
+    steady: true,
+    message: message ?? 'play a friend on another device',
+  };
+}
+
+export function joinPanel(entry: CodeEntry, touch: boolean, message: string | null, cursor = -1): Panel {
+  return {
+    id: 'join',
+    title: 'join room',
+    codeTiles: { cells: [...entry.cells], selected: cursor === -1 ? entry.cell : null },
+    message:
+      message ?? (touch ? 'up and down pick a letter, left and right move' : 'type the 4-letter code your friend sent'),
+    stats: [],
+    items: [
+      { id: 'join', label: 'join' },
+      { id: 'back', label: 'back' },
+    ],
+    cursor,
+    steady: true,
+  };
 }
 
 /** One player as a stat: their pick large, and who they are, whether ready and their ping under it. */
@@ -33,10 +57,15 @@ function playerStat(peer: LobbyPeer): PanelStat {
   return { label, value: peer.pick };
 }
 
-/** What the start row reads: start once it can be pressed, else what it waits for. */
-function startLabel(lobby: LobbyView): string {
-  if (lobby.canStart) return 'start';
-  return lobby.peers.filter((peer) => peer.player).length < 2 ? 'waiting for a player' : 'waiting for ready';
+/** The start row and its notice use the same reason. */
+export function startBlocker(lobby: LobbyView): string | null {
+  if (lobby.canStart) return null;
+  const youReady = lobby.peers.some((peer) => peer.player && peer.you && peer.ready);
+  const rivalReady = lobby.peers.some((peer) => peer.player && !peer.you && peer.ready);
+  if (!youReady && !rivalReady) return 'neither ready';
+  if (!youReady) return "you're not ready";
+  if (!rivalReady) return 'rival not ready';
+  return 'waiting for the room';
 }
 
 /** What the guest reads of the host's options, which only the host can change. */
@@ -44,13 +73,8 @@ function hostPick(lobby: LobbyView): string {
   return `host's pick: ${lobby.pace} pace, even it out ${lobby.evenItOut ? 'on' : 'off'}`;
 }
 
-/**
- * The room: its code as the title, you then your rival as stats, and rows for your level, ready,
- * copy link, then for the host pace, even it out and start, and leave. A guest sees the host's
- * options as the message line instead, unless there is a notice to show. Before the room has
- * welcomed this browser it shows only leave.
- */
-export function roomPanel(view: ClientView, code: string, message: string | null): Panel {
+/** The room shows an invite while alone and ready controls when a rival joins. */
+export function roomPanel(view: ClientView, code: string, message: string | null, canShare = false): Panel {
   if (view.status === 'connecting') {
     const items = [{ id: 'leave', label: 'leave' }];
     return withMessage({ id: 'room', title: 'joining room', stats: [], items, cursor: 0, steady: true }, message);
@@ -58,22 +82,42 @@ export function roomPanel(view: ClientView, code: string, message: string | null
   const { lobby } = view;
   const players = lobby.peers.filter((peer) => peer.player);
   const you = players.find((peer) => peer.you);
+  const rival = players.find((peer) => !peer.you);
+  const invite = !!you?.host && !rival;
   const items: PanelItem[] = [
+    invite
+      ? { id: 'copy', label: canShare ? 'share invite link' : 'copy invite link' }
+      : { id: 'ready', label: "i'm ready", value: you?.ready ? 'yes' : 'no' },
     { id: 'level', label: 'your level', value: you?.pick ?? '' },
-    { id: 'ready', label: 'ready', value: you?.ready ? 'yes' : 'no' },
-    { id: 'copy', label: 'copy link' },
   ];
   if (you?.host) {
     items.push(
       { id: 'pace', label: 'pace', value: lobby.pace },
       { id: 'evenItOut', label: 'even it out', value: lobby.evenItOut ? 'on' : 'off' },
-      { id: 'start', label: startLabel(lobby) },
     );
+    if (!invite) {
+      const reason = startBlocker(lobby);
+      items.push(reason ? { id: 'start', label: 'start', value: reason } : { id: 'start', label: 'start' });
+    }
   }
   items.push({ id: 'leave', label: 'leave' });
-  const stats = [...players].sort((a, b) => Number(b.you) - Number(a.you)).map(playerStat);
-  const line = message ?? (you && !you.host ? hostPick(lobby) : null);
-  return withMessage({ id: 'room', title: `room ${code}`, stats, items, cursor: 0, steady: true }, line);
+  const panel: Panel = { id: 'room', title: `room ${code}`, stats: [], items, cursor: 0, steady: true };
+  if (invite) {
+    return {
+      ...panel,
+      title: 'invite a friend',
+      codeTiles: { cells: [...code], selected: null },
+      stats: [
+        { label: 'you', value: you.pick },
+        { label: 'friend', value: 'not here yet' },
+      ],
+      message: message ?? 'send the link, or they pick join room and type the code',
+    };
+  }
+  if (you) panel.stats.push(playerStat(you));
+  if (rival) panel.stats.push(playerStat(rival));
+  const guestMessage = you?.ready ? "the host starts once you're both ready" : hostPick(lobby);
+  return withMessage(panel, message ?? (you && !you.host ? guestMessage : null));
 }
 
 /** The online pause panel: resume and leave match. The match keeps running under it. */

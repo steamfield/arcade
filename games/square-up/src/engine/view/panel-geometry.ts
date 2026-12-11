@@ -17,9 +17,8 @@ export const STAT_ROW = 62;
 export const STAT_GAP = 12;
 export const ITEM_GAP = 10;
 export const ITEM_SHADOW = 4;
-/** The block a panel's message takes over its items: one line of `MESSAGE_PX` text with room around it. */
-export const MESSAGE_BLOCK = 34;
 export const MESSAGE_PX = 15;
+export const CODE_TILE_BLOCK = 82;
 /** Label size on menus; overlays use the smaller one. Neither shrinks with the sticker's fit. */
 export const MENU_ITEM_PX = 20;
 export const OVERLAY_ITEM_PX = 18;
@@ -31,6 +30,9 @@ const OVERLAY_MARGIN = 12;
 const OVERLAY_WIDTH_OVER_BOARD = 1.3;
 const ITEM_HEIGHT = 48;
 const ITEM_HEIGHT_WITH_HINT = 58;
+const CODE_TILE_ROW_SHARE = 0.84;
+const CODE_TILE_SIZE = 64;
+const CODE_TILE_GAP = 12;
 const TOUCH_INSET = 56;
 const TOUCH_CLEARANCE = 8;
 const STICKER_SHADOW_PX = 8;
@@ -128,6 +130,31 @@ export function itemHeightAt(panel: Panel, unit: number): number {
   return itemHeight(panel) * unit;
 }
 
+export function isLobbyPanel(panel: Panel): boolean {
+  return panel.id === 'online' || panel.id === 'join' || panel.id === 'room';
+}
+
+/** Lobby instructions can wrap at the label size. */
+export function messageBlock(panel: Panel): number {
+  return isLobbyPanel(panel) ? 48 : 34;
+}
+
+/** Positions a centred row of square tiles within the sticker's content width. */
+export function codeTileRects(count: number, width: number, y: number, unit: number): Rect[] {
+  const gap = CODE_TILE_GAP * unit;
+  const size = Math.min(
+    CODE_TILE_SIZE * unit,
+    (CODE_TILE_ROW_SHARE * width - gap * (count - 1) - ITEM_SHADOW * unit) / count,
+  );
+  const left = -(size * count + gap * (count - 1)) / 2;
+  return Array.from({ length: count }, (_, index) => ({
+    x: left + index * (size + gap),
+    y,
+    width: size,
+    height: size,
+  }));
+}
+
 /** A stat value longer than this many characters does not fit a third of a panel's width. */
 const LONG_VALUE = 8;
 
@@ -146,13 +173,15 @@ function contentHeight(panel: Panel): number {
   const statRows = Math.ceil(panel.stats.length / statColumns(panel));
   const stats = statRows > 0 ? statRows * STAT_ROW + STAT_GAP : 0;
   const items = panel.items.length * itemHeight(panel) + Math.max(0, panel.items.length - 1) * ITEM_GAP;
-  const message = panel.message ? MESSAGE_BLOCK : 0;
-  return 2 * PAD + header + stats + message + items + ITEM_SHADOW;
+  const message = panel.message ? messageBlock(panel) : 0;
+  const tiles = panel.codeTiles ? CODE_TILE_BLOCK : 0;
+  return 2 * PAD + header + tiles + stats + message + items + ITEM_SHADOW;
 }
 
-/** A key that changes when anything but the cursor does. */
+/** A key that changes when the content changes, independent of which item or tile has focus. */
 export function contentKey(panel: Panel): string {
-  return JSON.stringify({ ...panel, cursor: 0 });
+  const codeTiles = panel.codeTiles?.cells;
+  return JSON.stringify({ ...panel, cursor: 0, codeTiles });
 }
 
 /** The panel's size at `unit`: as wide as the area allows (up to 440 on menus), shrunk only when it is too tall. */
