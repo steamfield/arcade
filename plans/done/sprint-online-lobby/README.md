@@ -1,5 +1,7 @@
 # Sprint: online lobby and live rival
 
+Status: done
+
 Skill: sprint (orchestrated through foreman/Codex at the user's request). Landing branch: `sprint/online-lobby`.
 Gate: `pnpm arcade check` (no slug: packages change) and `pnpm arcade smoke` (all games).
 
@@ -16,17 +18,19 @@ Gate: `pnpm arcade check` (no slug: packages change) and `pnpm arcade smoke` (al
 
 | Lane | Owns files | Run | Status |
 | --- | --- | --- | --- |
-| a | `packages/online/`, both games' `src/net/transport/`, `src/engine/online/{room-link,page-ports}.ts`, Rush Racers `friends-screen.ts`, `biome.json` net import rule, `docs/repo-map.md` | foreman `online-pkg` | pending |
-| c | Square Up `src/net/{codec,session,contracts}.ts`, `src/engine/view/` rival pair drawing, their tests | foreman `rival-pose` | pending |
+| a | `packages/online/`, both games' `src/net/transport/`, `src/engine/online/{room-link,page-ports}.ts`, Rush Racers `friends-screen.ts`, `biome.json` net import rule, `docs/repo-map.md` | foreman `online-pkg` | merged |
+| c | Square Up `src/net/{codec,session,contracts}.ts`, `src/engine/view/` rival pair drawing, their tests | foreman `rival-pose` | merged |
 
 ### Phase 2: Square Up lobby UX (after lane a lands)
 
 | Lane | Owns files | Run | Status |
 | --- | --- | --- | --- |
-| b | Square Up `src/engine/flow/online-*.ts`, `src/engine/online/`, `src/engine/panels.ts`, `view/panel-*.ts`, `capture-stages.ts`, `tests/online*.ts` | foreman `lobby-ux` | pending |
+| b | Square Up `src/engine/flow/online-*.ts`, `src/engine/online/`, `src/engine/panels.ts`, `view/panel-*.ts`, `capture-stages.ts`, `tests/online*.ts` | foreman `lobby-ux` | merged |
 
 DESIGN.md and this file are the orchestrator's.
 
 ## Log
+
+- Lanes a (online-pkg), c (rival-pose) and b (lobby-ux) merged. Final review: no blocks; fixed join-flow defects (version refusal, edits from rows, Backspace, stale taps), pose rate (spawn and input only, receiver extrapolates gravity: 62 -> 9 frames per 600 scripted ticks), render allocations, and determinism lint over packages/online.
 
 ## Follow-ups
