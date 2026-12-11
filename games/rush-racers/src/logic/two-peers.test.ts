@@ -6,6 +6,7 @@
 import { EventLog, TICK_DT } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { TOP_ROUTE } from '../../scenarios/kit.ts';
+import { racesTimeoutMs } from './balance/race-bots.ts';
 import { DEFAULT_COURSE } from './courses/index.ts';
 import type { GameEvent } from './events.ts';
 import { hashWorld } from './hash.ts';
@@ -18,9 +19,10 @@ type Inputs = Partial<Record<RacerId, TickInput>>;
 
 /**
  * Each test steps two whole races: about 2 s on an idle laptop, and it has overrun Vitest's 5 s
- * default under a loaded run. 6 s a race, as the difficulty bars budget (`racesTimeoutMs`).
+ * default under a loaded run, and 12 s on a loaded CI runner. It budgets per race as the difficulty
+ * bars do (`racesTimeoutMs`).
  */
-const TWO_RACES_TIMEOUT_MS = 12_000;
+const TWO_RACES_TIMEOUT_MS = racesTimeoutMs(2);
 
 /** Ticks between the hash checks peers will exchange. */
 const HASH_EVERY = 60;
