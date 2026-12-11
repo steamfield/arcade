@@ -4,7 +4,8 @@
  * `session-result.ts`), so both screens agree however the messages cross.
  *
  * Every local lock goes out as a `lock` frame and every local end as a `finish` frame, on the tick
- * it happens. Hearing the opponent's finish while not finished freezes the local board and sends a
+ * it happens. Between locks, throttled `pose` frames show the rival's falling pair. Hearing the
+ * opponent's finish while not finished freezes the local board and sends a
  * `yield`. The counters in `session-watch.ts` send watermarks, let a side that has sent nothing
  * claim a game when the opponent stays hidden or silent, and raise `wantsKick` for an answer left
  * owed; `session-next.ts` holds the handshake between games. Junk needs no message: the match
@@ -15,12 +16,21 @@ import type { EventSink } from '@arcade/core';
 import type { GameEvent } from '../logic/events.ts';
 import { createMatch, endGame, endMatch, nextGame, stepMatch } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
-import { type ApplyResult, applyFinish, applyMove } from '../logic/replica.ts';
+import { type ApplyResult, applyFinish, applyMove, nextLockIndex } from '../logic/replica.ts';
 import { type FinishRecord, type Intent, type MoveRecord, NO_INTENT } from '../logic/types.ts';
-import { decodeFrame, encodeFinish, encodeLock, encodeWatermark, encodeYield, type Frame } from './codec.ts';
+import {
+  decodeFrame,
+  encodeFinish,
+  encodeLock,
+  encodePose,
+  encodeWatermark,
+  encodeYield,
+  type Frame,
+} from './codec.ts';
 import type { CreateSession, DesyncReason, GameResult, OnlineSeat, SessionView } from './contracts.ts';
 import { type ClaimReason, type OutgoingMessage, parseSessionMessage, type SessionMessage } from './messages.ts';
 import { frameProblem, matchConfig, recordProblem } from './online-match.ts';
+import { type SentPose, shouldSendPose } from './pose.ts';
 import { preview } from './preview.ts';
 import { bothReady, nextOwed, nobodyReady, withReady } from './session-next.ts';
 import { decideGame, hasSpoken, NO_FACTS, otherSeat, type SideFacts } from './session-result.ts';
@@ -36,6 +46,7 @@ interface State {
   /** Ticks this session has been stepped. */
   tick: number;
   watch: watch.Watch;
+  lastPose: SentPose;
   localAway: boolean;
   /** A malformed message has been warned about; later ones are dropped quietly. */
   warnedMalformed: boolean;
@@ -58,6 +69,7 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
       result: null,
       winner: null,
       opponentAway: false,
+      rivalPair: null,
       nextReady: nobodyReady(),
       wantsKick: false,
       desyncReason: null,
@@ -66,6 +78,7 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     decided: null,
     tick: 0,
     watch: watch.FRESH_WATCH,
+    lastPose: { pose: null, tick: Number.NEGATIVE_INFINITY },
     localAway: false,
     warnedMalformed: false,
   };
@@ -107,12 +120,14 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     view.winner = match.winner as OnlineSeat | null;
     if (match.status === 'over') view.status = 'over';
     else if (match.status === 'between') view.status = 'between';
+    if (!inGame()) view.rivalPair = null;
   }
 
   /** Stops the match for good, keeping why and saying so once. */
   function desync(reason: DesyncReason, problem: string): void {
     view.status = 'desync';
     view.desyncReason = reason;
+    view.rivalPair = null;
     warn?.(`online: out of sync with the opponent in game ${view.game} (${reason}): ${problem}`);
   }
 
@@ -157,12 +172,20 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     if (view.status !== 'between' || !bothReady(view.nextReady)) return;
     nextGame(match);
     Object.assign(state, { facts: freshFacts(), decided: null, watch: watch.FRESH_WATCH });
-    Object.assign(view, { game: match.game, nextReady: nobodyReady(), status: 'playing', wantsKick: false });
+    state.lastPose = { ...state.lastPose, pose: null };
+    Object.assign(view, {
+      game: match.game,
+      nextReady: nobodyReady(),
+      status: 'playing',
+      wantsKick: false,
+      rivalPair: null,
+    });
   }
 
   /** Applies a record to the replica; anything but a clean apply stops the match. */
   function applied(result: ApplyResult, kind: 'lock' | 'finish', record: MoveRecord | FinishRecord): boolean {
-    if (!result.ok) desync(result.reason, recordProblem(kind, record, result.reason));
+    if (result.ok) view.rivalPair = null;
+    else desync(result.reason, recordProblem(kind, record, result.reason));
     return result.ok;
   }
 
@@ -178,6 +201,10 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
   }
 
   function onFrame(frame: Frame): void {
+    if (frame.kind === 'pose') {
+      if (!inGame() || remote().finish || frame.pose.index !== nextLockIndex(board(remoteSeat))) return;
+      view.rivalPair = frame.pose;
+    }
     state.watch = watch.heardFrame(state.watch);
     if (frame.kind === 'lock') applied(applyMove(board(remoteSeat), frame.record), 'lock', frame.record);
     else if (frame.kind === 'finish') onRemoteFinish(frame.record);
@@ -185,6 +212,15 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
       remote().yielded = true;
       refresh();
     }
+  }
+
+  function sendLocalPose(): void {
+    const pf = board(localSeat);
+    if (pf.phase !== 'falling' || !pf.active) return;
+    const pose = { index: pf.pieceIndex - 1, ...pf.active.placement };
+    if (!shouldSendPose(state.lastPose, pose, state.tick)) return;
+    state.lastPose = { pose, tick: state.tick };
+    sendFrame(encodePose(pose));
   }
 
   /** A claim against a side that has sent nothing this game is conceded; otherwise it waits on the table. */
@@ -234,6 +270,7 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
       refresh();
       if (!inGame()) return;
       watchOpponent();
+      if (view.status === 'playing') sendLocalPose();
       if (inGame() && watch.watermarkDue(state.watch)) sendFrame(encodeWatermark(state.tick));
     },
     receiveBinary(bytes: Uint8Array): void {
