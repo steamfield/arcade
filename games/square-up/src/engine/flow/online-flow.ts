@@ -55,6 +55,7 @@ export function leaveOnline(state: FlowState, notice: string | null): void {
 /** Opens code entry, prefilled when the previous join was refused. */
 export function openJoin(state: FlowState, online: OnlineState, code = '', message: string | null = null): void {
   online.creation.cancel();
+  online.joiningByCode = false;
   online.entry = createCodeEntry();
   editCodeEntry(online.entry, { text: code });
   online.message = message;
@@ -62,7 +63,7 @@ export function openJoin(state: FlowState, online: OnlineState, code = '', messa
 }
 
 /** Connects to room `code` and shows the room panel on the menu scene. */
-export function joinRoom(state: FlowState, code: string): void {
+export function joinRoom(state: FlowState, code: string, source: 'code' | 'create'): void {
   const online = state.online ?? createOnlineState();
   online.client?.leave();
   online.creation.cancel();
@@ -79,7 +80,7 @@ export function joinRoom(state: FlowState, code: string): void {
     events: state.events,
     warn: state.warn,
   });
-  Object.assign(online, { code, message: null, wait: null, game: 0 });
+  Object.assign(online, { code, joiningByCode: source === 'code', message: null, wait: null, game: 0 });
   showMenuScene(state);
   state.online = online;
   state.panel = roomPanel(online.client.view, code, null);
@@ -93,7 +94,7 @@ export function joinFromLink(state: FlowState, search: string): boolean {
   const param = roomLinkParam(search);
   if (param.kind === 'invalid') state.warn(`?room=${param.value} is not a room code, so no room was joined`);
   if (param.kind !== 'room') return false;
-  joinRoom(state, param.code);
+  joinRoom(state, param.code, 'code');
   return true;
 }
 
@@ -113,7 +114,7 @@ export function createRoom(state: FlowState, online: OnlineState): void {
 /** Takes whichever page answers arrived since the last tick. */
 function takeAnswers(state: FlowState, online: OnlineState): void {
   const created = online.creation.take()?.value;
-  if (created?.ok) joinRoom(state, created.code);
+  if (created?.ok) joinRoom(state, created.code, 'create');
   else if (created) online.message = created.reason === 'quota' ? NOTICES.quota : NOTICES.unavailable;
   const copied = online.copy.take();
   if (copied) online.message = LINK_NOTICES[copied.value];
@@ -128,11 +129,12 @@ function followClient(state: FlowState, online: OnlineState, client: OnlineClien
   const { view } = client;
   if (view.status === 'closed') {
     const notice = closedNotice(view.reason);
-    if (connecting && (view.reason === 'unknown-room' || view.reason === 'full')) {
+    const wrongRoomVersion = view.reason === 'version' && online.joiningByCode;
+    if (connecting && (view.reason === 'unknown-room' || view.reason === 'full' || wrongRoomVersion)) {
       const code = online.code ?? '';
       state.ports.setRoomInUrl(null);
       Object.assign(online, { client: null, code: null, canShare: false });
-      openJoin(state, online, code, notice);
+      openJoin(state, online, code, wrongRoomVersion ? NOTICES.wrongRoomVersion : notice);
     } else {
       leaveOnline(state, notice);
     }

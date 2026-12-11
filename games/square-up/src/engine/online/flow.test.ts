@@ -84,9 +84,10 @@ const itemIndex = (rt: Runtime, id: string) => rt.panel?.items.findIndex((item) 
 
 /** Taps item `id` on `rt`'s panel; it acts on the runtime's next tick. */
 function tap(rt: Runtime, id: string): void {
+  const panel = rt.panel;
   const index = itemIndex(rt, id);
-  if (index < 0) throw new Error(`no ${id} on the ${rt.panel?.id} panel: ${rt.panel?.items.map((i) => i.id)}`);
-  rt.press(index);
+  if (!panel || index < 0) throw new Error(`no ${id} on the ${panel?.id} panel: ${panel?.items.map((i) => i.id)}`);
+  rt.press(index, panel.id);
 }
 
 const label = (rt: Runtime, id: string) => rt.panel?.items[itemIndex(rt, id)]?.label;
@@ -321,7 +322,7 @@ describe('versus online between two runtimes', () => {
     expect(pair.host.panel?.message).toBe(message);
   });
 
-  it('typing skips I, O, digits and punctuation, uppercases letters and lets Backspace step back', async () => {
+  it('typing skips I, O, digits and punctuation, uppercases letters and lets Backspace replace a letter', async () => {
     const rt = await boot(memoryPorts(createMemoryRoom()));
     const keyboard = mountKeyboard(rt);
     openJoin(rt);
@@ -358,6 +359,41 @@ describe('versus online between two runtimes', () => {
     expect(rt.panel).toMatchObject({ id: 'join', cursor: 0, codeTiles: { cells: [...CODE], selected: null } });
   });
 
+  it.each([
+    { row: 0, kind: 'typing', cells: ['K', 'Q', 'M', 'T'], edit: (keyboard) => keyboard.key('KeyT', 't') },
+    {
+      row: 1,
+      kind: 'Backspace',
+      cells: ['K', 'Q', 'M', ''],
+      edit: (keyboard) => keyboard.key('Backspace', 'Backspace'),
+    },
+    {
+      row: 1,
+      kind: 'paste',
+      cells: ['W', 'X', 'Y', 'Z'],
+      edit: (keyboard) => keyboard.paste('https://arcade.steamfield.io/games/square-up/?room=wxyz'),
+    },
+  ] satisfies {
+    row: number;
+    kind: string;
+    cells: string[];
+    edit: (keyboard: ReturnType<typeof mountKeyboard>) => void;
+  }[])('$kind edits the tiles with focus on row $row', async ({ row, cells, edit }) => {
+    const rt = await boot(memoryPorts(createMemoryRoom()));
+    const keyboard = mountKeyboard(rt);
+    openJoin(rt);
+    keyboard.paste(CODE);
+    rt.step.advance(1);
+    press(rt, 'confirm');
+    if (row === 1) press(rt, 'down');
+    expect(rt.panel).toMatchObject({ id: 'join', cursor: row, codeTiles: { cells: [...CODE], selected: null } });
+
+    edit(keyboard);
+    rt.step.advance(1);
+
+    expect(rt.panel).toMatchObject({ id: 'join', cursor: -1, codeTiles: { cells, selected: 3 } });
+  });
+
   it('the d-pad steps letters and moves focus, and a tap selects an empty tile', async () => {
     const rt = await boot(memoryPorts(createMemoryRoom()), '', true);
     openJoin(rt);
@@ -365,7 +401,7 @@ describe('versus online between two runtimes', () => {
     press(rt, 'up');
     press(rt, 'right');
     press(rt, 'down');
-    rt.press(5); // Two item targets, then four tile targets.
+    rt.press(5, 'join'); // Two item targets, then four tile targets.
     rt.step.advance(1);
     expect(rt.panel?.codeTiles).toEqual({ cells: ['A', 'Z', '', ''], selected: 3 });
     press(rt, 'left');
@@ -383,7 +419,7 @@ describe('versus online between two runtimes', () => {
     openJoin(rt);
     input.injectText('KM');
     rt.step.advance(1);
-    rt.press(5);
+    rt.press(5, 'join');
     rt.step.advance(1);
     tap(rt, 'join');
     rt.step.advance(1);
@@ -568,7 +604,6 @@ describe('versus online between two runtimes', () => {
   });
 
   it.each([
-    ['version', 'your game is a different version: reload'],
     ['unavailable', 'rooms are unavailable right now'],
     ['quota', 'online play is full for today'],
     ['lost', 'the connection was lost'],
@@ -583,6 +618,72 @@ describe('versus online between two runtimes', () => {
     expect(rt.scene).toBe('menu');
     expect(rt.panel).toMatchObject({ id: 'title', message: sentence });
     expect(page.roomInUrl).toBeNull();
+  });
+
+  it.each(['code', 'link'])(
+    'a version refusal joining by %s keeps the code and lets the player edit it',
+    async (method) => {
+      const page = memoryPorts(createMemoryRoom());
+      const rt = await boot({ ...page, connect: () => refused('version') }, method === 'link' ? `?room=${CODE}` : '');
+      const keyboard = mountKeyboard(rt);
+      if (method === 'code') {
+        openJoin(rt);
+        keyboard.paste(CODE);
+        rt.step.advance(1);
+        tap(rt, 'join');
+        rt.step.advance(1);
+      }
+      expect(rt.panel).toMatchObject({ id: 'room', title: 'joining room' });
+      expect(page.roomInUrl).toBe(CODE);
+      rt.step.advance(1);
+
+      expect(rt.panel).toMatchObject({
+        id: 'join',
+        message: 'that code is for another game or version',
+        cursor: -1,
+        codeTiles: { cells: [...CODE], selected: 3 },
+      });
+      expect(page.roomInUrl).toBeNull();
+      expect(rt.online?.client).toBeNull();
+
+      keyboard.key('KeyT', 't');
+      rt.step.advance(1);
+      expect(rt.panel).toMatchObject({
+        id: 'join',
+        message: 'type the 4-letter code your friend sent',
+        cursor: -1,
+        codeTiles: { cells: ['K', 'Q', 'M', 'T'], selected: 3 },
+      });
+    },
+  );
+
+  it('a version refusal connecting to a newly created room still shows the reload notice on the title', async () => {
+    const page = memoryPorts(createMemoryRoom());
+    const rt = await boot({ ...page, connect: () => refused('version') });
+    tap(rt, 'versusOnline');
+    rt.step.advance(1);
+    tap(rt, 'create');
+    rt.step.advance(1);
+    await vi.waitFor(() => expect(rt.online?.creation.waiting).toBe(false));
+    rt.step.advance(1);
+
+    expect(rt.panel).toMatchObject({ id: 'title', message: 'your game is a different version: reload' });
+    expect(page.roomInUrl).toBeNull();
+  });
+
+  it('a version close after the guest reaches the lobby still shows the reload notice on the title', async () => {
+    const pair = await createPair();
+    await hostCreates(pair);
+    await pair.join();
+    pair.runUntil(() => pair.guest.panel?.title === `room ${CODE}`, 20, 'guest in');
+    const seat = pair.guest.online?.client?.view.lobby.you;
+    if (seat === undefined) throw new Error('guest has no room seat');
+    pair.room.drop(seat, 'version');
+    pair.room.deliver();
+    pair.guest.step.advance(1);
+
+    expect(pair.guest.panel).toMatchObject({ id: 'title', message: 'your game is a different version: reload' });
+    expect(pair.guestPage.roomInUrl).toBeNull();
   });
 
   it('an unknown typed code returns to join with the code and notice and clears the address bar', async () => {
@@ -740,6 +841,28 @@ describe('versus online between two runtimes', () => {
     expect(pair.guest.online).toBeNull();
   });
 
+  it('drops a second tap from the join panel while the room is connecting', async () => {
+    const room = createMemoryRoom();
+    const page = memoryPorts(room);
+    const rt = await boot(page);
+    openJoin(rt);
+    input.injectText(CODE);
+    rt.step.advance(1);
+    const joinRow = itemIndex(rt, 'join');
+    rt.press(joinRow, 'join');
+    rt.step.advance(1);
+    expect(rt.panel).toMatchObject({ id: 'room', title: 'joining room', items: [{ id: 'leave' }] });
+
+    rt.press(joinRow, 'join'); // The view still has the join panel's tap zones.
+    rt.step.advance(1);
+
+    expect(rt.panel).toMatchObject({ id: 'room', title: 'joining room' });
+    expect(page.roomInUrl).toBe(CODE);
+    room.deliver();
+    rt.step.advance(1);
+    expect(rt.panel).toMatchObject({ id: 'room', title: 'invite a friend', codeTiles: { cells: [...CODE] } });
+  });
+
   it('a tap on a room row the title no longer has, once the connection dropped, does nothing', async () => {
     const pair = await createPair();
     await hostCreates(pair);
@@ -747,7 +870,7 @@ describe('versus online between two runtimes', () => {
     pair.runUntil(() => pair.host.panel?.title === `room ${CODE}`, 20, 'guest in');
     const leaveRow = itemIndex(pair.host, 'leave');
     pair.room.drop(pair.host.online?.client?.view.lobby.you ?? 0, 'lost');
-    pair.host.press(leaveRow);
+    pair.host.press(leaveRow, 'room');
     pair.room.deliver();
     pair.host.step.advance(1);
 

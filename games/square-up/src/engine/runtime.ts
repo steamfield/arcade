@@ -36,7 +36,7 @@ import { mutedFor } from './flow/sound-policy.ts';
 import { showStage } from './flow/stage-flow.ts';
 import { input } from './input.ts';
 import { OFFLINE_PORTS, type OnlinePorts } from './online/ports.ts';
-import type { Panel } from './panels.ts';
+import type { Panel, PanelId } from './panels.ts';
 import type { SeatInfo } from './seats.ts';
 
 export { type EngineEvent, gameEvents, type RuntimeEvent, type SceneKey } from './flow/runtime-events.ts';
@@ -192,18 +192,17 @@ export class Runtime {
   }
 
   /**
-   * A pointer tap on the panel's item at `index`: on the next tick the cursor moves to that item
-   * and it is confirmed, if its panel is still up. Ignored on a staged screen, with no panel up, or
-   * past the panel's last item, since the view can be a frame behind a panel that just changed.
+   * A pointer tap at `index` on the view's `panelId`. When that panel is still up, the next tick
+   * selects the tile or confirms the item. A staged screen and stale or out-of-bounds taps are ignored.
    *
    * @throws {Error} When `index` is not a whole number from 0, which no view sends.
    */
-  press(index: number): void {
+  press(index: number, panelId: PanelId): void {
     if (!Number.isInteger(index) || index < 0) {
       throw new Error(`Runtime.press: ${index} is not an item index; pass the tapped item's position from 0`);
     }
     const { panel } = this;
-    if (this.stage || !panel) return;
+    if (this.stage || panel?.id !== panelId) return;
     this.queuedTap = tapOn(panel, index);
   }
 
