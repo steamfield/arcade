@@ -6,6 +6,7 @@
  * once, because a hiding tab stops ticking before it can wait for one.
  */
 import { type RoomMessage, RoomMessageSchema } from '@arcade/api/protocol';
+import type { CloseReason, ConnectionEvent, RoomConnection } from '@arcade/online';
 import type { CharacterId, RacerId, TickInput, World } from '../logic/types.ts';
 import { createLobby, type LobbyOptions, type LobbyView } from './lobby.ts';
 import {
@@ -15,7 +16,6 @@ import {
   type StartMessage,
 } from './messages.ts';
 import { createOnlineRace, type OnlineRace, type RaceView } from './race.ts';
-import type { CloseReason, ConnectionEvent, RoomConnection } from './transport/types.ts';
 
 /** Where a client is in its flow. */
 export type ClientStatus =

@@ -104,7 +104,7 @@ Biome (`biome.json`):
 | `noRestrictedImports`: `phaser`, `three`, Rapier, `@arcade/shell`, `@arcade/save`, `@arcade/input` | `src/logic/`, `src/net/` | Logic is engine-free; rendering goes in `src/engine/` |
 | `noRestrictedImports`: `@arcade/*/src` internals | game and template `src/`, logic included | Import from the package entry |
 | `noRestrictedGlobals`: `localStorage`, `sessionStorage`, `indexedDB` | game and template `src/` | Use `@arcade/save` |
-| GritQL `tools/biome/no-nondeterminism.grit`: `Math.random()`, `Date.now()`, `new Date()` | `src/logic/`, `src/net/` (not `src/net/transport/websocket.ts`) | Use `createRng` and the `dt` you were given |
+| GritQL `tools/biome/no-nondeterminism.grit`: `Math.random()`, `Date.now()`, `new Date()` | `src/logic/`, `src/net/` | Use `createRng` and the `dt` you were given |
 | GritQL `tools/biome/no-inexact-math.grit`: `**`, `Math.pow`, `Math` members off an exact list | Rush Racers `src/logic/`, `src/net/` | Multiply, or use `src/logic/num.ts` |
 | `noNonNullAssertion` | `src/logic/`, `src/net/` | Handle the missing case |
 | `noConsole` | game, template and package `src/` | Use `createLogger` |

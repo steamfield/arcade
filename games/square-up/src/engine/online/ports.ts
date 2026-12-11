@@ -3,14 +3,8 @@
  * seed. `page-ports.ts` builds the real ones; tests build them over `createMemoryRoom`. The flow
  * reaches the network only through these.
  */
-import type { RoomConnection } from '../../net/transport/types.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
-
-/**
- * How sharing a room's link went: put on the clipboard, handed to the system share sheet, the
- * share sheet closed without sharing, or the browser refused.
- */
-export type LinkShared = 'copied' | 'shared' | 'dismissed' | 'failed';
+import type { RoomConnection } from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 
 /** The page's side of online play. */
 export interface OnlinePorts {

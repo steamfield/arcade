@@ -4,6 +4,7 @@
  * left waiting; every loop has a tick cap and fails on reaching it.
  */
 import { EventLog } from '@arcade/core';
+import { createMemoryRoom } from '@arcade/online';
 import { describe, expect, it } from 'vitest';
 import { BOT_SKILLS, type Bot, botIntent, createBot } from '../logic/bot.ts';
 import type { GameEvent } from '../logic/events.ts';
@@ -13,7 +14,6 @@ import { type Intent, NO_INTENT } from '../logic/types.ts';
 import { createClient } from './client.ts';
 import type { OnlineClient, OnlineSeat } from './contracts.ts';
 import { createSession } from './session.ts';
-import { createMemoryRoom } from './transport/memory.ts';
 
 /** How one client is driven each tick. */
 type Pilot = (peer: Peer) => Intent;

@@ -5,6 +5,8 @@
  * would.
  */
 import { EventLog } from '@arcade/core';
+import type { RoomConnection } from '@arcade/online';
+import { createMemoryRoom, type MemoryRoom } from '@arcade/online';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../logic/events.ts';
 import type { Match } from '../logic/match.ts';
@@ -21,8 +23,6 @@ import type {
   SessionStatus,
   StartInfo,
 } from './contracts.ts';
-import { createMemoryRoom, type MemoryRoom } from './transport/memory.ts';
-import type { RoomConnection } from './transport/types.ts';
 
 /** A session that records every call the client makes on it. */
 interface FakeSession extends OnlineSession {

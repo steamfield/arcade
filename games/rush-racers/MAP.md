@@ -2,7 +2,7 @@
 
 Where each part of the game lives. Paths are relative to `games/rush-racers/`; `<id>` stands for any world, theme or medium id. `src/map.test.ts` fails when a folder under `src/` is missing from this table or a listed folder no longer exists, so add a row in the same change that adds a folder. How the game plays is `DESIGN.md`; how to add a course, medium, world, item, enemy, set piece, capture stage or net message is `COURSES.md`; screen layouts are `UI.md`.
 
-Three rules hold the layout together. Logic (`src/logic/`) compiles without DOM types (`tsconfig.logic.json`) and imports only `@arcade/core` and `zod`; `src/net/` compiles the same way and adds `@arcade/api/protocol`, except `transport/websocket.ts`, its one DOM file. `src/engine/runtime.ts` is the only place logic ticks: `engine/game.ts` feeds its clock once per Phaser step, and it reads input, steps the world or the menu, and drains each tick's events once to audio and the views. Scenes build views and sync them every frame; text goes only through `createLabel` (`engine/art/font.ts`), global textures through `engine/art/keys.ts`, and a course's own through its theme and world skin.
+Three rules hold the layout together. Logic (`src/logic/`) compiles without DOM types (`tsconfig.logic.json`) and imports only `@arcade/core` and `zod`; `src/net/` compiles the same way and also uses `@arcade/api/protocol` and `@arcade/online`. `src/engine/runtime.ts` is the only place logic ticks: `engine/game.ts` feeds its clock once per Phaser step, and it reads input, steps the world or the menu, and drains each tick's events once to audio and the views. Scenes build views and sync them every frame; text goes only through `createLabel` (`engine/art/font.ts`), global textures through `engine/art/keys.ts`, and a course's own through its theme and world skin.
 
 | Folder | Holds | Start here to |
 | --- | --- | --- |
@@ -25,8 +25,7 @@ Three rules hold the layout together. Logic (`src/logic/`) compiles without DOM 
 | `src/logic/setpieces/` | Course set pieces and their parsers: geyser vents, shifting wind zones, drifting asteroids, whirlpools, crumbling branches, cloud cannons and wormholes. | Change a course's set piece. |
 | `src/logic/race/` | Generic movement, separation, coral, flow fields, catch-up, standings and seats. | Change race-wide physics or how a race ends. |
 | `src/logic/worlds/` | One `WorldDef` per world (medium, cast names, item and enemy names) and the registry `WORLDS`. | Rename things in a world or add a world. |
-| `src/net/` | Online play's game side: the lockstep session, wire codec, JSON messages, lobby, hash ledger and the client flow. Everything but `client.ts` and `transport/` is in the simulation build id. | Change a net message or lockstep. |
-| `src/net/transport/` | The room connection interface, the browser WebSocket and the in-memory room tests use. | Change how the game talks to `apps/api`. |
+| `src/net/` | Online play's game side: the lockstep session, wire codec, JSON messages, lobby, hash ledger and the client flow. The simulation build id hashes these modules except `client.ts`. | Change a net message or lockstep. |
 | `src/engine/` | Phaser wiring (`game.ts`), the `Runtime` (`runtime.ts`), input, stage sizing, `debugSummary` (`debug.ts`), the local racer and capture stages (`capture-stages.ts`). | Add a launch parameter, a debug readout or a capture stage. |
 | `src/engine/art/` | Global art: texture keys (`keys.ts`), the pixel-art drawer (`pixel.ts`), labels (`font.ts`) and the boot art builder (`index.ts`). | Add a global texture. |
 | `src/engine/art/sprites/` | Global sprite sheets (HUD sprites, the guide arrow) and the contrast tests every world's racers must pass. | Change HUD art. |

@@ -4,11 +4,11 @@
  * opponent's records. Timers count logic ticks; nothing here reads a clock.
  */
 import type { EventSink } from '@arcade/core';
+import type { CloseReason, RoomConnection } from '@arcade/online';
 import type { DifficultyId } from '../logic/difficulty.ts';
 import type { GameEvent } from '../logic/events.ts';
 import type { Match } from '../logic/match.ts';
 import type { Intent, Pace } from '../logic/types.ts';
-import type { CloseReason, RoomConnection } from './transport/types.ts';
 
 /** A seat of an online match: the host is always seat 0. */
 export type OnlineSeat = 0 | 1;

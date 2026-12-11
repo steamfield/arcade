@@ -3,10 +3,10 @@
  * sentence the online panels show, the two requests to the page whose answers arrive between
  * ticks, and where the match's result panel is in its wait. Pure data; `online-flow.ts` changes it.
  */
+
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import type { OnlineClient } from '../../net/contracts.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import { createPending, type Pending } from '../online/pending.ts';
-import type { LinkShared } from '../online/ports.ts';
 
 /** Versus online from its first panel until the player leaves it. */
 export interface OnlineState {

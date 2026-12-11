@@ -4,6 +4,8 @@
  * scripted input. The room's latency, the order peers pump in and who goes silent are the knobs.
  */
 import { createRng, EventLog } from '@arcade/core';
+import type { RoomConnection } from '@arcade/online';
+import { createMemoryRoom, type MemoryRoom } from '@arcade/online';
 import { describe, expect, it } from 'vitest';
 import { COURSES } from '../logic/courses/index.ts';
 import type { GameEvent } from '../logic/events.ts';
@@ -12,8 +14,6 @@ import { RACER_IDS, type RacerId, type TickInput, type World } from '../logic/ty
 import { createWorld } from '../logic/world.ts';
 import { decode, encodeInputs } from './codec.ts';
 import { createSession, type Desync, type Session } from './session.ts';
-import { createMemoryRoom, type MemoryRoom } from './transport/memory.ts';
-import type { RoomConnection } from './transport/types.ts';
 
 /** The short course these races run on. */
 const RUN_TEST_COURSE = COURSES['run-test'];

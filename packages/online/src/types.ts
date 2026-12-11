@@ -8,13 +8,13 @@
 export type CloseReason =
   /** This peer closed it. */
   | 'left'
-  /** The room holds four players already. */
+  /** The room cannot accept another player. */
   | 'full'
   /** This page's build differs from the room's; reloading fixes it. */
   | 'version'
   /** No room has this code. */
   | 'unknown-room'
-  /** The room said this peer went silent during a race. */
+  /** The room said this peer went silent during a match. */
   | 'kicked'
   /** The room service could not be reached, or refused for a reason of its own (its limits, its idle timeout, the origin rule). */
   | 'unavailable'

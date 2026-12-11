@@ -5,13 +5,13 @@
  * at the start of a tick, never applied from a callback.
  */
 
+import { roomLinkParam } from '@arcade/online';
+import type { CreateRoomResult } from '@arcade/online/browser';
 import type { Intent } from '../../logic/types.ts';
 import { createClient } from '../../net/client.ts';
 import type { OnlineClient } from '../../net/contracts.ts';
 import { createSession } from '../../net/session.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import { closedNotice, LINK_NOTICES, NOTICES } from '../online/notices.ts';
-import { roomLinkParam } from '../online/room-link.ts';
 import { type FlowState, settingsOf, showMenuScene } from './flow-state.ts';
 import { openMenu } from './menus.ts';
 import { followMatch, localIntent } from './online-match.ts';

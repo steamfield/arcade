@@ -4,6 +4,8 @@
  * the room delivers. A few peers are bare connections that send what a client never would.
  */
 import { EventLog } from '@arcade/core';
+import type { ConnectionEvent, RoomConnection } from '@arcade/online';
+import { createMemoryRoom, type MemoryRoom, type MemoryRoomOptions } from '@arcade/online';
 import { describe, expect, it } from 'vitest';
 import { courseById } from '../logic/courses/index.ts';
 import type { GameEvent } from '../logic/events.ts';
@@ -13,8 +15,6 @@ import { createWorld } from '../logic/world.ts';
 import { type ClientOptions, createClient, type OnlineClient } from './client.ts';
 import { encodeInputs } from './codec.ts';
 import type { StartMessage } from './messages.ts';
-import { createMemoryRoom, type MemoryRoom, type MemoryRoomOptions } from './transport/memory.ts';
-import type { ConnectionEvent, RoomConnection } from './transport/types.ts';
 
 /** Wall time one logic step stands for, rounded so stall sums stay exact. */
 const STEP_MS = 16;

@@ -5,15 +5,15 @@
  * online race and online results screens, and does what the returned `FlowNext` says. There is no
  * Phaser, DOM, clock or fetch in here: everything outside arrives through `OnlineFlowDeps`.
  */
+
+import { type CodeEdit, type RoomConnection, roomLinkParam } from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import type { CharacterId, RacerId, TickInput, World } from '../../logic/types.ts';
 import { createClient, type OnlineClient } from '../../net/client.ts';
 import { IDLE_INPUT } from '../../net/codec.ts';
 import type { LobbyOptions } from '../../net/lobby.ts';
 import type { StartMessage } from '../../net/messages.ts';
-import type { RoomConnection } from '../../net/transport/types.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import {
-  type CodeEdit,
   createFriendsScreen,
   type FriendsAction,
   pressFriends,
@@ -22,15 +22,8 @@ import {
 } from './friends-screen.ts';
 import { closedNotice, NOTICES, quotaNotice } from './notices.ts';
 import { createPending } from './pending.ts';
-import { roomLinkParam } from './room-link.ts';
 import { createRoomScreen, pressRoom, type RoomAction } from './room-screen.ts';
 import type { OnlineState } from './state.ts';
-
-/**
- * How sharing a room's link went: put on the clipboard, handed to the system share sheet, the
- * share sheet closed without sharing, or the browser refused.
- */
-export type LinkShared = 'copied' | 'shared' | 'dismissed' | 'failed';
 
 /** What the flow needs from the page: the network, the clipboard and a seed. `page-ports.ts` supplies the real ones. */
 export interface OnlinePorts {
@@ -42,6 +35,8 @@ export interface OnlinePorts {
   quotaBlockedUntil?(): number | null;
   /** Shares room `code`'s link: the share sheet on a touch screen that has one, else the clipboard. */
   shareLink(code: string): Promise<LinkShared>;
+  /** Replaces the room code in the address bar, or removes it on leaving. */
+  setRoomInUrl(code: string | null): void;
   /** A seed for a race this peer starts as host. */
   seed(): number;
   /** Milliseconds of stall before asking the room to kick the silent racer; null never asks (test mode). */
@@ -155,6 +150,13 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     state.view = null;
   }
 
+  function release(): void {
+    // The leave and disconnect transitions already clear the URL before returning to the title.
+    if (client && client.view.status !== 'closed') deps.setRoomInUrl(null);
+    dropClient();
+    creation.cancel();
+  }
+
   function join(code: string): void {
     dropClient();
     creation.cancel();
@@ -166,6 +168,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       warn: deps.warn,
     });
     state.code = code;
+    deps.setRoomInUrl(code);
     state.room = createRoomScreen();
     const resetAt = quotaBlockedUntil();
     state.notice = resetAt === null ? NOTICES.joining : quotaNotice(resetAt);
@@ -193,6 +196,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     const view = current.view;
     if (view.status === 'closed') {
       state.notice = closedNotice(view.reason, quotaBlockedUntil());
+      deps.setRoomInUrl(null);
       return TITLE;
     }
     if (view.race?.desync) {
@@ -220,6 +224,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
   /** Leaves the room on purpose, for the title, with no notice. */
   function leave(current: OnlineClient): FlowNext {
     current.leave();
+    deps.setRoomInUrl(null);
     refresh();
     state.notice = null;
     return TITLE;
@@ -249,6 +254,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
     if (action.kind === 'back') {
       creation.cancel();
       state.notice = null;
+      deps.setRoomInUrl(null);
       return TITLE;
     }
     const resetAt = quotaBlockedUntil();
@@ -310,8 +316,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       return creation.waiting || copy.waiting;
     },
     openFriends() {
-      dropClient();
-      creation.cancel();
+      release();
       state.friends = createFriendsScreen();
       state.notice = null;
     },
@@ -323,10 +328,7 @@ export function createOnlineFlow(deps: OnlineFlowDeps): OnlineFlow {
       join(param.code);
       return true;
     },
-    release() {
-      dropClient();
-      creation.cancel();
-    },
+    release,
     dismissNotice() {
       state.notice = null;
     },
