@@ -22,7 +22,7 @@ Where everything is, so you can open the right file instead of searching. Every 
 | Change a lint rule | `biome.json`, plus `tools/biome/no-nondeterminism.grit` for logic-only bans and `tools/biome/no-inexact-math.grit` for rush-racers' and rush-racers-3d's bit-exact math |
 | Add a world to Rush Racers | Logic: `games/rush-racers/src/logic/worlds/<id>.ts`. Art: `games/rush-racers/src/engine/worlds/<id>.ts` plus `<id>/{keys,cast,objects,art}.ts`, `<id>/palettes.ts` when views read its colours, and `<id>/sprites/`; register in `games/rush-racers/src/engine/worlds/index.ts` (`SKINS`, `WORLD_ART`). `games/rush-racers/src/engine/worlds/load.ts` loads its art on demand. Steps: "Add a world" in `games/rush-racers/COURSES.md` |
 | Add a theme (a course's look) to Rush Racers | `games/rush-racers/src/engine/themes/<id>.ts` plus `<id>/{keys,palettes,art}.ts` and `<id>/sprites/`; register in `games/rush-racers/src/engine/themes/index.ts` (`THEMES`, `THEME_ART`) and add the id to `ThemeId` in `games/rush-racers/src/logic/courses/types.ts`. Loaded on demand by `games/rush-racers/src/engine/worlds/load.ts` |
-| Change online rooms or races | Room service: `apps/api/src/` (`protocol.ts` is the wire contract). Rush Racers: `games/rush-racers/src/net/` (client, lobby, lockstep, transports), `src/engine/online/` (flow, screens), `tests/online*.spec.ts` |
+| Change online rooms or races | Room service: `apps/api/src/` (`protocol.ts` is the wire contract). Shared transports, links and code entry: `packages/online/src/`. Rush Racers: `games/rush-racers/src/net/` (client, lobby, lockstep), `src/engine/online/` (flow, screens), `tests/online*.spec.ts` |
 | Change CI or deploys | `.github/workflows/ci.yml`, `tools/arcade/src/affected.ts`, `wrangler.jsonc`, `tools/arcade/src/assemble.ts`, `cf:build` in `package.json` |
 
 `<game>` is `games/<slug>` or `templates/<name>`.
@@ -86,6 +86,22 @@ Each exports from `src/index.ts` unless noted. Changing one affects every game: 
 | `packages/core/src/logger.ts` | `createLogger(ns)`, `configureLogging(sink, filter)`. Use instead of `console`. |
 | `packages/core/src/hash.ts` | `hashState(value, { skipKeys })`: tagged 32-bit FNV-1a over any plain state, the same bytes on every engine. Games hash their world with it for lockstep and cross-browser checks. |
 | `packages/core/src/save-types.ts` | `SaveSchema`, `Migration`, `Migrations` types shared by game `save.ts` files and `@arcade/save`. |
+
+### `@arcade/online`
+
+| Path | What it is |
+| --- | --- |
+| `packages/online/package.json` | Workspace manifest with the main and browser exports. |
+| `packages/online/tsconfig.json` | Checks the main entry with ES types only. |
+| `packages/online/tsconfig.browser.json` | Checks the browser helpers and tests with DOM types. |
+| `packages/online/vitest.config.ts` | Runs the package's colocated tests. |
+| `packages/online/src/index.ts` | DOM-free public entry for connection types, the in-memory room, links and code entry. |
+| `packages/online/src/types.ts` | `RoomConnection`, `ConnectionEvent` and `CloseReason`. |
+| `packages/online/src/memory.ts`, `packages/online/src/memory.test.ts` | `createMemoryRoom`, a tick-driven relay for tests, and its routing and close behavior. |
+| `packages/online/src/room-link.ts`, `packages/online/src/room-link.test.ts` | Read and build room links, and set or remove the room query param while keeping the other params. |
+| `packages/online/src/code-entry.ts`, `packages/online/src/code-entry.test.ts` | Code cells, cursor, alphabet stepping, typing and pasted links. |
+| `packages/online/src/browser.ts`, `packages/online/src/browser.test.ts` | Browser entry with the room transport, Web Share and clipboard helpers, and address bar replacement. |
+| `packages/online/src/websocket.ts`, `packages/online/src/websocket.test.ts` | Room creation, WebSocket connection, heartbeat, quota tracking and their tests. |
 
 ### `@arcade/save`
 

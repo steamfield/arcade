@@ -32,7 +32,7 @@ class BrowserSocket extends EventTarget {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('location', new URL('https://arcade.example/games/square-up/'));
+  vi.stubGlobal('location', new URL('https://arcade.example/games/example/'));
   vi.stubGlobal('document', new EventTarget());
   vi.stubGlobal('WebSocket', BrowserSocket);
 });

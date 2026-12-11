@@ -5,6 +5,15 @@
  */
 import { ROOM_CODE_ALPHABET } from '@arcade/api/protocol';
 import { EventLog } from '@arcade/core';
+import {
+  type CloseReason,
+  type ConnectionEvent,
+  createMemoryRoom,
+  type MemoryRoom,
+  type MemoryRoomOptions,
+  type RoomConnection,
+} from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import { describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '../../logic/events.ts';
 import { hashWorld } from '../../logic/hash.ts';
@@ -13,10 +22,7 @@ import type { RaceView } from '../../net/client.ts';
 import { IDLE_INPUT } from '../../net/codec.ts';
 import type { StartMessage } from '../../net/messages.ts';
 import { createOnlineWorld } from '../../net/race-world.ts';
-import { createMemoryRoom, type MemoryRoom, type MemoryRoomOptions } from '../../net/transport/memory.ts';
-import type { CloseReason, ConnectionEvent, RoomConnection } from '../../net/transport/types.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
-import { createOnlineFlow, type FlowNext, type LinkShared, type OnlineFlow, type ResultsChoice } from './flow.ts';
+import { createOnlineFlow, type FlowNext, type OnlineFlow, type ResultsChoice } from './flow.ts';
 import type { ScreenPress } from './friends-screen.ts';
 import { closedNotice, NOTICE_MAX_CHARS, NOTICES } from './notices.ts';
 import { WAITING_AFTER_MS, waitingLine } from './race-hud.ts';
@@ -47,6 +53,7 @@ interface Player {
   /** Each distinct notice in the order it showed. */
   notices: (string | null)[];
   warnings: string[];
+  roomInUrl: (string | null)[];
   /** A frozen player's page has stopped: the table never ticks it. */
   frozen: boolean;
 }
@@ -98,6 +105,7 @@ function createTable(roomOptions: MemoryRoomOptions = {}) {
       built: [],
       notices: [null],
       warnings: [],
+      roomInUrl: [],
       frozen: false,
     };
     player.flow = createOnlineFlow({
@@ -105,6 +113,7 @@ function createTable(roomOptions: MemoryRoomOptions = {}) {
       createRoom: options.createRoom ?? (() => Promise.resolve({ ok: true, code: CODE })),
       quotaBlockedUntil: options.quotaBlockedUntil,
       shareLink: options.shareLink ?? (() => Promise.resolve('copied')),
+      setRoomInUrl: (code) => player.roomInUrl.push(code),
       seed: () => 5,
       kickAfterMs: options.kickAfterMs ?? null,
       createRace(start, local) {
@@ -240,6 +249,7 @@ describe('Friends', () => {
 
     expect(host.screen).toBe('room');
     expect(host.flow.state.code).toBe(CODE);
+    expect(host.roomInUrl).toEqual([CODE]);
     expect(host.notices).toEqual([null, 'Creating room...', 'Joining room...', null]);
     expect(lobbyOf(host)).toMatchObject({ you: 1, host: 1, course: 'run-test', difficulty: 'normal' });
   });
@@ -300,6 +310,7 @@ describe('Friends', () => {
     const { host, guest } = await seatedRoom();
 
     expect(guest.flow.state.code).toBe(CODE);
+    expect(guest.roomInUrl).toEqual([CODE]);
     expect(guest.signals).toEqual(['room']);
     expect(lobbyOf(guest)?.peers.map(({ label, you, host: isHost }) => [label, you, isHost])).toEqual([
       ['P1', false, true],
@@ -309,6 +320,15 @@ describe('Friends', () => {
       ['P1', true],
       ['P2', false],
     ]);
+  });
+
+  it('opens the code from a room link and records it for the address bar', () => {
+    const table = createTable();
+    const guest = table.seat();
+
+    expect(guest.flow.openLink('?debug=1&room=abcd')).toBe(true);
+    expect(guest.flow.client?.view.status).toBe('connecting');
+    expect(guest.roomInUrl).toEqual([CODE]);
   });
 
   it.each([
@@ -357,6 +377,7 @@ describe('Friends', () => {
 
     expect(player.screen).toBe('title');
     expect(player.flow.client).toBeNull();
+    expect(player.roomInUrl).toEqual([null]);
   });
 });
 
@@ -436,6 +457,7 @@ describe('the room', () => {
 
     expect(player.screen).toBe('title');
     expect(player.flow.state.notice).toBeNull();
+    expect(player.roomInUrl).toEqual([CODE, null]);
   });
 
   it('leaves for the title on Leave, and the other player sees them gone', async () => {
@@ -446,6 +468,7 @@ describe('the room', () => {
 
     expect(guest.screen).toBe('title');
     expect(guest.flow.client?.view).toMatchObject({ status: 'closed', reason: 'left' });
+    expect(guest.roomInUrl).toEqual([CODE, null]);
     expect(guest.flow.state.notice).toBeNull();
   });
 
@@ -457,6 +480,7 @@ describe('the room', () => {
 
     expect(guest.flow.state.notice).toBe('You were dropped from the race');
     expect(guest.signals).toEqual(['room', 'title']);
+    expect(guest.roomInUrl).toEqual([CODE, null]);
     expect(host.screen).toBe('room');
   });
 });
@@ -579,6 +603,7 @@ describe('departures and states', () => {
     table.tick(player);
 
     expect([player.screen, player.flow.state.notice]).toEqual(['title', notice]);
+    expect(player.roomInUrl).toEqual([CODE, null]);
   });
 
   it('shows the local reset time on the title when a join is closed for quota', () => {

@@ -4,7 +4,15 @@
  * flow feeds it presses and typing; `scenes/friends.ts` draws it.
  */
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@arcade/api/protocol';
-import { roomLinkParam } from './room-link.ts';
+import {
+  type CodeEdit,
+  type CodeEntry,
+  createCodeEntry,
+  editCodeEntry,
+  enteredCode,
+  moveCodeCursor,
+  stepCodeCharacter,
+} from '@arcade/online';
 
 /** The menu's options, top to bottom. */
 export const FRIENDS_OPTIONS = ['Create room', 'Join', 'Back'] as const;
@@ -13,19 +21,12 @@ export const FRIENDS_OPTIONS = ['Create room', 'Join', 'Back'] as const;
 export type ScreenPress = 'up' | 'down' | 'left' | 'right' | 'fire' | 'dash';
 
 /** The friends screen. */
-export interface FriendsScreen {
+export interface FriendsScreen extends CodeEntry {
   /** `menu` shows the options; `code` shows the four cells. */
   mode: 'menu' | 'code';
   /** Index into `FRIENDS_OPTIONS`. */
   selected: number;
-  /** The code so far: one character of `ROOM_CODE_ALPHABET` per cell, `ROOM_CODE_LENGTH` of them. */
-  cells: string[];
-  /** The cell the cursor is on. */
-  cell: number;
 }
-
-/** One edit typed on the keyboard: a key or a paste, or a Backspace. `@arcade/input`'s `TextEdit`. */
-export type CodeEdit = { text: string } | { backspace: true };
 
 /** What a press asks the online flow to do. */
 export type FriendsAction = { kind: 'create' } | { kind: 'join'; code: string } | { kind: 'back' };
@@ -40,8 +41,7 @@ export function createFriendsScreen(): FriendsScreen {
   return {
     mode: 'menu',
     selected: 0,
-    cells: Array.from({ length: ROOM_CODE_LENGTH }, () => ROOM_CODE_ALPHABET[0] as string),
-    cell: 0,
+    ...createCodeEntry(ROOM_CODE_ALPHABET.charAt(0)),
   };
 }
 
@@ -85,54 +85,24 @@ function pressCells(screen: FriendsScreen, press: ScreenPress): FriendsAction | 
   switch (press) {
     case 'up':
     case 'down':
-      stepCharacter(screen, press === 'up' ? 1 : -1);
+      stepCodeCharacter(screen, press === 'up' ? 1 : -1);
       return null;
     case 'right':
     case 'fire':
-      if (screen.cell >= ROOM_CODE_LENGTH - 1) return { kind: 'join', code: screen.cells.join('') };
-      screen.cell += 1;
+      if (screen.cell >= ROOM_CODE_LENGTH - 1) {
+        const code = enteredCode(screen);
+        return code === null ? null : { kind: 'join', code };
+      }
+      moveCodeCursor(screen, 1);
       return null;
     default:
       if (screen.cell === 0) screen.mode = 'menu';
-      else screen.cell -= 1;
+      else moveCodeCursor(screen, -1);
       return null;
   }
 }
 
-/** Moves the cursor cell's character `step` places through the alphabet, wrapping. */
-function stepCharacter(screen: FriendsScreen, step: number): void {
-  const current = ROOM_CODE_ALPHABET.indexOf(screen.cells[screen.cell] ?? '');
-  screen.cells[screen.cell] = ROOM_CODE_ALPHABET[wrapIndex(current, step, ROOM_CODE_ALPHABET.length)] as string;
-}
-
-/**
- * Applies `edit` to the cells; does nothing on the menu. Each typed letter of the alphabet, either
- * case, fills the cursor's cell and moves to the next, staying on the last cell so the player
- * can check the code before joining; other characters are skipped. A pasted room link fills every
- * cell with its code. Backspace steps back a cell and stops at the first.
- */
+/** Applies a typed edit while the code cells are open. */
 export function typeFriends(screen: FriendsScreen, edit: CodeEdit): void {
-  if (screen.mode !== 'code') return;
-  if ('backspace' in edit) {
-    screen.cell = Math.max(0, screen.cell - 1);
-    return;
-  }
-  const linked = linkedCode(edit.text);
-  if (linked) {
-    screen.cells = [...linked];
-    screen.cell = ROOM_CODE_LENGTH - 1;
-    return;
-  }
-  for (const char of edit.text.toUpperCase()) {
-    if (!ROOM_CODE_ALPHABET.includes(char)) continue;
-    screen.cells[screen.cell] = char;
-    screen.cell = Math.min(screen.cell + 1, ROOM_CODE_LENGTH - 1);
-  }
-}
-
-/** The room code in `text` when it is a room link, else null. */
-function linkedCode(text: string): string | null {
-  if (!URL.canParse(text.trim())) return null;
-  const param = roomLinkParam(new URL(text.trim()).search);
-  return param.kind === 'room' ? param.code : null;
+  if (screen.mode === 'code') editCodeEntry(screen, edit);
 }

@@ -6,20 +6,20 @@
  */
 import 'fake-indexeddb/auto';
 import { configureLogging } from '@arcade/core';
+import { createMemoryRoom, type MemoryRoom } from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import { createSaveStore } from '@arcade/save';
 import type { GameContext } from '@arcade/shell';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Playfield } from '../../logic/playfield.ts';
 import { NEW_GAME, SAVE_VERSION, type SaveData, SaveSchema } from '../../logic/save.ts';
 import type { ClientCloseReason } from '../../net/contracts.ts';
-import { createMemoryRoom, type MemoryRoom } from '../../net/transport/memory.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import type { AudioPort } from '../audio/index.ts';
 import { onlineBanner } from '../flow/online-step.ts';
 import { input } from '../input.ts';
 import { Runtime } from '../runtime.ts';
 import { displayOrder } from './display-order.ts';
-import type { LinkShared, OnlinePorts } from './ports.ts';
+import type { OnlinePorts } from './ports.ts';
 
 const CODE = 'KQMR';
 const SAVE: SaveData = { ...NEW_GAME, settings: { ...NEW_GAME.settings, tutorialSeen: true, difficulty: 'chill' } };

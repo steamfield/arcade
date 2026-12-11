@@ -1,0 +1,21 @@
+{
+  "name": "@arcade/online",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@arcade/api": "workspace:*"
+  },
+  "devDependencies": {
+    "@arcade/config": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

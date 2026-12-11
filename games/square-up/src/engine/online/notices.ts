@@ -2,8 +2,9 @@
  * Every sentence online play shows: on the online and room panels while something is on its way,
  * and on the title after online play ended. Lower case, like every label, and one short line.
  */
+
+import type { LinkShared } from '@arcade/online/browser';
 import type { ClientCloseReason } from '../../net/contracts.ts';
-import type { LinkShared } from './ports.ts';
 
 export const NOTICES = {
   creating: 'creating a room...',
