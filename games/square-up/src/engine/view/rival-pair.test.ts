@@ -85,13 +85,17 @@ it('previews the colours the replica will use for the piece after the visible po
   expect(nextChipColours(replica, { ...pose, col: 7, row: 15 })).toEqual({ a: 'p', b: 'y' });
   const preview = nextChipColours(replica, pose);
   expect(preview).toEqual({ a: 'v', b: 'y' });
-  expect(nextChipColours(replica, pose)).toEqual(preview);
+  expect(nextChipColours(replica, { ...pose, row: 5, orientation: 3 })).toEqual(preview);
+  expect(nextChipColours(replica, null)).toEqual({ a: 'p', b: 'y' });
   expect(replica).toMatchObject({ active: null, phase: 'entering', next: { a: 'p', b: 'y' } });
   expect(hashPlayfield(replica)).toBe(first.record.hash);
 
   expect(applyMove(replica, second.record)).toEqual({ ok: true });
   expect(replica.next).toEqual(preview);
+  const nextPose = { ...spawnPose, index: 2 };
+  const nextPreview = nextChipColours(replica, nextPose);
   expect(applyMove(replica, third.record)).toEqual({ ok: true });
+  expect(replica.next).toEqual(nextPreview);
   expect(replicaEvents.all().find((event) => event.type === 'piece.spawned' && event.index === 2)).toMatchObject({
     colours: preview,
   });

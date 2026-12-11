@@ -22,9 +22,15 @@ export interface PairCell extends CellPos {
 }
 
 /** Where each half sits relative to the placement's cell, and which way its partner lies. */
+interface HalfOffset {
+  readonly dCol: number;
+  readonly dRow: number;
+  readonly link: Link;
+}
+
 interface HalfOffsets {
-  a: { dCol: number; dRow: number; link: Link };
-  b: { dCol: number; dRow: number; link: Link };
+  readonly a: HalfOffset;
+  readonly b: HalfOffset;
 }
 
 const HALVES: Record<Orientation, HalfOffsets> = {
@@ -34,13 +40,18 @@ const HALVES: Record<Orientation, HalfOffsets> = {
   3: { a: { dCol: 0, dRow: -1, link: 'down' }, b: { dCol: 0, dRow: 0, link: 'up' } },
 };
 
+/** Shared read-only geometry for callers that reuse their own cell storage. */
+export function pairOffsets(orientation: Orientation): HalfOffsets {
+  return HALVES[orientation];
+}
+
 /**
  * The two cells of a pair, half a first. Orientation 0 is a at `(col,row)` with b to its right;
  * 1 is a at `(col,row)` with b above; 2 is b at `(col,row)` with a to its right; 3 is b at
  * `(col,row)` with a above.
  */
 export function pairCells(colours: PairColours, placement: Placement): [PairCell, PairCell] {
-  const { a, b } = HALVES[placement.orientation];
+  const { a, b } = pairOffsets(placement.orientation);
   const { col, row } = placement;
   return [
     { col: col + a.dCol, row: row + a.dRow, colour: colours.a, link: a.link },
