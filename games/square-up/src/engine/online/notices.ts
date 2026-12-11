@@ -10,6 +10,7 @@ export const NOTICES = {
   creating: 'creating a room...',
   unavailable: 'rooms are unavailable right now',
   quota: 'online play is full for today',
+  wrongRoomVersion: 'that code is for another game or version',
   outOfSync: 'the boards went out of sync',
   rivalLeft: 'your rival left',
   rivalAway: "rival's tab is hidden",

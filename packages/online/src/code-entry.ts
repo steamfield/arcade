@@ -28,10 +28,11 @@ export function moveCodeCursor(entry: CodeEntry, step: -1 | 1): void {
   entry.cell = Math.max(0, Math.min(entry.cell + step, ROOM_CODE_LENGTH - 1));
 }
 
-/** Fills each cell with a room link's code, or types letters one by one, stopping on the last cell. */
+/** Fills cells from a link or typed letters, or clears the current or previous cell with Backspace. */
 export function editCodeEntry(entry: CodeEntry, edit: CodeEdit): void {
   if ('backspace' in edit) {
-    moveCodeCursor(entry, -1);
+    if (entry.cells[entry.cell] === '') moveCodeCursor(entry, -1);
+    entry.cells[entry.cell] = '';
     return;
   }
   const linked = pastedRoomCode(edit.text);

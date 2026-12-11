@@ -87,6 +87,14 @@ function moveJoin(
   edits: readonly CodeEdit[],
 ): void {
   const { entry } = online;
+  if (edits.length > 0) {
+    for (const edit of edits) editCodeEntry(entry, edit);
+    online.message = null;
+    if (panel.cursor !== -1) {
+      state.panel = joinPanel(entry, state.touch, null);
+      return;
+    }
+  }
   let cursor = panel.cursor;
   if (tap) {
     const tapped = tappedIndex(panel, tap);
@@ -102,9 +110,10 @@ function moveJoin(
     openOnlineMenu(state);
     return;
   } else if (cursor === -1) {
-    for (const edit of edits) editCodeEntry(entry, edit);
-    if (edits.length || moves.cursor !== 0) online.message = null;
-    if (moves.cursor !== 0) stepCodeCharacter(entry, moves.cursor === -1 ? 1 : -1);
+    if (moves.cursor !== 0) {
+      online.message = null;
+      stepCodeCharacter(entry, moves.cursor === -1 ? 1 : -1);
+    }
     if (moves.cycle === 1 && entry.cell === entry.cells.length - 1) cursor = 0;
     else if (moves.cycle !== 0) moveCodeCursor(entry, moves.cycle);
     else if (moves.confirm || moves.turn) {
@@ -123,7 +132,7 @@ function moveJoin(
     }
     const code = enteredCode(entry);
     if (code !== null) {
-      joinRoom(state, code);
+      joinRoom(state, code, 'code');
       return;
     }
     incompleteCode(online);
@@ -135,8 +144,8 @@ function moveJoin(
 /**
  * One tick of menu input while online: a tap, else back, the cursor, a cycle or a confirm. The tap
  * is taken only when its panel is still up with its item, wherever a rebuild this tick moved it,
- * and dropped otherwise; either way a tick with a tap takes no keys, as offline. The caller skips
- * all of it while a results panel holds.
+ * and dropped otherwise. A join edit while a row has focus returns to the tiles before the row can
+ * act. The caller skips all of it while a results panel holds.
  */
 export function moveOnline(
   state: FlowState,

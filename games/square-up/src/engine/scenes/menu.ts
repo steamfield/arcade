@@ -31,7 +31,11 @@ export class MenuScene extends Phaser.Scene {
     const reducedMotion = settings.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.cameras.main.setBackgroundColor(palette.sky);
     this.kit = new KitView(this, { palette, reducedMotion, hudPanel: false });
-    this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
+    this.panelView = new PanelView(this, {
+      palette,
+      reducedMotion,
+      onPress: (index, panel) => this.rt.press(index, panel),
+    });
     this.logo = new Logo(this, palette);
     this.laidOut = null;
     this.relayout();

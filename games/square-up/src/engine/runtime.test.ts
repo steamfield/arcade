@@ -183,15 +183,15 @@ describe('the title', () => {
 
   it('opens an item on a tap, on the next tick, and drops a tap on an index the panel no longer has', async () => {
     const { rt } = boot(await realStore());
-    rt.press(4);
+    rt.press(4, 'title');
     expect(rt.panel?.id).toBe('title');
     rt.step.advance(1);
     expect(rt.panel?.id).toBe('settings');
     // The view can be a frame behind the panel, so a tap on a row that is gone does nothing.
-    rt.press(8);
+    rt.press(8, 'settings');
     rt.step.advance(1);
     expect(rt.panel).toMatchObject({ id: 'settings', cursor: 0 });
-    expect(() => rt.press(-1)).toThrow('Runtime.press: -1 is not an item index');
+    expect(() => rt.press(-1, 'settings')).toThrow('Runtime.press: -1 is not an item index');
   });
 });
 
@@ -354,7 +354,7 @@ describe('a capture stage', () => {
     const menu = boot(await realStore(), { search: '?stage=difficulty' }).rt;
     tap(menu, 'down');
     tap(menu, 'confirm');
-    menu.press(0);
+    menu.press(0, 'difficulty');
     menu.step.advance(1);
     expect(menu.scene).toBe('menu');
     expect(menu.panel).toMatchObject({ id: 'difficulty', cursor: 2 });
@@ -609,7 +609,7 @@ describe('the tutorial', () => {
     for (let moves = 0; selected(rt) !== 'tutorial' && moves < 8; moves++) tap(rt, 'down');
     tap(rt, 'confirm');
     expect(rt.panel?.id).toBe('tutorial');
-    rt.press(0);
+    rt.press(0, 'tutorial');
     rt.step.advance(1);
     expect(rt.panel?.id).toBe('difficulty');
     expect(eventsOf(rt, 'save.written')).toHaveLength(0);

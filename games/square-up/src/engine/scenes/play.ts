@@ -125,7 +125,11 @@ export class PlayScene extends Phaser.Scene {
     } else {
       this.huds = match.seats.map((_, seat) => new HudView(this, { seat, palette, reducedMotion }));
     }
-    this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
+    this.panelView = new PanelView(this, {
+      palette,
+      reducedMotion,
+      onPress: (index, panel) => this.rt.press(index, panel),
+    });
     this.pauseButton = new PauseButton(this, { palette, onPress: () => this.rt.togglePause() });
     this.awayStrip = new AwayStrip(this, palette);
     this.built = match;

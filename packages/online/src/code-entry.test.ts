@@ -57,13 +57,25 @@ describe('room code entry', () => {
     expect(enteredCode(entry)).toBe('WXYZ');
   });
 
-  it('moves back without clearing a cell and stops on the first', () => {
+  it('clears the last letter in place so typing corrects a full code', () => {
     const entry = createCodeEntry();
     editCodeEntry(entry, { text: 'ABCD' });
     editCodeEntry(entry, { backspace: true });
-    expect(entry).toEqual({ cells: ['A', 'B', 'C', 'D'], cell: 2 });
-    for (let i = 0; i < 3; i++) editCodeEntry(entry, { backspace: true });
-    expect(entry).toEqual({ cells: ['A', 'B', 'C', 'D'], cell: 0 });
+    expect(entry).toEqual({ cells: ['A', 'B', 'C', ''], cell: 3 });
+    expect(enteredCode(entry)).toBeNull();
+    editCodeEntry(entry, { text: 'E' });
+    expect(enteredCode(entry)).toBe('ABCE');
+  });
+
+  it('moves back and clears from an empty cell, stopping at the first empty cell', () => {
+    const entry = createCodeEntry();
+    editCodeEntry(entry, { text: 'AB' });
+    editCodeEntry(entry, { backspace: true });
+    expect(entry).toEqual({ cells: ['A', '', '', ''], cell: 1 });
+    editCodeEntry(entry, { backspace: true });
+    expect(entry).toEqual({ cells: ['', '', '', ''], cell: 0 });
+    editCodeEntry(entry, { backspace: true });
+    expect(entry).toEqual({ cells: ['', '', '', ''], cell: 0 });
   });
 
   it('returns null if any cell is empty or invalid', () => {

@@ -6,7 +6,7 @@
  */
 import type Phaser from 'phaser';
 import type { Layout, Rect } from '../layout.ts';
-import type { Panel } from '../panels.ts';
+import type { Panel, PanelId } from '../panels.ts';
 import { drawSprinklePanel } from './kit-shapes.ts';
 import { css, cssAlpha, type Palette } from './palette.ts';
 import {
@@ -44,8 +44,8 @@ export type { PanelMode };
 export interface PanelViewOptions {
   palette: Palette;
   reducedMotion: boolean;
-  /** Called with an item's index when it is tapped or clicked. */
-  onPress(index: number): void;
+  /** Called with the index and panel id the tap zone was built for. */
+  onPress(index: number, panelId: PanelId): void;
 }
 
 type Container = Phaser.GameObjects.Container;
@@ -337,7 +337,7 @@ export class PanelView {
       box.add([face, mark]);
       root.add([shade, box]);
       this.tiles.push({ box, face, x: centreX, y: centreY });
-      if (panel.id === 'join') this.addTapZone(root, rect, panel.items.length + index);
+      if (panel.id === 'join') this.addTapZone(root, rect, panel.items.length + index, panel.id);
     }
   }
 
@@ -441,7 +441,7 @@ export class PanelView {
       box.add(value.setOrigin(1, 0.5));
     }
     root.add(box);
-    this.addTapZone(root, rect, index);
+    this.addTapZone(root, rect, index, panel.id);
     this.items.push({
       box,
       face,
@@ -452,12 +452,12 @@ export class PanelView {
     this.paintItem(this.items[index], unit, false);
   }
 
-  private addTapZone(root: Container, rect: Rect, index: number): void {
+  private addTapZone(root: Container, rect: Rect, index: number, panelId: PanelId): void {
     const zone = this.scene.add
       .zone(rect.x, rect.y, rect.width, rect.height)
       .setOrigin(0)
       .setInteractive({ useHandCursor: true });
-    zone.on('pointerdown', () => this.options.onPress(index));
+    zone.on('pointerdown', () => this.options.onPress(index, panelId));
     root.add(zone);
   }
 

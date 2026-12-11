@@ -15,6 +15,8 @@ export interface OnlineState {
   client: OnlineClient | null;
   /** The room's code once one is joined. */
   code: string | null;
+  /** The connection was opened from code entry or an invite link. */
+  joiningByCode: boolean;
   canShare: boolean;
   /** What the player has entered on the join panel. */
   entry: CodeEntry;
@@ -35,6 +37,7 @@ export function createOnlineState(): OnlineState {
   return {
     client: null,
     code: null,
+    joiningByCode: false,
     canShare: false,
     entry: createCodeEntry(),
     message: null,

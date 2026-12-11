@@ -141,14 +141,27 @@ describe('typing the code', () => {
     expect(screen).toMatchObject({ cells: ['W', 'X', 'Y', 'Z'], cell: 3 });
   });
 
-  it('steps back a cell on Backspace, staying on the first, so the next letter retypes it', () => {
+  it('corrects the last letter with Backspace and a typed replacement', () => {
     const screen = openCells();
-    typeFriends(screen, { text: 'ABC' });
+    typeFriends(screen, { text: 'ABCD' });
     typeFriends(screen, { backspace: true });
-    typeFriends(screen, { text: 'D' });
-    expect(screen).toMatchObject({ cells: ['A', 'B', 'D', FIRST], cell: 3 });
-    for (let i = 0; i < 5; i++) typeFriends(screen, { backspace: true });
-    expect(screen).toMatchObject({ mode: 'code', cell: 0 });
+    typeFriends(screen, { text: 'E' });
+    expect(pressFriends(screen, 'fire')).toEqual({ kind: 'join', code: 'ABCE' });
+  });
+
+  it('blocks joining with cleared cells until the d-pad fills them again', () => {
+    const screen = openCells();
+    pressAll(screen, ['right', 'right', 'right']);
+    typeFriends(screen, { backspace: true });
+    expect(screen).toMatchObject({ mode: 'code', cells: [FIRST, FIRST, FIRST, ''], cell: 3 });
+    expect(pressFriends(screen, 'fire')).toBeNull();
+    typeFriends(screen, { backspace: true });
+    expect(screen).toMatchObject({ mode: 'code', cells: [FIRST, FIRST, '', ''], cell: 2 });
+    pressAll(screen, ['right', 'down']);
+    expect(pressFriends(screen, 'right')).toBeNull();
+    expect(screen).toMatchObject({ mode: 'code', cells: [FIRST, FIRST, '', LAST], cell: 3 });
+    pressAll(screen, ['left', 'up', 'right']);
+    expect(pressFriends(screen, 'right')).toEqual({ kind: 'join', code: `${FIRST.repeat(3)}${LAST}` });
   });
 
   it('ignores typing on the menu', () => {
