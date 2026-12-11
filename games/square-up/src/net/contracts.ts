@@ -4,11 +4,12 @@
  * opponent's records. Timers count logic ticks; nothing here reads a clock.
  */
 import type { EventSink } from '@arcade/core';
+import type { CloseReason, RoomConnection } from '@arcade/online';
 import type { DifficultyId } from '../logic/difficulty.ts';
 import type { GameEvent } from '../logic/events.ts';
 import type { Match } from '../logic/match.ts';
 import type { Intent, Pace } from '../logic/types.ts';
-import type { CloseReason, RoomConnection } from './transport/types.ts';
+import type { PairPose } from './pose.ts';
 
 /** A seat of an online match: the host is always seat 0. */
 export type OnlineSeat = 0 | 1;
@@ -61,6 +62,8 @@ export interface SessionView {
   winner: OnlineSeat | null;
   /** The opponent's tab is hidden; they forfeit the game if it stays so. */
   opponentAway: boolean;
+  /** The rival's latest falling placement for the piece their replica is waiting to lock. */
+  rivalPair: PairPose | null;
   /** Which seats have asked for the next game while `between`. */
   nextReady: [boolean, boolean];
   /**
@@ -84,7 +87,7 @@ export interface OnlineSession {
   readonly view: SessionView;
   /** Steps the local board one tick with the player's intent and sends what that tick produced. */
   tick(intent: Intent): void;
-  /** A binary frame from the opponent: a lock, a finish, a yield or a watermark. */
+  /** A binary frame from the opponent: a lock, a finish, a yield, a watermark or a pose. */
   receiveBinary(bytes: Uint8Array): void;
   /** A relayed JSON message from the opponent, not yet validated. */
   receiveJson(message: unknown): void;

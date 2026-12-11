@@ -1,7 +1,10 @@
+import { createCodeEntry, editCodeEntry } from '@arcade/online';
 import { describe, expect, it } from 'vitest';
 import type { RunResult } from '../logic/best.ts';
 import { DIFFICULTY_IDS } from '../logic/difficulty.ts';
 import { NEW_GAME, type Settings } from '../logic/save.ts';
+import type { ClientView, LobbyPeer } from '../net/contracts.ts';
+import { joinPanel, onlineMenuPanel, roomPanel } from './flow/online-panels.ts';
 import {
   gameResultPanel,
   matchOverPanel,
@@ -43,6 +46,156 @@ const YOU_AND_CPU = [
 const WON_GAME: VersusResult = { seats: YOU_AND_CPU, wins: [2, 1], winner: 0, nextHandicaps: null };
 
 const ids = (panel: Panel) => panel.items.map((item) => item.id);
+
+describe('online panel contents', () => {
+  const code = 'KQMR';
+  const host: LobbyPeer = { id: 1, you: true, host: true, player: true, pick: 'chill', ready: false, ping: 19 };
+  const rival: LobbyPeer = { id: 2, you: false, host: false, player: true, pick: 'fly', ready: false, ping: 42 };
+  const options = [
+    { id: 'pace', label: 'pace', value: 'classic' },
+    { id: 'evenItOut', label: 'even it out', value: 'on' },
+  ];
+  const leave = { id: 'leave', label: 'leave' };
+
+  function lobby(peers: LobbyPeer[], canStart = false): ClientView {
+    return {
+      status: 'lobby',
+      reason: null,
+      session: null,
+      lobby: {
+        you: peers.find((peer) => peer.you)?.id ?? 0,
+        host: 1,
+        peers,
+        pace: 'classic',
+        evenItOut: true,
+        canStart,
+      },
+    };
+  }
+
+  it('explains the two ways to play online', () => {
+    expect(onlineMenuPanel(null)).toEqual({
+      id: 'online',
+      title: 'versus online',
+      message: 'play a friend on another device',
+      stats: [],
+      cursor: 0,
+      steady: true,
+      items: [
+        { id: 'create', label: 'create room', hint: 'get a code to send a friend' },
+        { id: 'join', label: 'join room', hint: "type a friend's code" },
+        { id: 'back', label: 'back' },
+      ],
+    });
+  });
+
+  it.each([
+    { name: 'empty', typed: '', cells: ['', '', '', ''], selected: 0, touch: false, cursor: -1 },
+    { name: 'partial', typed: 'KM', cells: ['K', 'M', '', ''], selected: 2, touch: true, cursor: -1 },
+    { name: 'full', typed: code, cells: [...code], selected: null, touch: false, cursor: 0 },
+  ])('shows $name code entry with its instructions and focus', ({ typed, cells, selected, touch, cursor }) => {
+    const entry = createCodeEntry();
+    editCodeEntry(entry, { text: typed });
+    expect(joinPanel(entry, touch, null, cursor)).toEqual({
+      id: 'join',
+      title: 'join room',
+      stats: [],
+      cursor,
+      steady: true,
+      codeTiles: { cells, selected },
+      message: touch ? 'up and down pick a letter, left and right move' : 'type the 4-letter code your friend sent',
+      items: [
+        { id: 'join', label: 'join' },
+        { id: 'back', label: 'back' },
+      ],
+    });
+  });
+
+  it.each([
+    { canShare: false, label: 'copy invite link' },
+    { canShare: true, label: 'share invite link' },
+  ])('selects $label for the host alone', ({ canShare, label }) => {
+    expect(roomPanel(lobby([host]), code, null, canShare)).toEqual({
+      id: 'room',
+      title: 'invite a friend',
+      stats: [
+        { label: 'you', value: 'chill' },
+        { label: 'friend', value: 'not here yet' },
+      ],
+      cursor: 0,
+      steady: true,
+      codeTiles: { cells: [...code], selected: null },
+      message: 'send the link, or they pick join room and type the code',
+      items: [{ id: 'copy', label }, { id: 'level', label: 'your level', value: 'chill' }, ...options, leave],
+    });
+  });
+
+  it.each([
+    { ready: false, otherReady: false, reason: 'neither ready' },
+    { ready: true, otherReady: false, reason: 'rival not ready' },
+    { ready: false, otherReady: true, reason: "you're not ready" },
+    { ready: true, otherReady: true, reason: null },
+  ])('shows start for host ready=$ready, rival ready=$otherReady', ({ ready, otherReady, reason }) => {
+    const panel = roomPanel(
+      lobby(
+        [
+          { ...host, ready },
+          { ...rival, ready: otherReady },
+        ],
+        reason === null,
+      ),
+      code,
+      null,
+    );
+    expect(panel).toEqual({
+      id: 'room',
+      title: `room ${code}`,
+      stats: [
+        { label: `you, ${ready ? 'ready' : 'not ready'}, 19 ms`, value: 'chill' },
+        { label: `rival, ${otherReady ? 'ready' : 'not ready'}, 42 ms`, value: 'fly' },
+      ],
+      cursor: 0,
+      steady: true,
+      items: [
+        { id: 'ready', label: "i'm ready", value: ready ? 'yes' : 'no' },
+        { id: 'level', label: 'your level', value: 'chill' },
+        ...options,
+        reason ? { id: 'start', label: 'start', value: reason } : { id: 'start', label: 'start' },
+        leave,
+      ],
+    });
+  });
+
+  it.each([
+    { ready: false, message: "host's pick: classic pace, even it out on" },
+    { ready: true, message: "the host starts once you're both ready" },
+  ])('shows the guest the next step when ready=$ready', ({ ready, message }) => {
+    const panel = roomPanel(
+      lobby([
+        { ...host, you: false },
+        { ...rival, you: true, ready },
+      ]),
+      code,
+      null,
+    );
+    expect(panel).toEqual({
+      id: 'room',
+      title: `room ${code}`,
+      stats: [
+        { label: `you, ${ready ? 'ready' : 'not ready'}, 42 ms`, value: 'fly' },
+        { label: 'rival, not ready, 19 ms', value: 'chill' },
+      ],
+      cursor: 0,
+      steady: true,
+      message,
+      items: [
+        { id: 'ready', label: "i'm ready", value: ready ? 'yes' : 'no' },
+        { id: 'level', label: 'your level', value: 'fly' },
+        leave,
+      ],
+    });
+  });
+});
 
 /** Activates the settings row with this id in the given direction. */
 function cycle(id: string, direction: -1 | 1, settings: Settings = SETTINGS) {

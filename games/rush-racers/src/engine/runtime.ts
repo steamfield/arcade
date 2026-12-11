@@ -23,6 +23,7 @@
  * showing.
  */
 import { createLogger, EventLog, FixedStep, type Stamped } from '@arcade/core';
+import { roomLinkParam } from '@arcade/online';
 import type { SaveStore } from '@arcade/save';
 import type { GameContext } from '@arcade/shell';
 import { courseById, courseOf, DEFAULT_COURSE, LISTED_COURSES } from '../logic/courses/index.ts';
@@ -59,7 +60,6 @@ import {
 } from './online/flow.ts';
 import type { ScreenPress } from './online/friends-screen.ts';
 import { onlineCourses } from './online/room-courses.ts';
-import { roomLinkParam } from './online/room-link.ts';
 import type { OnlineState } from './online/state.ts';
 import { raceProgress } from './race-progress.ts';
 import { moveCharacter } from './screens/character-select.ts';

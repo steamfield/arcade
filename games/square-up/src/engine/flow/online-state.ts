@@ -3,10 +3,11 @@
  * sentence the online panels show, the two requests to the page whose answers arrive between
  * ticks, and where the match's result panel is in its wait. Pure data; `online-flow.ts` changes it.
  */
+
+import { type CodeEntry, createCodeEntry } from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import type { OnlineClient } from '../../net/contracts.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
 import { createPending, type Pending } from '../online/pending.ts';
-import type { LinkShared } from '../online/ports.ts';
 
 /** Versus online from its first panel until the player leaves it. */
 export interface OnlineState {
@@ -14,6 +15,11 @@ export interface OnlineState {
   client: OnlineClient | null;
   /** The room's code once one is joined. */
   code: string | null;
+  /** The connection was opened from code entry or an invite link. */
+  joiningByCode: boolean;
+  canShare: boolean;
+  /** What the player has entered on the join panel. */
+  entry: CodeEntry;
   /** The sentence the online or room panel shows, or null. */
   message: string | null;
   /** Creating a room, answered on a later tick. */
@@ -31,6 +37,9 @@ export function createOnlineState(): OnlineState {
   return {
     client: null,
     code: null,
+    joiningByCode: false,
+    canShare: false,
+    entry: createCodeEntry(),
     message: null,
     creation: createPending(),
     copy: createPending(),

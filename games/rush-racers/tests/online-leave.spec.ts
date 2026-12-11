@@ -4,7 +4,7 @@
  * and a link to a room nobody created. The room's side is read on the page that stays, never on the
  * leaver's socket.
  */
-import { DEAD_AFTER_PINGS, PING_EVERY_MS } from '../src/net/transport/websocket.ts';
+import { DEAD_AFTER_PINGS, PING_EVERY_MS } from '@arcade/online/browser';
 import {
   ARMED_TICKS,
   createRoom,

@@ -6,14 +6,19 @@
  * Add a name to `STAGES` and a case to `stagedMatch` for each moment worth reviewing.
  */
 import { createRng, type EventSink, type Logger } from '@arcade/core';
+import { createCodeEntry, editCodeEntry } from '@arcade/online';
+import { drawPair } from '../logic/active.ts';
 import type { GameEvent } from '../logic/events.ts';
 import { linkCells, parseGrid } from '../logic/grid.ts';
 import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { findLines } from '../logic/resolve.ts';
 import { type CellPos, COLS, type Colour, type Grid } from '../logic/types.ts';
+import type { ClientView, LobbyPeer } from '../net/contracts.ts';
+import type { PairPose } from '../net/pose.ts';
+import { joinPanel, onlineMenuPanel, roomPanel } from './flow/online-panels.ts';
 import { type Panel, titlePanel } from './panels.ts';
-import { type SeatInfo, SOLO_SEATS } from './seats.ts';
+import { onlineSeats, type SeatInfo, SOLO_SEATS } from './seats.ts';
 
 /** Every stage name `stagedMatch` knows. */
 export const STAGES = [
@@ -26,7 +31,12 @@ export const STAGES = [
   'levelClear',
   'gameOver',
   'versus',
+  'onlineRival',
   'heat',
+  'online',
+  'join',
+  'roomInvite',
+  'roomReady',
 ] as const;
 
 /** A name from `STAGES`. */
@@ -36,6 +46,18 @@ export type StageName = (typeof STAGES)[number];
 export interface StageGate {
   debug: boolean;
   testMode: boolean;
+}
+
+/** A frozen host's lobby. The rival has already readied up in the two-player fixture. */
+function stagedRoom(withRival: boolean): ClientView {
+  const peers: LobbyPeer[] = [{ id: 1, you: true, host: true, player: true, pick: 'chill', ready: false, ping: 19 }];
+  if (withRival) peers.push({ id: 2, you: false, host: false, player: true, pick: 'fly', ready: true, ping: 42 });
+  return {
+    status: 'lobby',
+    reason: null,
+    session: null,
+    lobby: { you: 1, host: 1, peers, pace: 'classic', evenItOut: true, canStart: false },
+  };
 }
 
 /**
@@ -111,8 +133,12 @@ const VERSUS_RIVAL_BOARD = `
   PvY.pV.P`;
 const RIVAL_CLEARING_ROW = 10;
 
-/** Who sits where on a stage: the versus stage is you against the CPU. */
+/** A rival placement between lock records. */
+export const ONLINE_RIVAL_POSE: PairPose = { index: 12, col: 6, row: 3, orientation: 1 };
+
+/** Who sits where on a stage. */
 export function stagedSeats(stage: StageName): readonly SeatInfo[] {
+  if (stage === 'onlineRival') return onlineSeats(0);
   return stage === 'versus'
     ? [
         { name: 'you', kind: 'human' },
@@ -123,20 +149,33 @@ export function stagedSeats(stage: StageName): readonly SeatInfo[] {
 
 /**
  * The versus mock: game four of a first to 3 at 2 wins to 1, with three junk squares on their way
- * to seat 0 and the rival's board clearing a line as chain step 2.
+ * to seat 0. The CPU is mid-chain and the online rival has a falling pose between records.
  */
-function versusMatch(events: EventSink<GameEvent>): Match {
+function versusMatch(events: EventSink<GameEvent>, online: boolean): Match {
   const you: Playfield = { ...kitPlayfield(events), inbox: [{ colours: ['v', 'p', 'p'] }] };
   const rivalGrid = parseGrid(VERSUS_RIVAL_BOARD);
+  const base = basePlayfield(rivalGrid, events);
+  if (online) {
+    for (let index = 0; index <= base.pieceIndex; index++) base.next = drawPair(base.sequence);
+  }
   const rival: Playfield = {
-    ...basePlayfield(rivalGrid, events),
-    config: { seat: 1, level: 12, speed: 'high', pace: 'classic', boardSeed: 1, sequenceSeed: 1, junkSeed: 2 },
-    next: { a: 'y', b: 'y' },
+    ...base,
+    config: {
+      seat: 1,
+      level: 12,
+      speed: 'high',
+      pace: 'classic',
+      boardSeed: 1,
+      sequenceSeed: 1,
+      junkSeed: 2,
+      replica: online,
+    },
+    next: online ? base.next : { a: 'y', b: 'y' },
     score: 9800,
-    phase: 'clearing',
-    chain: 2,
-    clearing: [0, 1, 2, 3].map((col) => ({ col, row: RIVAL_CLEARING_ROW })),
-    phaseTimer: 9,
+    phase: online ? 'entering' : 'clearing',
+    chain: online ? 0 : 2,
+    clearing: online ? [] : [0, 1, 2, 3].map((col) => ({ col, row: RIVAL_CLEARING_ROW })),
+    phaseTimer: online ? 0 : 9,
   };
 
   const handicaps = [
@@ -157,9 +196,9 @@ function versusMatch(events: EventSink<GameEvent>): Match {
   };
 }
 
-/** The frozen match for a stage, emitting nothing: solo, or two seats for `versus`. */
+/** The frozen match for a stage, emitting nothing. */
 export function stagedMatch(stage: StageName, events: EventSink<GameEvent>): Match {
-  if (stage === 'versus') return versusMatch(events);
+  if (stage === 'versus' || stage === 'onlineRival') return versusMatch(events, stage === 'onlineRival');
   const seat =
     stage === 'clearing' ? clearingPlayfield(events) : stage === 'heat' ? heatPlayfield(events) : kitPlayfield(events);
   return {
@@ -263,6 +302,16 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
  */
 export function stagedPanel(stage: StageName, touch = false): { scene: 'menu' | 'play'; panel: Panel | null } {
   switch (stage) {
+    case 'online':
+      return { scene: 'menu', panel: onlineMenuPanel(null) };
+    case 'join': {
+      const entry = createCodeEntry();
+      editCodeEntry(entry, { text: 'KM' });
+      return { scene: 'menu', panel: joinPanel(entry, touch, null) };
+    }
+    case 'roomInvite':
+    case 'roomReady':
+      return { scene: 'menu', panel: roomPanel(stagedRoom(stage === 'roomReady'), 'KQMR', null) };
     case 'title':
       return { scene: 'menu', panel: titlePanel(touch) };
     case 'difficulty':

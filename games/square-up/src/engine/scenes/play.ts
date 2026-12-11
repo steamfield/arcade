@@ -7,6 +7,7 @@
  */
 import Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
+import { ONLINE_RIVAL_POSE } from '../capture-stages.ts';
 import { onlineBanner } from '../flow/online-step.ts';
 import { computeLayout, type Layout, type Viewport } from '../layout.ts';
 import { AwayStrip } from '../online/away-strip.ts';
@@ -70,6 +71,8 @@ export class PlayScene extends Phaser.Scene {
     if (live !== this.built) this.build();
     const match = displayedMatch(live, this.order);
     this.relayout(match);
+    const rivalPair =
+      this.rt.stage === 'onlineRival' ? ONLINE_RIVAL_POSE : (this.rt.online?.client?.view.session?.rivalPair ?? null);
     this.panelView?.show(this.rt.panel);
     this.awayStrip?.show(onlineBanner(this.rt.online));
     const tutorial = this.rt.panel?.id === 'tutorial';
@@ -81,12 +84,12 @@ export class PlayScene extends Phaser.Scene {
     this.trays?.onEvents(events);
     match.seats.forEach((pf, seat) => {
       if (!(this.mini && seat === 1)) this.boards[seat]?.onEvents(events);
-      this.boards[seat]?.sync(pf);
+      this.boards[seat]?.sync(pf, rivalPair);
       this.huds[seat]?.setStatsHidden(tutorial);
       this.huds[seat]?.sync(match);
     });
     this.trays?.sync(match);
-    this.versusHud?.sync(match);
+    this.versusHud?.sync(match, rivalPair);
   }
 
   private build(): void {
@@ -122,7 +125,11 @@ export class PlayScene extends Phaser.Scene {
     } else {
       this.huds = match.seats.map((_, seat) => new HudView(this, { seat, palette, reducedMotion }));
     }
-    this.panelView = new PanelView(this, { palette, reducedMotion, onPress: (index) => this.rt.press(index) });
+    this.panelView = new PanelView(this, {
+      palette,
+      reducedMotion,
+      onPress: (index, panel) => this.rt.press(index, panel),
+    });
     this.pauseButton = new PauseButton(this, { palette, onPress: () => this.rt.togglePause() });
     this.awayStrip = new AwayStrip(this, palette);
     this.built = match;

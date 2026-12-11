@@ -39,6 +39,11 @@ function refuse(pf: Playfield, result: ApplyResult): ApplyResult {
   return result;
 }
 
+/** The piece the replica's next lock record must carry, including the pair spawned at creation. */
+export function nextLockIndex(pf: Playfield): number {
+  return pf.active ? pf.pieceIndex - 1 : pf.pieceIndex;
+}
+
 /**
  * True when the record's piece and junk count follow on from what the replica has applied: the
  * next piece, no fewer batches than already landed, and the missing ones waiting in the inbox.
@@ -46,9 +51,8 @@ function refuse(pf: Playfield, result: ApplyResult): ApplyResult {
  */
 function followsOn(pf: Playfield, index: number, junkApplied: number): boolean {
   const preSpawned = pf.active !== null;
-  const nextIndex = preSpawned ? pf.pieceIndex - 1 : pf.pieceIndex;
   const missing = junkApplied - pf.junkApplied;
-  if (index !== nextIndex || missing < 0 || missing > pf.inbox.length) return false;
+  if (index !== nextLockIndex(pf) || missing < 0 || missing > pf.inbox.length) return false;
   return !preSpawned || missing === 0;
 }
 

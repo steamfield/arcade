@@ -99,8 +99,11 @@
       "includes": [
         "games/**/src/logic/**",
         "games/**/src/net/**",
-        "!games/**/src/net/transport/websocket.ts",
-        "templates/**/src/logic/**"
+        "templates/**/src/logic/**",
+        "packages/online/src/**",
+        "!packages/online/src/websocket.ts",
+        "!packages/online/src/browser.ts",
+        "!packages/online/src/*.test.ts"
       ],
       "plugins": ["./tools/biome/no-nondeterminism.grit"],
       "linter": {
@@ -116,7 +119,8 @@
                   "@dimforge/rapier3d-compat": "Physics engines belong in src/engine/. Logic gets results passed in.",
                   "@arcade/shell": "Logic may import only @arcade/core and zod.",
                   "@arcade/save": "Logic may import only @arcade/core and zod. Save types are in @arcade/core.",
-                  "@arcade/input": "Logic may import only @arcade/core and zod. Pass input state in as plain data."
+                  "@arcade/input": "Logic may import only @arcade/core and zod. Pass input state in as plain data.",
+                  "@arcade/online/browser": "Browser transports belong in src/engine/. Use @arcade/online in src/net/."
                 },
                 "patterns": [
                   {

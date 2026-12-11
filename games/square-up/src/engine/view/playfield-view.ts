@@ -2,7 +2,7 @@
  * Draws one playfield inside a board rectangle and animates it from that seat's events. A scene
  * makes one per seat, so a second board or a mini view is another instance.
  *
- * Every frame `sync` draws the board from the playfield alone, then layers visual-only motion on
+ * Every frame `sync` draws the board from the playfield and any rival pose, then layers visual-only motion on
  * top: the falling pair glides, locked pairs squash, squares that fall slide and junk drops in
  * (both from `CellMotion`), and a topped-out stack greys. A frame that covers more than a couple of
  * logic ticks, as every capture does, snaps everything to the playfield instead. Settled squares
@@ -13,10 +13,12 @@ import type Phaser from 'phaser';
 import type { ClearedCell, GameEvent } from '../../logic/events.ts';
 import type { Playfield } from '../../logic/playfield.ts';
 import { type Cell, COLS, type Colour, type Link, type Placement, ROWS } from '../../logic/types.ts';
+import type { PairPose } from '../../net/pose.ts';
 import type { BoardRect } from '../layout.ts';
 import { CellMotion, HARD_SQUASH_DEPTH, SQUASH_DEPTH, TICK_MS } from './cell-motion.ts';
 import { BoardFx, FX_DEPTH } from './fx.ts';
 import type { Palette } from './palette.ts';
+import { rivalPairCells } from './rival-pair.ts';
 import {
   CLEARING_SQUARE_KEY,
   CLEARING_TRIANGLE_KEY,
@@ -155,8 +157,8 @@ export class PlayfieldView {
     this.frame.clear().lineStyle(frame, palette.ink).strokeRect(0, 0, width, height);
   }
 
-  /** Redraws from the playfield. Call once per rendered frame. */
-  sync(pf: Playfield): void {
+  /** Redraws from the playfield and the latest pose for a replica. Call once per rendered frame. */
+  sync(pf: Playfield, rivalPair: PairPose | null = null): void {
     const now = this.scene.time.now;
     const deltaMs = Math.min(100, Math.max(0, now - this.lastNow));
     this.lastNow = now;
@@ -168,7 +170,7 @@ export class PlayfieldView {
     this.motion.diff(pf.grid, pf.tick, now);
     this.squashLockedPair(now);
     this.drawCells(pf, now);
-    this.drawPair(pf, now, caughtUp);
+    this.drawPair(pf, now, caughtUp, rivalPair);
     if (!this.options.mini) this.showCallout(pf);
     this.fx.update(deltaMs);
     const shake = this.fx.shakeOffset();
@@ -323,8 +325,20 @@ export class PlayfieldView {
   }
 
   /** Draws the pair in play gliding toward its cells, its lagging shadow, and its ghost. */
-  private drawPair(pf: Playfield, now: number, caughtUp: boolean): void {
+  private drawPair(pf: Playfield, now: number, caughtUp: boolean, rivalPair: PairPose | null): void {
     for (let i = 2 * CELLS; i < this.images.length; i++) this.images[i]?.setVisible(false);
+    if (pf.config.replica) {
+      if (!rivalPair) return;
+      const cells = rivalPairCells(pf, rivalPair);
+      for (let i = 0; i < this.halves.length; i++) {
+        const half = this.halves[i];
+        const cell = cells[i];
+        if (!half || !cell) continue;
+        this.glide(half, cell.col, cell.row, now, true);
+        this.drawHalf(i, half, cell.colour, cell.link);
+      }
+      return;
+    }
     const active = pf.phase === 'falling' ? pf.active : null;
     if (!active) return;
     const { placement, colours } = active;

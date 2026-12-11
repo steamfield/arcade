@@ -7,7 +7,7 @@
   "engine": "three",
   "inputs": ["keyboard", "touch"],
   "orientation": "landscape",
-  "status": "published",
+  "status": "draft",
   "cover": "cover.png",
   "attract": "attract.mp4"
 }

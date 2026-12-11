@@ -2,7 +2,7 @@
  * The notices the online screens and the title show, with at most `NOTICE_MAX_CHARS` per line
  * so they fit clear of the touch zones. Every notice the flow sets comes from here.
  */
-import type { CloseReason } from '../../net/transport/types.ts';
+import type { CloseReason } from '@arcade/online';
 
 /** The longest notice, in characters of the text face: one line, clear of the touch zones. */
 export const NOTICE_MAX_CHARS = 40;

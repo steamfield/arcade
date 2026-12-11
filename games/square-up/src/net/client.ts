@@ -6,6 +6,7 @@
  * can wait for one.
  */
 import { RelayedSchema, type RoomMessage, RoomMessageSchema } from '@arcade/api/protocol';
+import type { ConnectionEvent } from '@arcade/online';
 import { z } from 'zod';
 import type {
   ClientCloseReason,
@@ -25,7 +26,6 @@ import {
 } from './lobby-messages.ts';
 import { preview } from './preview.ts';
 import { checkStart, startInfoOf } from './start-check.ts';
-import type { ConnectionEvent } from './transport/types.ts';
 
 /** How far a ping must move, in ms, before the room is told: each lobby message wakes the room. */
 const PING_RESEND_MS = 8;

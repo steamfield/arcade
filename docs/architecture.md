@@ -204,9 +204,11 @@ Changes under `packages/` affect every game, so they go in their own PR. That PR
 
 ## Shared packages
 
-Each package has one `index.ts` entry, and nothing imports a package's internals.
+Packages expose public entry points through their workspace exports.
 
 `@arcade/core` is pure TypeScript with no DOM: `createLogger`, a typed event log, `createRng(seed)` and a fixed-step accumulator. Both `logic/` and the shell use it.
+
+`@arcade/online` supplies the connection interface, in-memory room, room links and code-entry model to Rush Racers and Square Up. Its `/browser` entry handles WebSocket and room creation, link sharing and address bar updates. Each game owns its lobby, client, session and codec.
 
 `@arcade/save` stores versioned save data per game. It assumes agent-written migrations will sometimes be wrong. Losing a save to a bad deploy is the likeliest way players lose progress, so the API makes that hard:
 

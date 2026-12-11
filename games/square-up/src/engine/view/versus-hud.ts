@@ -7,12 +7,14 @@
 import type Phaser from 'phaser';
 import type { Match } from '../../logic/match.ts';
 import type { Colour, Speed } from '../../logic/types.ts';
+import type { PairPose } from '../../net/pose.ts';
 import type { Layout, Rect } from '../layout.ts';
 import type { SeatInfo } from '../seats.ts';
 import { drawPairChip, fitWidth } from './hud-pieces.ts';
 import { bakeSprinklePanel, drawCard } from './kit-shapes.ts';
 import type { Palette } from './palette.ts';
 import { labelStyle, popStyle } from './pop-text.ts';
+import { nextChipColours } from './rival-pair.ts';
 import { drawKeyLegends } from './versus-legend.ts';
 
 /** How the versus HUD is set up. */
@@ -101,7 +103,7 @@ export class VersusHud {
   }
 
   /** Shows the names, levels, pairs, triangle counts and score. Call once per rendered frame. */
-  sync(match: Match): void {
+  sync(match: Match, rivalPair: PairPose | null): void {
     const current = this.current;
     if (!current?.versus) return;
     for (let index = 0; index < this.seen.length; index++) {
@@ -122,7 +124,8 @@ export class VersusHud {
         seen.triangles = playfield.trianglesLeft;
         this.counts[index]?.setText(String(playfield.trianglesLeft));
       }
-      this.drawPair(index, playfield.next.a, playfield.next.b);
+      const next = nextChipColours(playfield, rivalPair);
+      this.drawPair(index, next.a, next.b);
     }
     this.showScore(match);
     this.showSticker(match.config.winsNeeded);

@@ -3,14 +3,8 @@
  * seed. `page-ports.ts` builds the real ones; tests build them over `createMemoryRoom`. The flow
  * reaches the network only through these.
  */
-import type { RoomConnection } from '../../net/transport/types.ts';
-import type { CreateRoomResult } from '../../net/transport/websocket.ts';
-
-/**
- * How sharing a room's link went: put on the clipboard, handed to the system share sheet, the
- * share sheet closed without sharing, or the browser refused.
- */
-export type LinkShared = 'copied' | 'shared' | 'dismissed' | 'failed';
+import type { RoomConnection } from '@arcade/online';
+import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 
 /** The page's side of online play. */
 export interface OnlinePorts {
@@ -20,6 +14,10 @@ export interface OnlinePorts {
   createRoom(): Promise<CreateRoomResult>;
   /** Shares room `code`'s link: the share sheet on a touch screen that has one, else the clipboard. */
   shareLink(code: string): Promise<LinkShared>;
+  /** Whether the touch share sheet can take this room's invite link. */
+  canShareLink(code: string): boolean;
+  /** Replaces the room code in the address bar, or removes it when leaving. */
+  setRoomInUrl(code: string | null): void;
   /** A seed for a match this browser starts as host. */
   seed(): number;
 }
@@ -32,5 +30,7 @@ export const OFFLINE_PORTS: OnlinePorts = {
   },
   createRoom: async () => ({ ok: false, reason: 'unavailable' }),
   shareLink: async () => 'failed',
+  canShareLink: () => false,
+  setRoomInUrl() {},
   seed: () => 0,
 };

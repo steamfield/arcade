@@ -9,7 +9,7 @@ import type { Best, SaveData, Settings } from '../logic/save.ts';
 import type { TutorialStep } from '../logic/tutorial.ts';
 import type { VersusKind } from './flow/versus-setup.ts';
 
-/** Which panel this is; a scene picks its layout from it. `online` and `room` are versus online's. */
+/** Which panel this is; a scene picks its layout from it. */
 export type PanelId =
   | 'title'
   | 'difficulty'
@@ -22,6 +22,7 @@ export type PanelId =
   | 'gameResult'
   | 'matchOver'
   | 'online'
+  | 'join'
   | 'room';
 
 /** One selectable row. */
@@ -47,8 +48,10 @@ export interface Panel {
   title: string;
   stats: PanelStat[];
   items: PanelItem[];
-  /** Index of the selected item. */
+  /** Index of the selected item, or -1 when the code tiles have focus. */
   cursor: number;
+  /** Room-code letters, with empty cells for unfilled tiles and null selection for read-only codes. */
+  codeTiles?: { cells: readonly string[]; selected: number | null };
   /** A short stamp on the sticker's corner, such as "new best". */
   note?: string;
   /** A plain sentence over the items, such as why online play ended or that a link was copied. */

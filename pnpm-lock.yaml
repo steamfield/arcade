@@ -278,6 +278,9 @@ importers:
       '@arcade/input':
         specifier: workspace:*
         version: link:../../packages/input
+      '@arcade/online':
+        specifier: workspace:*
+        version: link:../../packages/online
       '@arcade/save':
         specifier: workspace:*
         version: link:../../packages/save
@@ -376,6 +379,9 @@ importers:
       '@arcade/input':
         specifier: workspace:*
         version: link:../../packages/input
+      '@arcade/online':
+        specifier: workspace:*
+        version: link:../../packages/online
       '@arcade/save':
         specifier: workspace:*
         version: link:../../packages/save
@@ -466,6 +472,22 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2))
+
+  packages/online:
+    dependencies:
+      '@arcade/api':
+        specifier: workspace:*
+        version: link:../../apps/api
+    devDependencies:
+      '@arcade/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       vitest:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2))

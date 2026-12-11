@@ -7,6 +7,7 @@ import { gridToAscii } from '../logic/grid.ts';
 import { hashPlayfield } from '../logic/hash.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import type { OnlineState } from './flow/online-state.ts';
+import type { Panel } from './panels.ts';
 import type { Runtime } from './runtime.ts';
 
 function seatSummary(pf: Playfield, name: string | undefined) {
@@ -28,14 +29,22 @@ function localSeat(rt: Runtime): number {
   );
 }
 
-/** Versus online as scenarios read it: the client's status, the room, its players and the session's view. */
-function onlineSummary(online: OnlineState) {
+/** Versus online as scenarios read it: room, players, session view (with the rival's pose) and join entry. */
+function onlineSummary(online: OnlineState, panel: Panel | null) {
   const view = online.client?.view;
+  const tiles = panel?.id === 'join' ? panel.codeTiles : undefined;
   return {
     status: view?.status ?? 'menu',
     reason: view?.reason ?? null,
     code: online.code,
     message: online.message,
+    join:
+      tiles && panel
+        ? {
+            code: tiles.cells.join(''),
+            focus: tiles.selected === null ? { item: panel.items[panel.cursor]?.id } : { tile: tiles.selected },
+          }
+        : null,
     canStart: view?.lobby.canStart ?? false,
     peers: (view?.lobby.peers ?? []).map(({ id, you, host, pick, ready, ping }) => ({
       id,
@@ -63,7 +72,7 @@ export function debugSummary(rt: Runtime, saveStatus: string): Record<string, un
     title: panel?.title ?? null,
     message: panel?.message ?? null,
     selected: panel?.items[panel.cursor]?.id ?? null,
-    ...(rt.online ? { online: onlineSummary(rt.online) } : {}),
+    ...(rt.online ? { online: onlineSummary(rt.online, panel) } : {}),
     ...(match
       ? {
           mode: modeOf(rt),

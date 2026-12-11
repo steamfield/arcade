@@ -2,13 +2,15 @@
  * Every sentence online play shows: on the online and room panels while something is on its way,
  * and on the title after online play ended. Lower case, like every label, and one short line.
  */
+
+import type { LinkShared } from '@arcade/online/browser';
 import type { ClientCloseReason } from '../../net/contracts.ts';
-import type { LinkShared } from './ports.ts';
 
 export const NOTICES = {
   creating: 'creating a room...',
   unavailable: 'rooms are unavailable right now',
   quota: 'online play is full for today',
+  wrongRoomVersion: 'that code is for another game or version',
   outOfSync: 'the boards went out of sync',
   rivalLeft: 'your rival left',
   rivalAway: "rival's tab is hidden",
@@ -33,8 +35,8 @@ export function closedNotice(reason: ClientCloseReason | null): string | null {
 
 /** The room panel's sentence for each way sharing a link can go; closing the share sheet says nothing. */
 export const LINK_NOTICES: Readonly<Record<LinkShared, string | null>> = {
-  copied: 'link copied',
+  copied: 'link copied: paste it to your friend',
   shared: 'link shared',
   dismissed: null,
-  failed: 'could not copy the link',
+  failed: 'could not copy: read them the code',
 };

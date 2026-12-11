@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { FinishRecord, MoveRecord } from '../logic/types.ts';
-import { decodeFrame, encodeFinish, encodeLock, encodeWatermark, encodeYield, type Frame } from './codec.ts';
+import {
+  decodeFrame,
+  encodeFinish,
+  encodeLock,
+  encodePose,
+  encodeWatermark,
+  encodeYield,
+  type Frame,
+} from './codec.ts';
 
 const MAX_U16 = 0xffff;
 const MAX_U32 = 0xffffffff;
@@ -28,6 +36,14 @@ describe('binary frames', () => {
     expect(decodeFrame(encodeFinish(record))).toEqual({ kind: 'finish', record } satisfies Frame);
   });
 
+  it.each(LOCKS)('round-trips a five-byte pose with the same placement as a lock: %o', (record) => {
+    const { index, col, row, orientation } = record;
+    const pose = { index, col, row, orientation };
+    const bytes = encodePose(pose);
+    expect([...bytes]).toEqual([5, ...encodeLock(record).subarray(1, 5)]);
+    expect(decodeFrame(bytes)).toEqual({ kind: 'pose', pose });
+  });
+
   it.each([0, 1, MAX_U32])('round-trips a yield and a watermark at tick %d', (tick) => {
     expect(decodeFrame(encodeYield(tick))).toEqual({ kind: 'yield', tick });
     expect(decodeFrame(encodeWatermark(tick))).toEqual({ kind: 'watermark', tick });
@@ -50,6 +66,7 @@ describe('binary frames', () => {
 
 describe('decoding a frame this build does not understand', () => {
   const lock = encodeLock(LOCKS[1] as MoveRecord);
+  const pose = encodePose({ index: 0, col: 3, row: 0, orientation: 0 });
   const cases: [string, Uint8Array][] = [
     ['an empty frame', new Uint8Array(0)],
     ['an unknown tag', Uint8Array.from([9, 0, 0, 0, 0])],
@@ -59,6 +76,9 @@ describe('decoding a frame this build does not understand', () => {
     ['a watermark one byte long', Uint8Array.from([...encodeWatermark(1), 0])],
     ['a finish with an unknown outcome', Uint8Array.from(encodeFinish(FINISHES[0] as FinishRecord)).fill(7, 1, 2)],
     ['a lock with reserved placement bits set', Uint8Array.from(lock).fill(0xff, 3, 5)],
+    ['a pose one byte short', pose.subarray(0, 4)],
+    ['a pose one byte long', Uint8Array.from([...pose, 0])],
+    ['a pose with reserved placement bits set', Uint8Array.from(pose).fill(0x02, 4)],
   ];
 
   it.each(cases)('returns null for %s', (_name, bytes) => {

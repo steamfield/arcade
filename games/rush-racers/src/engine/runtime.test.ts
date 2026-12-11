@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { configureLogging, EventLog, type LogEntry } from '@arcade/core';
+import { createMemoryRoom, type MemoryRoom } from '@arcade/online';
 import type { SaveResult, SaveStore } from '@arcade/save';
 import { createSaveStore } from '@arcade/save';
 import type { GameContext } from '@arcade/shell';
@@ -16,7 +17,6 @@ import type { TickInput, World } from '../logic/types.ts';
 import { createClient, type OnlineClient } from '../net/client.ts';
 import { IDLE_INPUT } from '../net/codec.ts';
 import { createOnlineWorld } from '../net/race-world.ts';
-import { createMemoryRoom, type MemoryRoom } from '../net/transport/memory.ts';
 import { RACE_TRACKS } from './audio/songs/index.ts';
 import { type Action, input } from './input.ts';
 import type { OnlinePorts } from './online/flow.ts';
@@ -127,6 +127,7 @@ function roomPorts(room: MemoryRoom): OnlinePorts {
     connect: () => room.connect(),
     createRoom: () => Promise.resolve({ ok: true, code: ROOM_CODE }),
     shareLink: () => Promise.resolve('copied'),
+    setRoomInUrl: () => {},
     seed: () => 7,
     kickAfterMs: null,
   };
