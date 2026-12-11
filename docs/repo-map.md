@@ -265,3 +265,8 @@ The 3D template (`templates/three-3d/`) has the same files with these difference
 | `templates/three-3d/scenarios/restore-save.ts` | Scenario: start from a save fixture. |
 
 Games in `games/` follow the same layout. Their own `DESIGN.md` is the map for anything game-specific; Rush Racers also has a `MAP.md` of its folders.
+
+| Path | What it is |
+| --- | --- |
+| `games/square-up/src/net/pose.ts`, `games/square-up/src/net/pose.test.ts` | Falling-pair pose and its send throttle, with timing tests. |
+| `games/square-up/src/engine/view/rival-pair.ts`, `games/square-up/src/engine/view/rival-pair.test.ts` | The rival pose's visible cells and sequence colours, with rendering-input tests. |

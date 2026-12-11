@@ -45,6 +45,7 @@ function fakeSession(start: StartInfo, localSeat: OnlineSeat, port: SessionPort)
     result: null,
     winner: null,
     opponentAway: false,
+    rivalPair: null,
     nextReady: [false, false],
     wantsKick: false,
     desyncReason: null,

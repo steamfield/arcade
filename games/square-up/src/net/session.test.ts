@@ -7,7 +7,7 @@ import { parseGrid } from '../logic/grid.ts';
 import { hashPlayfield } from '../logic/hash.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { type Intent, NO_INTENT, ROWS } from '../logic/types.ts';
-import { decodeFrame, type Frame } from './codec.ts';
+import { decodeFrame, encodePose, type Frame } from './codec.ts';
 import type { GameResult, OnlineSeat, OnlineSession, SessionView, StartInfo } from './contracts.ts';
 import { createSession } from './session.ts';
 
@@ -40,6 +40,7 @@ interface Options {
   latency?: [number, number];
   /** Rewrites a frame from the given seat before delivery. */
   tamper?: (from: OnlineSeat, bytes: Uint8Array) => Uint8Array;
+  dropPoses?: boolean;
   /** Called after each frame is handed to a side. */
   delivered?: (to: Side, bytes: Uint8Array) => void;
 }
@@ -78,6 +79,7 @@ function createPair(options: Options = {}) {
       if (to.gone) continue;
       if (message instanceof Uint8Array) {
         const bytes = options.tamper ? options.tamper(from, message.slice()) : message.slice();
+        if (options.dropPoses && decodeFrame(bytes)?.kind === 'pose') continue;
         to.session.receiveBinary(bytes);
         options.delivered?.(to, bytes);
       } else {
@@ -173,6 +175,155 @@ function junkLandings(side: Side, seat: OnlineSeat): { columns: number[]; piece:
 
 const framesOf = (side: Side): Frame[] =>
   side.sent.flatMap(({ message }) => (message instanceof Uint8Array ? [decodeFrame(message) as Frame] : []));
+
+describe('the rival falling pair', () => {
+  it('shows steering before a lock, then clears the pose when the lock applies', () => {
+    const pair = createPair();
+    const [a, b] = pair.sides;
+    setBoard(pair, 0, 'V.......');
+    const replica = board(b, 0);
+    const replicaHash = hashPlayfield(replica);
+    a.pilot = () => ({
+      ...NO_INTENT,
+      left: pair.now() === 1,
+      rotateCcw: pair.now() === 2,
+      down: pair.now() >= 3,
+      hardDrop: pair.now() === 7,
+    });
+
+    pair.run(2);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 2, row: 0, orientation: 0 });
+    pair.run(4);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 2, row: 2, orientation: 1 });
+    expect(replica.active?.placement).toEqual({ col: 3, row: 0, orientation: 0 });
+    expect(hashPlayfield(replica)).toBe(replicaHash);
+    expect(settledRecords(b, 0)).toEqual([]);
+
+    pair.run(2);
+    expect(b.session.view.rivalPair).toBeNull();
+    expect(replica).toMatchObject({ active: null, phase: 'entering', piecesLocked: 1 });
+    expect(framesOf(a).filter(({ kind }) => kind === 'pose')).toEqual([
+      { kind: 'pose', pose: { index: 0, col: 2, row: 0, orientation: 0 } },
+      { kind: 'pose', pose: { index: 0, col: 2, row: 2, orientation: 1 } },
+    ]);
+
+    pair.runUntil(() => b.session.view.rivalPair?.index === 1, 20);
+    expect(b.session.view.rivalPair).toEqual({ index: 1, col: 3, row: 0, orientation: 0 });
+    expect(replica).toMatchObject({ active: null, phase: 'entering', piecesLocked: 1 });
+  });
+
+  it('ignores already-locked and early poses without replacing the current pose', () => {
+    const pair = createPair();
+    const [a, b] = pair.sides;
+    setBoard(pair, 0, 'V.......');
+    a.pilot = dropAt(pair, 4);
+    pair.runUntil(() => b.session.view.rivalPair?.index === 1, 20);
+    const current = { ...b.session.view };
+    b.session.receiveBinary(encodePose({ index: 0, col: 1, row: 3, orientation: 1 }));
+    expect(b.session.view).toEqual(current);
+    b.session.receiveBinary(encodePose({ index: 3, col: 6, row: 5, orientation: 2 }));
+    expect(b.session.view).toEqual(current);
+  });
+
+  it('keeps a pose that crosses the wall and overlaps a filled cell', () => {
+    const pair = createPair();
+    const [, b] = pair.sides;
+    setBoard(pair, 0, '.......V');
+    const pose = { index: 0, col: 7, row: 15, orientation: 0 } as const;
+    b.session.receiveBinary(encodePose(pose));
+    expect(b.session.view).toMatchObject({ status: 'playing', rivalPair: pose });
+  });
+
+  it.each([
+    ['a short pose', new Uint8Array([5, 0, 0, 0])],
+    ['a pose with reserved bits', new Uint8Array([5, 0, 0, 0, 2])],
+  ])('desyncs on %s, clears the view and ignores later poses', (_label, bytes) => {
+    const pair = createPair();
+    const [, b] = pair.sides;
+    pair.run(2);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 3, row: 0, orientation: 0 });
+    b.session.receiveBinary(bytes);
+    expect(b.session.view).toMatchObject({ status: 'desync', desyncReason: 'frame', rivalPair: null });
+    b.session.receiveBinary(encodePose({ index: 0, col: 2, row: 0, orientation: 1 }));
+    expect(b.session.view).toMatchObject({ status: 'desync', desyncReason: 'frame', rivalPair: null });
+  });
+
+  it('clears the pose when the rival leaves and ignores later poses', () => {
+    const pair = createPair();
+    const [, b] = pair.sides;
+    pair.run(2);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 3, row: 0, orientation: 0 });
+    b.session.opponentLeft();
+    expect(b.session.view).toMatchObject({ status: 'over', rivalPair: null, result: { winner: 1, reason: 'left' } });
+    b.session.receiveBinary(encodePose({ index: 0, col: 2, row: 0, orientation: 1 }));
+    expect(b.session.view).toMatchObject({ status: 'over', rivalPair: null, result: { winner: 1, reason: 'left' } });
+  });
+
+  it('clears the pose on a finish, keeps it clear between games and starts the next game fresh', () => {
+    const pair = createPair({ latency: [2, 2] });
+    const [a, b] = pair.sides;
+    setBoard(pair, 0, SPAWN_BLOCKED);
+    a.pilot = dropAt(pair, 3);
+    pair.runUntil(() => board(b, 0).piecesLocked === 1, 15);
+    const pose = { index: 1, col: 0, row: 0, orientation: 0 } as const;
+    b.session.receiveBinary(encodePose(pose));
+    expect(b.session.view.rivalPair).toEqual(pose);
+    pair.runUntil(() => bothBetween(pair), 30);
+    expect(views(pair, 'status', 'rivalPair')).toEqual([
+      ['between', null],
+      ['between', null],
+    ]);
+    b.session.receiveBinary(encodePose(pose));
+    expect(b.session.view.rivalPair).toBeNull();
+
+    for (const side of pair.sides) side.session.readyForNext();
+    pair.run(2);
+    expect(views(pair, 'status', 'game', 'rivalPair')).toEqual([
+      ['playing', 1, null],
+      ['playing', 1, null],
+    ]);
+    pair.run(2);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 3, row: 0, orientation: 0 });
+  });
+
+  it('leaves the replica hashes and game result the same if poses are dropped', () => {
+    const play = (dropPoses: boolean) => {
+      const pair = createPair({ latency: [12, 7], dropPoses });
+      pair.sides[0].pilot = botPilot(2, 1);
+      pair.sides[1].pilot = botPilot(1, 2);
+      pair.runUntil(() => bothBetween(pair));
+      return pair.sides.map((side) => ({
+        result: side.session.view.result,
+        hash: hashPlayfield(board(side, side.seat === 0 ? 1 : 0)),
+      }));
+    };
+    expect(play(false)).toEqual(play(true));
+  });
+
+  it('sends at most 150 poses per player across 600 ticks of constant steering', () => {
+    const pair = createPair();
+    for (const side of pair.sides) {
+      side.pilot = () => ({
+        ...NO_INTENT,
+        left: pair.now() % 6 < 3,
+        right: pair.now() % 6 >= 3,
+        rotateCw: pair.now() % 3 === 0,
+      });
+    }
+    pair.run(600);
+    for (const side of pair.sides) {
+      expect(side.session.view.status).toBe('playing');
+      const ticks = side.sent.flatMap(({ message, tick }) =>
+        message instanceof Uint8Array && decodeFrame(message)?.kind === 'pose' ? [tick] : [],
+      );
+      expect(ticks.length).toBeGreaterThan(100);
+      expect(ticks.length).toBeLessThanOrEqual(150);
+      ticks.slice(1).forEach((tick, i) => {
+        expect(tick - (ticks[i] ?? 0)).toBeGreaterThanOrEqual(4);
+      });
+    }
+  });
+});
 
 describe('an online match between two sessions', () => {
   it("keeps each replica's hash equal to the sender's board after every delivered lock", () => {
@@ -429,9 +580,10 @@ describe('when something goes wrong', () => {
 
   it('claims the game as silent after 480 ticks with no frame from the opponent', () => {
     const pair = createPair({ latency: [5, 5] });
-    pair.run(130); // seat 1's first watermark, at its tick 120, has arrived
+    pair.run(6); // Seat 1's spawn pose, sent on tick 1, has arrived.
+    expect(pair.sides[0].session.view.rivalPair).toEqual({ index: 0, col: 3, row: 0, orientation: 0 });
     pair.sides[1].paused = true;
-    const lastHeard = 125;
+    const lastHeard = pair.now();
     pair.runUntil(() => pair.sides[0].session.view.status !== 'playing');
     expect(pair.now() - lastHeard + 1).toBe(480);
     pair.run(12);
@@ -551,7 +703,7 @@ describe('frames on the wire', () => {
   /** A bot game at a fixed seed, returning both sides' sends with the tick they went out. */
   function playedFrames(): Side['sent'][] {
     const pair = createPair({ latency: [8, 13], seed: 99 });
-    // Seat 1 waits 400 ticks before playing, so both sides go quiet long enough for watermarks.
+    // Seat 1 waits 400 ticks before steering, so it sends only gravity-driven poses at first.
     const late = botPilot(1, 6);
     pair.sides[0].pilot = botPilot(1, 5);
     pair.sides[1].pilot = (side) => (pair.now() > 400 ? late(side) : NO_INTENT);
@@ -560,19 +712,29 @@ describe('frames on the wire', () => {
   }
 
   it('sends a watermark only after 120 ticks with no other frame, and never goes longer silent', () => {
-    const [, idleFirst] = playedFrames();
-    for (const sent of playedFrames()) {
-      const frames = sent.filter(({ message }) => message instanceof Uint8Array);
-      let last = 0;
-      for (const { tick, message } of frames) {
-        const kind = decodeFrame(message as Uint8Array)?.kind;
-        if (kind === 'watermark') expect(tick - last).toBe(120);
-        else expect(tick - last).toBeLessThanOrEqual(120);
-        last = tick;
-      }
-    }
-    const watermarks = (idleFirst ?? []).filter(({ message }) => message instanceof Uint8Array && message[0] === 4);
-    expect(watermarks.slice(0, 2).map(({ tick }) => tick)).toEqual([120, 240]);
+    const pair = createPair();
+    const [a, b] = pair.sides;
+    b.gone = true;
+    pair.runUntil(() => a.session.view.status === 'deciding', 500);
+    const frozenAt = board(a, 0).tick;
+    a.pilot = () => ({ ...NO_INTENT, left: true, rotateCw: true, down: true });
+    pair.run(240);
+    const frames = a.sent.flatMap(({ tick, message }) => {
+      const frame = message instanceof Uint8Array ? decodeFrame(message) : null;
+      return frame ? [{ tick, frame }] : [];
+    });
+    const lastPose = frames.findLast(({ frame }) => frame.kind === 'pose');
+    if (!lastPose) throw new Error('expected a pose before the board froze');
+    expect(frames.filter(({ tick }) => tick > frozenAt)).toEqual([
+      { tick: lastPose.tick + 120, frame: { kind: 'watermark', tick: lastPose.tick + 120 } },
+      { tick: lastPose.tick + 240, frame: { kind: 'watermark', tick: lastPose.tick + 240 } },
+    ]);
+    expect(board(a, 0).tick).toBe(frozenAt);
+    frames.slice(1).forEach(({ tick, frame }, i) => {
+      const gap = tick - (frames[i]?.tick ?? 0);
+      if (frame.kind === 'watermark') expect(gap).toBe(120);
+      else expect(gap).toBeLessThanOrEqual(120);
+    });
   });
 
   it('sends the same frames byte for byte from the same seed and inputs', () => {

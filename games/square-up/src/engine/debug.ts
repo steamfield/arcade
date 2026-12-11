@@ -28,7 +28,7 @@ function localSeat(rt: Runtime): number {
   );
 }
 
-/** Versus online as scenarios read it: the client's status, the room, its players and the session's view. */
+/** Versus online as scenarios read it: room, players and session view including the rival's pose. */
 function onlineSummary(online: OnlineState) {
   const view = online.client?.view;
   return {
