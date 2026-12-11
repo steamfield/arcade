@@ -6,6 +6,7 @@
  * Add a name to `STAGES` and a case to `stagedMatch` for each moment worth reviewing.
  */
 import { createRng, type EventSink, type Logger } from '@arcade/core';
+import { createCodeEntry, editCodeEntry } from '@arcade/online';
 import { drawPair } from '../logic/active.ts';
 import type { GameEvent } from '../logic/events.ts';
 import { linkCells, parseGrid } from '../logic/grid.ts';
@@ -13,7 +14,9 @@ import type { Match } from '../logic/match.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { findLines } from '../logic/resolve.ts';
 import { type CellPos, COLS, type Colour, type Grid } from '../logic/types.ts';
+import type { ClientView, LobbyPeer } from '../net/contracts.ts';
 import type { PairPose } from '../net/pose.ts';
+import { joinPanel, onlineMenuPanel, roomPanel } from './flow/online-panels.ts';
 import { type Panel, titlePanel } from './panels.ts';
 import { onlineSeats, type SeatInfo, SOLO_SEATS } from './seats.ts';
 
@@ -30,6 +33,10 @@ export const STAGES = [
   'versus',
   'onlineRival',
   'heat',
+  'online',
+  'join',
+  'roomInvite',
+  'roomReady',
 ] as const;
 
 /** A name from `STAGES`. */
@@ -39,6 +46,18 @@ export type StageName = (typeof STAGES)[number];
 export interface StageGate {
   debug: boolean;
   testMode: boolean;
+}
+
+/** A frozen host's lobby. The rival has already readied up in the two-player fixture. */
+function stagedRoom(withRival: boolean): ClientView {
+  const peers: LobbyPeer[] = [{ id: 1, you: true, host: true, player: true, pick: 'chill', ready: false, ping: 19 }];
+  if (withRival) peers.push({ id: 2, you: false, host: false, player: true, pick: 'fly', ready: true, ping: 42 });
+  return {
+    status: 'lobby',
+    reason: null,
+    session: null,
+    lobby: { you: 1, host: 1, peers, pace: 'classic', evenItOut: true, canStart: false },
+  };
 }
 
 /**
@@ -283,6 +302,16 @@ function basePlayfield(grid: Grid, events: EventSink<GameEvent>): Playfield {
  */
 export function stagedPanel(stage: StageName, touch = false): { scene: 'menu' | 'play'; panel: Panel | null } {
   switch (stage) {
+    case 'online':
+      return { scene: 'menu', panel: onlineMenuPanel(null) };
+    case 'join': {
+      const entry = createCodeEntry();
+      editCodeEntry(entry, { text: 'KM' });
+      return { scene: 'menu', panel: joinPanel(entry, touch, null) };
+    }
+    case 'roomInvite':
+    case 'roomReady':
+      return { scene: 'menu', panel: roomPanel(stagedRoom(stage === 'roomReady'), 'KQMR', null) };
     case 'title':
       return { scene: 'menu', panel: titlePanel(touch) };
     case 'difficulty':

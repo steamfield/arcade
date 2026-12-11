@@ -11,13 +11,16 @@ import { drawSprinklePanel } from './kit-shapes.ts';
 import { css, cssAlpha, type Palette } from './palette.ts';
 import {
   areaFor,
+  CODE_TILE_BLOCK,
+  codeTileRects,
   contentKey,
   ITEM_GAP,
   ITEM_SHADOW,
+  isLobbyPanel,
   itemHeightAt,
   MENU_ITEM_PX,
-  MESSAGE_BLOCK,
   MESSAGE_PX,
+  messageBlock,
   OVERLAY_ITEM_PX,
   PAD,
   type PanelMode,
@@ -49,6 +52,13 @@ type Container = Phaser.GameObjects.Container;
 type Graphics = Phaser.GameObjects.Graphics;
 type Text = Phaser.GameObjects.Text;
 
+interface TileView {
+  box: Container;
+  face: Phaser.GameObjects.Rectangle;
+  x: number;
+  y: number;
+}
+
 /** One drawn item: its sliding box, its face and where its box rests unselected. */
 interface ItemView {
   box: Container;
@@ -64,6 +74,7 @@ const PANEL_DEPTH = 23;
 const STAT_NUMBER_PX = 28;
 const STAT_LABEL_PX = 13;
 const HINT_PX = 12;
+const MIN_LABEL_PX = 13;
 const HINT_ALPHA = 0.6;
 const NUDGE = 3;
 const STICKER_SHADOW = 8;
@@ -99,12 +110,14 @@ export class PanelView {
   private readonly backing: Graphics;
   private root: Container | null = null;
   private items: ItemView[] = [];
+  private tiles: TileView[] = [];
   private tweens: Phaser.Tweens.Tween[] = [];
   /** The cursor's hop, kept apart from `tweens` so each move replaces it rather than adding one. */
   private hop: Phaser.Tweens.Tween | null = null;
   private panel: Panel | null = null;
   private key = '';
   private cursor = -1;
+  private tileCursor: number | null = null;
   private current: { layout: Layout; mode: PanelMode } | null = null;
   private header: Rect | null = null;
   /** The unit the current sticker was built at (shrunk when the panel had to fit). */
@@ -138,7 +151,11 @@ export class PanelView {
     this.panel = panel;
     this.key = key;
     if (changed) this.build(!sameSteadyPanel);
-    else if (panel.cursor !== this.cursor) this.select(panel.cursor, true);
+    else {
+      if (panel.cursor !== this.cursor) this.select(panel.cursor, true);
+      const tile = panel.codeTiles?.selected ?? null;
+      if (tile !== this.tileCursor) this.selectTile(tile);
+    }
   }
 
   destroy(): void {
@@ -163,6 +180,7 @@ export class PanelView {
     this.root?.destroy();
     this.root = null;
     this.items = [];
+    this.tiles = [];
   }
 
   private build(animate: boolean): void {
@@ -185,6 +203,7 @@ export class PanelView {
       this.buildSticker(root, panel, size, centre);
     }
     this.select(panel.cursor, false);
+    this.selectTile(panel.codeTiles?.selected ?? null);
     if (animate && !this.options.reducedMotion) this.dropIn(root);
   }
 
@@ -224,10 +243,15 @@ export class PanelView {
       root.add(this.titleRow(panel.title, unit, inner, y));
       y += TITLE_BLOCK * unit;
     }
+    if (panel.codeTiles) {
+      this.buildCodeTiles(root, panel, panel.codeTiles.cells, inner, y, unit);
+      y += CODE_TILE_BLOCK * unit;
+    }
     y = this.buildStats(root, panel, { left: left + PAD * unit, width: inner, y, unit });
     if (panel.message) {
-      root.add(this.messageText(panel.message, unit, inner, y + (MESSAGE_BLOCK * unit) / 2 - (ITEM_GAP * unit) / 2));
-      y += MESSAGE_BLOCK * unit;
+      const block = messageBlock(panel) * unit;
+      root.add(this.messageText(panel, panel.message, unit, inner, y + (block - ITEM_GAP * unit) / 2));
+      y += block;
     }
     const height = itemHeightAt(panel, unit);
     for (let index = 0; index < panel.items.length; index++) {
@@ -256,11 +280,76 @@ export class PanelView {
     return row;
   }
 
-  /** The panel's message: one centred line, shrunk to fit `maxWidth`. */
-  private messageText(message: string, unit: number, maxWidth: number, y: number): Text {
-    const text = this.scene.add.text(0, y, message, labelStyle(this.options.palette, MESSAGE_PX * unit)).setOrigin(0.5);
+  private labelPx(panel: Panel, px: number, unit: number): number {
+    const ratio = this.current?.layout.viewport.pixelRatio ?? 1;
+    return isLobbyPanel(panel) ? Math.max(px * unit, Math.ceil(MIN_LABEL_PX * ratio)) : px * unit;
+  }
+
+  /** The lobby wraps instructions so they stay readable on narrow screens. */
+  private messageText(panel: Panel, message: string, unit: number, maxWidth: number, y: number): Text {
+    const style = labelStyle(this.options.palette, this.labelPx(panel, MESSAGE_PX, unit));
+    if (isLobbyPanel(panel)) {
+      const text = this.scene.add.text(0, y, message, {
+        ...style,
+        align: 'center',
+        wordWrap: { width: maxWidth },
+      });
+      // Keep the second clause together when the invite instruction wraps on a phone.
+      if (panel.id === 'room' && panel.codeTiles && text.getWrappedText().length > 1) {
+        text.setText(message.replace(', ', ',\n'));
+      }
+      return text.setOrigin(0.5);
+    }
+    const text = this.scene.add.text(0, y, message, style).setOrigin(0.5);
     fitWidth(text, maxWidth, (scale) => text.setScale(scale));
     return text;
+  }
+
+  private buildCodeTiles(
+    root: Container,
+    panel: Panel,
+    cells: readonly string[],
+    width: number,
+    y: number,
+    unit: number,
+  ): void {
+    const { palette } = this.options;
+    const shadow = ITEM_SHADOW * unit;
+    for (const [index, rect] of codeTileRects(cells.length, width, y, unit).entries()) {
+      const { x, y, width, height } = rect;
+      const centreX = x + width / 2;
+      const centreY = y + height / 2;
+      const shade = this.scene.add.rectangle(centreX + shadow, centreY + shadow, width, height, palette.ink);
+      const box = this.scene.add.container(centreX, centreY);
+      const face = this.scene.add
+        .rectangle(0, 0, width, height, palette.paper)
+        .setStrokeStyle(Math.max(2, BORDER * unit), palette.ink);
+      const letter = cells[index];
+      const mark = letter
+        ? this.scene.add
+            .text(0, 0, letter, {
+              fontFamily: DISPLAY_FONT,
+              fontSize: `${Math.round(height * 0.55)}px`,
+              color: css(palette.ink),
+            })
+            .setOrigin(0.5)
+        : this.scene.add.rectangle(0, height / 4, width / 3, BORDER * unit, palette.ink);
+      box.add([face, mark]);
+      root.add([shade, box]);
+      this.tiles.push({ box, face, x: centreX, y: centreY });
+      if (panel.id === 'join') this.addTapZone(root, rect, panel.items.length + index);
+    }
+  }
+
+  private selectTile(index: number | null): void {
+    const { palette } = this.options;
+    for (const [i, tile] of this.tiles.entries()) {
+      const selected = i === index;
+      const offset = selected ? -NUDGE * this.unit : 0;
+      tile.face.setFillStyle(selected ? palette.game.y : palette.paper);
+      tile.box.setPosition(tile.x + offset, tile.y + offset);
+    }
+    this.tileCursor = index;
   }
 
   /** Lays the stats out in a grid and returns the y below them. */
@@ -274,17 +363,26 @@ export class PanelView {
     const columns = statColumns(panel);
     for (const [index, stat] of panel.stats.entries()) {
       const at = statCell(index, columns, spot);
+      const width = at.width - 8 * unit;
+      const pendingFriend = panel.id === 'room' && panel.codeTiles && index === 1;
       const numberPx = STAT_NUMBER_PX * unit;
-      const number = this.scene.add
-        .text(at.x, at.numberY, stat.value, popStyle(palette, numberPx, palette.game.y))
-        .setOrigin(0.5);
-      fitWidth(number, at.width - 8 * unit, (scale) =>
-        number.setStyle(popStyle(palette, numberPx * scale, palette.game.y)),
-      );
+      const numberStyle = pendingFriend
+        ? { ...labelStyle(palette, this.labelPx(panel, MENU_ITEM_PX, unit)), align: 'center', wordWrap: { width } }
+        : popStyle(palette, numberPx, palette.game.y);
+      const number = this.scene.add.text(at.x, at.numberY, stat.value, numberStyle).setOrigin(0.5);
+      if (!pendingFriend) {
+        fitWidth(number, width, (scale) => number.setStyle(popStyle(palette, numberPx * scale, palette.game.y)));
+      }
+      const style = labelStyle(palette, this.labelPx(panel, STAT_LABEL_PX, unit));
       const label = this.scene.add
-        .text(at.x, at.labelY, stat.label, labelStyle(palette, STAT_LABEL_PX * unit))
+        .text(
+          at.x,
+          at.labelY,
+          stat.label,
+          isLobbyPanel(panel) ? { ...style, align: 'center', wordWrap: { width } } : style,
+        )
         .setOrigin(0.5);
-      fitWidth(label, at.width - 8 * unit, (scale) => label.setScale(scale));
+      if (!isLobbyPanel(panel)) fitWidth(label, width, (scale) => label.setScale(scale));
       root.add([number, label]);
     }
     const rows = Math.ceil(panel.stats.length / columns);
@@ -324,30 +422,26 @@ export class PanelView {
     const textX = 14 * unit;
     const labelY = item.hint ? rect.height * 0.36 : rect.height / 2;
     const label = this.scene.add
-      .text(textX, labelY, item.label, labelStyle(palette, this.itemTextPx() * unit))
+      .text(textX, labelY, item.label, labelStyle(palette, this.labelPx(panel, this.itemTextPx(), unit)))
       .setOrigin(0, 0.5);
     box.add([face, label]);
     if (item.hint) {
       const hint = this.scene.add.text(textX, rect.height * 0.73, item.hint, {
-        ...labelStyle(palette, HINT_PX * unit),
-        color: cssAlpha(palette.ink, HINT_ALPHA),
+        ...labelStyle(palette, this.labelPx(panel, HINT_PX, unit)),
+        color: cssAlpha(palette.ink, isLobbyPanel(panel) ? 0.8 : HINT_ALPHA),
       });
       box.add(hint.setOrigin(0, 0.5));
     }
     let valueText: Text | null = null;
     if (item.value) {
       const value = this.scene.add.text(rect.width - textX, rect.height / 2, item.value, {
-        ...labelStyle(palette, this.itemTextPx() * unit, palette.valueText),
+        ...labelStyle(palette, this.labelPx(panel, this.itemTextPx(), unit), palette.valueText),
       });
       valueText = value;
       box.add(value.setOrigin(1, 0.5));
     }
-    const zone = this.scene.add
-      .zone(rect.x, rect.y, rect.width, rect.height)
-      .setOrigin(0)
-      .setInteractive({ useHandCursor: true });
-    zone.on('pointerdown', () => this.options.onPress(index));
-    root.add([box, zone]);
+    root.add(box);
+    this.addTapZone(root, rect, index);
     this.items.push({
       box,
       face,
@@ -356,6 +450,15 @@ export class PanelView {
       size: { width: rect.width, height: rect.height },
     });
     this.paintItem(this.items[index], unit, false);
+  }
+
+  private addTapZone(root: Container, rect: Rect, index: number): void {
+    const zone = this.scene.add
+      .zone(rect.x, rect.y, rect.width, rect.height)
+      .setOrigin(0)
+      .setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', () => this.options.onPress(index));
+    root.add(zone);
   }
 
   /** Draws an item's face: the selected one is yellow and sits up and left of its fixed shadow. */

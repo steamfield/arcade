@@ -162,6 +162,7 @@ export class Runtime {
 
   /** Leaves boot for the `?stage=` screen, a solo run or versus match for `?scene=play`, a `?room=` link's room, or the title. */
   start(): void {
+    input.setTextEntry(false);
     closeOnline(this.flow);
     this.stage = stageFor(this.ctx.params, this.search, this.log);
     this.flow.effects.push({ type: 'mute', muted: mutedFor(this.settings) });
@@ -234,7 +235,12 @@ export class Runtime {
     this.events.tick = this.step.tick;
     input.update();
     const moves = this.readMoves();
-    if (!this.stage) this.advanceFlow(moves);
+    if (!this.stage) {
+      const wasJoining = this.panel?.id === 'join';
+      this.advanceFlow(moves);
+      const joining = this.panel?.id === 'join';
+      if (wasJoining !== joining) input.setTextEntry(joining);
+    }
     this.applyEffects();
     this.feedEvents();
   }
@@ -253,8 +259,10 @@ export class Runtime {
     const { flow } = this;
     const tapped = this.queuedTap;
     this.queuedTap = null;
-    if (flow.online) stepOnline(flow, moves, tapped, readSeatIntent);
-    else if (holdingInput(flow)) return;
+    if (flow.online) {
+      const edits = this.panel?.id === 'join' ? input.takeText() : [];
+      stepOnline(flow, moves, tapped, readSeatIntent, edits);
+    } else if (holdingInput(flow)) return;
     else if (tapped !== null) followRoute(flow, tapItem(flow, tapped));
     else if (this.scene === 'menu') followRoute(flow, navigate(flow, moves));
     else if (this.scene === 'play') tickPlay(flow, moves);

@@ -1,6 +1,6 @@
 /**
  * Versus online between two browsers on the real room service: the host creates a room from the
- * title, the guest opens its `?room=` link, both ready up and the host starts. The guest holds
+ * title, the guest types its room code, both ready up and the host starts. The guest holds
  * down until it tops out, three times; both pages agree on every game and on the match, and
  * rematch takes both back to the room unready.
  */

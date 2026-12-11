@@ -4,6 +4,7 @@
  * ticks, and where the match's result panel is in its wait. Pure data; `online-flow.ts` changes it.
  */
 
+import { type CodeEntry, createCodeEntry } from '@arcade/online';
 import type { CreateRoomResult, LinkShared } from '@arcade/online/browser';
 import type { OnlineClient } from '../../net/contracts.ts';
 import { createPending, type Pending } from '../online/pending.ts';
@@ -14,6 +15,9 @@ export interface OnlineState {
   client: OnlineClient | null;
   /** The room's code once one is joined. */
   code: string | null;
+  canShare: boolean;
+  /** What the player has entered on the join panel. */
+  entry: CodeEntry;
   /** The sentence the online or room panel shows, or null. */
   message: string | null;
   /** Creating a room, answered on a later tick. */
@@ -31,6 +35,8 @@ export function createOnlineState(): OnlineState {
   return {
     client: null,
     code: null,
+    canShare: false,
+    entry: createCodeEntry(),
     message: null,
     creation: createPending(),
     copy: createPending(),

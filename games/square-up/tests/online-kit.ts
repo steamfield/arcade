@@ -99,20 +99,28 @@ export async function createRoom(host: GameDriver): Promise<string> {
   await press(host, 'confirm');
   await turnsUntil([host], (summary) => summary.online?.status === 'lobby');
   const code = (await summaryOf(host)).online?.code;
-  expect(isRoomCode(code ?? ''), `the host summary names the room, not ${code}`).toBe(true);
-  return code as string;
+  if (!code || !isRoomCode(code)) throw new Error(`the host summary has an invalid room code: ${code}`);
+  expect(new URL(host.page.url()).searchParams.get('room')).toBe(code);
+  return code;
 }
 
-/** The host creates a room, the guest opens its link, both ready up and the host starts; returns once both play. */
+/** The host creates a room, the guest types its code, both ready up and the host starts. */
 export async function startMatch(host: GameDriver, guest: GameDriver): Promise<void> {
   const code = await createRoom(host);
-  await guest.open({ query: { room: code } });
+  await guest.open();
+  await press(guest, 'down', 'down', 'confirm', 'down', 'confirm');
+  expect((await summaryOf(guest)).panel).toBe('join');
+  await guest.page.keyboard.type(code);
+  await press(guest, 'confirm', 'confirm');
   await turnsUntil([host, guest], (summary) => summary.online?.peers.length === 2);
-  // The room panel's cursor starts on your level; ready is next.
-  for (const game of [host, guest]) await press(game, 'down', 'confirm');
+  expect(new URL(guest.page.url()).searchParams.get('room')).toBe(code);
+  for (const game of [host, guest]) {
+    expect((await summaryOf(game)).selected).toBe('ready');
+    await press(game, 'confirm');
+  }
   await turnsUntil([host, guest], twoReady);
   expect((await summaryOf(host)).online?.canStart).toBe(true);
-  // From ready down past copy link, pace and even it out to start.
+  // From ready down past your level, pace and even it out to start.
   await press(host, 'down', 'down', 'down', 'down');
   expect((await summaryOf(host)).selected).toBe('start');
   await press(host, 'confirm');

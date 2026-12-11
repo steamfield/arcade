@@ -59,5 +59,5 @@ export function rematchOnline(state: FlowState, online: OnlineState, client: Onl
   client.backToLobby();
   showMenuScene(state);
   Object.assign(online, { wait: null, game: 0, message: null });
-  state.panel = roomPanel(client.view, online.code ?? '', null);
+  state.panel = roomPanel(client.view, online.code ?? '', null, online.canShare);
 }
