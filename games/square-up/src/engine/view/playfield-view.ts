@@ -330,9 +330,10 @@ export class PlayfieldView {
     if (pf.config.replica) {
       if (!rivalPair) return;
       const cells = rivalPairCells(pf, rivalPair);
-      for (const [i, half] of this.halves.entries()) {
+      for (let i = 0; i < this.halves.length; i++) {
+        const half = this.halves[i];
         const cell = cells[i];
-        if (!cell) continue;
+        if (!half || !cell) continue;
         this.glide(half, cell.col, cell.row, now, true);
         this.drawHalf(i, half, cell.colour, cell.link);
       }

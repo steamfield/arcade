@@ -212,6 +212,77 @@ describe('the rival falling pair', () => {
     expect(replica).toMatchObject({ active: null, phase: 'entering', piecesLocked: 1 });
   });
 
+  it('delivers throttled steering with the gravity row reached while waiting', () => {
+    const pair = createPair({ picks: ['wicked', 'chill'] });
+    const [a, b] = pair.sides;
+    a.pilot = () => ({
+      ...NO_INTENT,
+      left: pair.now() === 11,
+      rotateCcw: pair.now() === 13,
+    });
+
+    pair.run(12);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 2, row: 0, orientation: 0 });
+    pair.run(3);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 2, row: 0, orientation: 0 });
+    pair.run(1);
+    expect(b.session.view.rivalPair).toEqual({ index: 0, col: 2, row: 1, orientation: 1 });
+    pair.run(28);
+    expect(framesOf(a).filter(({ kind }) => kind === 'pose')).toEqual([
+      { kind: 'pose', pose: { index: 0, col: 3, row: 0, orientation: 0 } },
+      { kind: 'pose', pose: { index: 0, col: 2, row: 0, orientation: 0 } },
+      { kind: 'pose', pose: { index: 0, col: 2, row: 1, orientation: 1 } },
+    ]);
+  });
+
+  it('falls at the replica speed and stops over a filled cell or the floor', () => {
+    const pair = createPair({ picks: ['wicked', 'chill'] });
+    const [a, b] = pair.sides;
+    a.gone = true;
+    setBoard(pair, 0, '...V....\n........\n........\n........');
+    const replica = board(b, 0);
+    const hash = hashPlayfield(replica);
+    const sequence = replica.sequence.state();
+    const pose = { index: 0, col: 3, row: 9, orientation: 0 } as const;
+    b.session.receiveBinary(encodePose(pose));
+
+    pair.run(13);
+    expect(b.session.view.rivalPair).toEqual(pose);
+    pair.run(1);
+    expect(b.session.view.rivalPair).toEqual({ ...pose, row: 10 });
+    pair.run(14);
+    expect(b.session.view.rivalPair).toEqual({ ...pose, row: 11 });
+    pair.run(42);
+    expect(b.session.view.rivalPair).toEqual({ ...pose, row: 11 });
+
+    b.session.receiveBinary(encodePose({ ...pose, col: 5, row: 13, orientation: 1 }));
+    pair.run(42);
+    expect(b.session.view.rivalPair).toEqual({ ...pose, col: 5, row: 15, orientation: 1 });
+    expect(replica.active?.placement).toEqual({ col: 3, row: 0, orientation: 0 });
+    expect(hashPlayfield(replica)).toBe(hash);
+    expect(replica.sequence.state()).toBe(sequence);
+    expect(views(pair, 'result')).toEqual([[null], [null]]);
+  });
+
+  it('restarts the fall from the latest pose and waits a full interval', () => {
+    const pair = createPair();
+    const [a, b] = pair.sides;
+    a.gone = true;
+    setBoard(pair, 0, 'V.......');
+    const pose = { index: 0, col: 3, row: 0, orientation: 0 } as const;
+    b.session.receiveBinary(encodePose(pose));
+    pair.run(79);
+    expect(b.session.view.rivalPair).toEqual({ ...pose, row: 1 });
+
+    const steered = { ...pose, col: 2, orientation: 1 } as const;
+    b.session.receiveBinary(encodePose(steered));
+    expect(b.session.view.rivalPair).toEqual(steered);
+    pair.run(39);
+    expect(b.session.view.rivalPair).toEqual(steered);
+    pair.run(1);
+    expect(b.session.view.rivalPair).toEqual({ ...steered, row: 1 });
+  });
+
   it('ignores already-locked and early poses without replacing the current pose', () => {
     const pair = createPair();
     const [a, b] = pair.sides;
@@ -232,6 +303,12 @@ describe('the rival falling pair', () => {
     const pose = { index: 0, col: 7, row: 15, orientation: 0 } as const;
     b.session.receiveBinary(encodePose(pose));
     expect(b.session.view).toMatchObject({ status: 'playing', rivalPair: pose });
+    pair.sides[0].gone = true;
+    setBoard(pair, 0, '......V.\n........');
+    const overlapping = { ...pose, col: 6, row: 14 };
+    b.session.receiveBinary(encodePose(overlapping));
+    pair.run(40);
+    expect(b.session.view).toMatchObject({ status: 'playing', rivalPair: overlapping });
   });
 
   it.each([
@@ -298,6 +375,42 @@ describe('the rival falling pair', () => {
       }));
     };
     expect(play(false)).toEqual(play(true));
+  });
+
+  it('sends only inputs and spawns during 600 ticks of occasional steering', () => {
+    const pair = createPair({ picks: ['wicked', 'chill'] });
+    const [a, b] = pair.sides;
+    setBoard(pair, 0, 'V.......');
+    setBoard(pair, 1, 'V.......');
+    a.pilot = () => ({
+      ...NO_INTENT,
+      left: pair.now() === 2 || pair.now() === 580,
+      right: pair.now() === 350,
+      rotateCcw: pair.now() === 3 || pair.now() === 352,
+      down: pair.now() === 80,
+    });
+
+    pair.run(600);
+
+    expect(views(pair, 'status')).toEqual([['playing'], ['playing']]);
+    const poses = a.sent.flatMap(({ message, tick }) => {
+      const frame = message instanceof Uint8Array ? decodeFrame(message) : null;
+      return frame?.kind === 'pose' ? [{ tick, ...frame.pose }] : [];
+    });
+    expect(poses).toEqual([
+      { tick: 1, index: 0, col: 3, row: 0, orientation: 0 },
+      { tick: 5, index: 0, col: 2, row: 0, orientation: 1 },
+      { tick: 80, index: 0, col: 2, row: 6, orientation: 1 },
+      { tick: 229, index: 1, col: 3, row: 0, orientation: 0 },
+      { tick: 350, index: 1, col: 4, row: 8, orientation: 0 },
+      { tick: 354, index: 1, col: 4, row: 8, orientation: 1 },
+      { tick: 462, index: 2, col: 3, row: 0, orientation: 0 },
+      { tick: 580, index: 2, col: 2, row: 8, orientation: 0 },
+    ]);
+    expect(framesOf(b).filter(({ kind }) => kind === 'pose')).toEqual([
+      { kind: 'pose', pose: { index: 0, col: 3, row: 0, orientation: 0 } },
+    ]);
+    expect(b.session.view.rivalPair).toEqual({ index: 2, col: 2, row: 9, orientation: 0 });
   });
 
   it('sends at most 150 poses per player across 600 ticks of constant steering', () => {
@@ -703,7 +816,7 @@ describe('frames on the wire', () => {
   /** A bot game at a fixed seed, returning both sides' sends with the tick they went out. */
   function playedFrames(): Side['sent'][] {
     const pair = createPair({ latency: [8, 13], seed: 99 });
-    // Seat 1 waits 400 ticks before steering, so it sends only gravity-driven poses at first.
+    // Seat 1 waits 400 ticks before steering, so at first it sends poses only on spawn.
     const late = botPilot(1, 6);
     pair.sides[0].pilot = botPilot(1, 5);
     pair.sides[1].pilot = (side) => (pair.now() > 400 ? late(side) : NO_INTENT);
@@ -723,11 +836,11 @@ describe('frames on the wire', () => {
       const frame = message instanceof Uint8Array ? decodeFrame(message) : null;
       return frame ? [{ tick, frame }] : [];
     });
-    const lastPose = frames.findLast(({ frame }) => frame.kind === 'pose');
-    if (!lastPose) throw new Error('expected a pose before the board froze');
+    const lastFrame = frames.findLast(({ tick }) => tick <= frozenAt);
+    if (!lastFrame) throw new Error('expected a frame before the board froze');
     expect(frames.filter(({ tick }) => tick > frozenAt)).toEqual([
-      { tick: lastPose.tick + 120, frame: { kind: 'watermark', tick: lastPose.tick + 120 } },
-      { tick: lastPose.tick + 240, frame: { kind: 'watermark', tick: lastPose.tick + 240 } },
+      { tick: lastFrame.tick + 120, frame: { kind: 'watermark', tick: lastFrame.tick + 120 } },
+      { tick: lastFrame.tick + 240, frame: { kind: 'watermark', tick: lastFrame.tick + 240 } },
     ]);
     expect(board(a, 0).tick).toBe(frozenAt);
     frames.slice(1).forEach(({ tick, frame }, i) => {

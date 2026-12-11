@@ -4,20 +4,22 @@
  * `session-result.ts`), so both screens agree however the messages cross.
  *
  * Every local lock goes out as a `lock` frame and every local end as a `finish` frame, on the tick
- * it happens. Between locks, throttled `pose` frames show the rival's falling pair. Hearing the
- * opponent's finish while not finished freezes the local board and sends a
- * `yield`. The counters in `session-watch.ts` send watermarks, let a side that has sent nothing
- * claim a game when the opponent stays hidden or silent, and raise `wantsKick` for an answer left
- * owed; `session-next.ts` holds the handshake between games. Junk needs no message: the match
- * routes each seat's outbox to the other, and every record says how many batches its board had
- * landed. Ticks are the only clock.
+ * it happens. Spawns and player movement send throttled `pose` frames, with the rival's fall
+ * extrapolated between them. Hearing the opponent's finish while not finished freezes the local
+ * board and sends a `yield`. The counters in `session-watch.ts` send watermarks, let a side that
+ * has sent nothing claim a game when the opponent stays hidden or silent, and raise `wantsKick`
+ * for an answer left owed. `session-next.ts` holds the handshake between games. The match routes
+ * each seat's junk outbox to the other, and every record says how many batches its board had landed.
+ * Ticks are the only clock.
  */
 import type { EventSink } from '@arcade/core';
 import type { GameEvent } from '../logic/events.ts';
 import { createMatch, endGame, endMatch, nextGame, stepMatch } from '../logic/match.ts';
+import { dropRow, fits } from '../logic/pair.ts';
 import type { Playfield } from '../logic/playfield.ts';
 import { type ApplyResult, applyFinish, applyMove, nextLockIndex } from '../logic/replica.ts';
-import { type FinishRecord, type Intent, type MoveRecord, NO_INTENT } from '../logic/types.ts';
+import { gravityTicks } from '../logic/speed.ts';
+import { type FinishRecord, type Intent, type MoveRecord, NO_INTENT, type Placement } from '../logic/types.ts';
 import {
   decodeFrame,
   encodeFinish,
@@ -30,7 +32,7 @@ import {
 import type { CreateSession, DesyncReason, GameResult, OnlineSeat, SessionView } from './contracts.ts';
 import { type ClaimReason, type OutgoingMessage, parseSessionMessage, type SessionMessage } from './messages.ts';
 import { frameProblem, matchConfig, recordProblem } from './online-match.ts';
-import { type SentPose, shouldSendPose } from './pose.ts';
+import { type PairPose, POSE_GAP_TICKS, playerMovedPair } from './pose.ts';
 import { preview } from './preview.ts';
 import { bothReady, nextOwed, nobodyReady, withReady } from './session-next.ts';
 import { decideGame, hasSpoken, NO_FACTS, otherSeat, type SideFacts } from './session-result.ts';
@@ -46,7 +48,9 @@ interface State {
   /** Ticks this session has been stepped. */
   tick: number;
   watch: watch.Watch;
-  lastPose: SentPose;
+  lastPoseIndex: number;
+  lastPoseTick: number;
+  posePending: boolean;
   localAway: boolean;
   /** A malformed message has been warned about; later ones are dropped quietly. */
   warnedMalformed: boolean;
@@ -78,11 +82,15 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     decided: null,
     tick: 0,
     watch: watch.FRESH_WATCH,
-    lastPose: { pose: null, tick: Number.NEGATIVE_INFINITY },
+    lastPoseIndex: -1,
+    lastPoseTick: Number.NEGATIVE_INFINITY,
+    posePending: false,
     localAway: false,
     warnedMalformed: false,
   };
   const { view } = state;
+  // Only consulted while a pose is visible. Every accepted pose starts a new fall.
+  const rivalFall = { row: 0, tick: 0, interval: 1, restingRow: 0 };
   const local = () => state.facts[localSeat];
   const remote = () => state.facts[remoteSeat];
 
@@ -172,7 +180,8 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     if (view.status !== 'between' || !bothReady(view.nextReady)) return;
     nextGame(match);
     Object.assign(state, { facts: freshFacts(), decided: null, watch: watch.FRESH_WATCH });
-    state.lastPose = { ...state.lastPose, pose: null };
+    state.lastPoseIndex = -1;
+    state.posePending = false;
     Object.assign(view, {
       game: match.game,
       nextReady: nobodyReady(),
@@ -200,11 +209,29 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     refresh();
   }
 
+  function takeRivalPose(pose: PairPose): boolean {
+    const rival = board(remoteSeat);
+    if (!inGame() || remote().finish || pose.index !== nextLockIndex(rival)) return false;
+    view.rivalPair = pose;
+    rivalFall.row = pose.row;
+    rivalFall.tick = state.tick;
+    rivalFall.interval = gravityTicks(rival.config.speed, rival.piecesLocked);
+    // Junk can make the replica's grid differ from the sender's. Keep clipping an overlapping
+    // pose in the view and wait for the next pose or record to correct it.
+    rivalFall.restingRow = fits(rival.grid, pose) ? dropRow(rival.grid, pose) : pose.row;
+    return true;
+  }
+
+  function advanceRivalPose(): void {
+    const pose = view.rivalPair;
+    if (!pose) return;
+    const { row, tick, interval, restingRow } = rivalFall;
+    const shownRow = Math.min(row + Math.floor((state.tick - tick) / interval), restingRow);
+    if (shownRow !== pose.row) view.rivalPair = { ...pose, row: shownRow };
+  }
+
   function onFrame(frame: Frame): void {
-    if (frame.kind === 'pose') {
-      if (!inGame() || remote().finish || frame.pose.index !== nextLockIndex(board(remoteSeat))) return;
-      view.rivalPair = frame.pose;
-    }
+    if (frame.kind === 'pose' && !takeRivalPose(frame.pose)) return;
     state.watch = watch.heardFrame(state.watch);
     if (frame.kind === 'lock') applied(applyMove(board(remoteSeat), frame.record), 'lock', frame.record);
     else if (frame.kind === 'finish') onRemoteFinish(frame.record);
@@ -214,13 +241,19 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
     }
   }
 
-  function sendLocalPose(): void {
+  function sendLocalPose(before: Placement | undefined, intent: Intent): void {
     const pf = board(localSeat);
     if (pf.phase !== 'falling' || !pf.active) return;
-    const pose = { index: pf.pieceIndex - 1, ...pf.active.placement };
-    if (!shouldSendPose(state.lastPose, pose, state.tick)) return;
-    state.lastPose = { pose, tick: state.tick };
-    sendFrame(encodePose(pose));
+    const index = pf.pieceIndex - 1;
+    const { placement } = pf.active;
+    if (index !== state.lastPoseIndex || (before && playerMovedPair(before, placement, intent))) {
+      state.posePending = true;
+    }
+    if (!state.posePending || state.tick - state.lastPoseTick < POSE_GAP_TICKS) return;
+    state.lastPoseIndex = index;
+    state.lastPoseTick = state.tick;
+    state.posePending = false;
+    sendFrame(encodePose({ index, ...placement }));
   }
 
   /** A claim against a side that has sent nothing this game is conceded; otherwise it waits on the table. */
@@ -266,11 +299,14 @@ export const createSession: CreateSession = (start, localSeat, port, events, war
       state.tick += 1;
       state.watch = watch.quietTick(state.watch);
       // A side that has finished or claimed waits with its board frozen.
+      const before = board(localSeat).active?.placement;
       if (view.status === 'playing') stepMatch(match, localSeat === 0 ? [intent, NO_INTENT] : [NO_INTENT, intent]);
       refresh();
       if (!inGame()) return;
       watchOpponent();
-      if (view.status === 'playing') sendLocalPose();
+      if (!inGame()) return;
+      advanceRivalPose();
+      if (view.status === 'playing') sendLocalPose(before, intent);
       if (inGame() && watch.watermarkDue(state.watch)) sendFrame(encodeWatermark(state.tick));
     },
     receiveBinary(bytes: Uint8Array): void {
