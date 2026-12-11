@@ -96,7 +96,15 @@
       }
     },
     {
-      "includes": ["games/**/src/logic/**", "games/**/src/net/**", "templates/**/src/logic/**"],
+      "includes": [
+        "games/**/src/logic/**",
+        "games/**/src/net/**",
+        "templates/**/src/logic/**",
+        "packages/online/src/**",
+        "!packages/online/src/websocket.ts",
+        "!packages/online/src/browser.ts",
+        "!packages/online/src/*.test.ts"
+      ],
       "plugins": ["./tools/biome/no-nondeterminism.grit"],
       "linter": {
         "rules": {

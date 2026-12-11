@@ -101,12 +101,12 @@ Biome (`biome.json`):
 
 | Rule | Scope | The message tells the agent |
 | --- | --- | --- |
-| `noRestrictedImports`: `phaser`, `three`, Rapier, `@arcade/shell`, `@arcade/save`, `@arcade/input` | `src/logic/`, `src/net/` | Logic is engine-free; rendering goes in `src/engine/` |
+| `noRestrictedImports`: `phaser`, `three`, Rapier, `@arcade/shell`, `@arcade/save`, `@arcade/input` | `src/logic/`, `src/net/`, `packages/online/src/` (not `websocket.ts`, `browser.ts`) | Logic is engine-free; rendering goes in `src/engine/` |
 | `noRestrictedImports`: `@arcade/*/src` internals | game and template `src/`, logic included | Import from the package entry |
 | `noRestrictedGlobals`: `localStorage`, `sessionStorage`, `indexedDB` | game and template `src/` | Use `@arcade/save` |
-| GritQL `tools/biome/no-nondeterminism.grit`: `Math.random()`, `Date.now()`, `new Date()` | `src/logic/`, `src/net/` | Use `createRng` and the `dt` you were given |
+| GritQL `tools/biome/no-nondeterminism.grit`: `Math.random()`, `Date.now()`, `new Date()` | `src/logic/`, `src/net/`, `packages/online/src/` (not `websocket.ts`, `browser.ts`) | Use `createRng` and the `dt` you were given |
 | GritQL `tools/biome/no-inexact-math.grit`: `**`, `Math.pow`, `Math` members off an exact list | Rush Racers `src/logic/`, `src/net/` | Multiply, or use `src/logic/num.ts` |
-| `noNonNullAssertion` | `src/logic/`, `src/net/` | Handle the missing case |
+| `noNonNullAssertion` | `src/logic/`, `src/net/`, `packages/online/src/` (not `websocket.ts`, `browser.ts`) | Handle the missing case |
 | `noConsole` | game, template and package `src/` | Use `createLogger` |
 | `noSkippedTests`, `noFocusedTests` | test files and scenarios | Fix or delete the test |
 | `noTsIgnore`, `noFloatingPromises` | everywhere | Fix the type; await or `void` the promise |
