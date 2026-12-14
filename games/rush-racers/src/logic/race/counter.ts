@@ -9,7 +9,7 @@ import type { Racer, Squid, World } from '../types.ts';
 /** Remaining fraction of the approach warning, zero when a press can evade the shot. */
 type Counter = { kind: 'dodge' | 'incoming'; squid: Squid; remaining: number } | { kind: 'shake' | 'resist' };
 
-/** The closest closing threat wins. Receding shots never consume an attempt. */
+/** Prefer the nearest ready dodge over any warning. Ignore receding shots. */
 function incoming(world: World, racer: Racer, lead: number): Counter | null {
   const at = centreOf(racer);
   let closest: Squid | null = null;
@@ -21,11 +21,15 @@ function incoming(world: World, racer: Racer, lead: number): Counter | null {
       y = at.y - squid.y;
     const approach = x * (squid.vx - racer.body.vx) + y * (squid.vy - racer.body.vy);
     const distance = Math.sqrt(x * x + y * y);
-    if (approach <= 0 || distance >= best) continue;
+    if (approach <= 0) continue;
     const closing = approach / distance;
     const range = (dodgeTicks(world) * Math.max(SQUID.speed, closing) + lead * closing) * TICK_DT;
     const warning = closing * 18 * TICK_DT;
     if (distance > range + warning) continue;
+    const ready = distance <= range;
+    const alreadyReady = closest !== null && remaining === 0;
+    if (alreadyReady && !ready) continue;
+    if (alreadyReady === ready && distance >= best) continue;
     closest = squid;
     best = distance;
     remaining = Math.max(0, (distance - range) / warning);

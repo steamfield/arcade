@@ -308,7 +308,6 @@ const LEVEL: LevelDef = {
   asteroids: ASTEROIDS,
 };
 
-/** Pace target for the pack. Hard balance runs check expert finishes against this time. */
 const PAR_TICKS = 9140;
 
 const NORMAL_LAG_TILES = 6;
@@ -352,6 +351,7 @@ export const SLINGSHOT_ALLEY: ShippedCourse = {
     { x: 1329, y: 8, kind: 'jetFin' },
   ],
   parTicks: PAR_TICKS,
+  rivalPaceTicks: 9140,
   sections: SECTIONS,
   // Dust slows this course enough to keep its par near 150 s after the stalls were fixed.
   tuning: { extra: { dustCruiseMul: 0.45 } },

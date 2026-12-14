@@ -14,8 +14,9 @@ import { courseById } from '../../courses/index.ts';
 import type { Course, CourseTuning } from '../../courses/types.ts';
 import type { GameEvent } from '../../events.ts';
 import { applyHit } from '../../hazards/hits.ts';
+import { isSolid } from '../../level/query.ts';
 import { centreOf } from '../../racers.ts';
-import { courseFromLevel, IDLE, placeOnTile, racerOf, step } from '../../test-world.ts';
+import { courseFromLevel, eventsIn, giveItems, IDLE, placeOnTile, racerOf, step } from '../../test-world.ts';
 import { type Racer, type RacerId, type RivalProfile, TILE, type World } from '../../types.ts';
 import { createWorld } from '../../world.ts';
 import { effectiveTuning } from '../index.ts';
@@ -199,6 +200,40 @@ describe('the flight pilot', () => {
     expect(poppedBy).toBe('tess');
     expect(tess.body.x).toBeGreaterThanOrEqual(throughAt);
     expect(facingSinceDash.filter((facing) => facing !== 1)).toEqual([]);
+  });
+
+  it('takes the puff shortcut on a listed course only with a usable Jet Pack', () => {
+    const course = courseFromLevel(PLUGGED_TUNNEL, 'flight', { listed: true, world: 'cloudreach' });
+    function fly(pack: boolean) {
+      const { world, log } = racing(course);
+      const tess = racerOf(world, 'tess');
+      expect(tess.character).not.toBe('baron');
+      expect(tess.kickCharges).toBe(0);
+      // An earlier slot is ready to fire at the racers behind her. The planned burst must win.
+      tess.profile = { ...tess.profile, itemAggression: 1, reactionTicks: 1 };
+      placeOnTile(tess, 8, 4);
+      giveItems(tess, ['inkSac', null, pack ? { kind: 'jetFin', charges: 1 } : null]);
+      step(world, log, 18, IDLE);
+      return {
+        used: eventsIn(log, 'item.used'),
+        broken: eventsIn(log, 'coral.broken'),
+        solid: isSolid(world.level, world.broken, 10, 4),
+        through: tess.body.x > 11 * TILE,
+      };
+    }
+
+    expect(fly(false)).toEqual({
+      used: [{ type: 'item.used', id: 'tess', slot: 0, kind: 'inkSac', chargesLeft: 2 }],
+      broken: [],
+      solid: true,
+      through: false,
+    });
+    expect(fly(true)).toEqual({
+      used: [{ type: 'item.used', id: 'tess', slot: 2, kind: 'jetFin', chargesLeft: 0 }],
+      broken: [{ type: 'coral.broken', tx: 10, ty: 4, by: 'tess' }],
+      solid: false,
+      through: true,
+    });
   });
 
   it('never flies up a shaft to dash at a puff cloud plugging it, since a dash only goes sideways', () => {

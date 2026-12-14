@@ -255,13 +255,6 @@ const LEVEL: LevelDef = {
   shiftingWind: [{ cols: [250, 289], periodTicks: 360, offsetTicks: 180, push: 70 }],
 };
 
-/**
- * Before the stick-only tuning, the expert bot's mean Hard finish (152.87 s) over seeds 1-200 and all eight characters, measured
- * as COURSES.md "parTicks" describes. All 1600 races finished, the slowest in 10234 ticks.
- * Remeasured after adding Sunbreak's tailwinds and giving flyers more room through the Crow Cliffs.
- * Previously 9305 over seeds 1-40, then 9267 after the upper battery shot gained a level receiver
- * through the rings and the straight shot was retimed. A higher Hard catch-up cap measured 9297.
- */
 const PAR_TICKS = 9172;
 
 // Allow room for a clean flap sequence to pull ahead. On Hard a slower pilot still faces
@@ -304,6 +297,7 @@ export const THUNDERHEAD_PASS: ShippedCourse = {
     { x: 1620, y: 5, kind: 'jetFin' },
   ],
   parTicks: PAR_TICKS,
+  rivalPaceTicks: 9172,
   // The no-dash pilot flew a median 148.7 s on Normal as Rudy over seeds 1-5.
   tuning: { extra: { cruise: 170 } },
   sections: SECTIONS,

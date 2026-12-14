@@ -38,6 +38,23 @@ it('sheds only the closest closing lock and leaves the pull and latch intact', (
   expect(w.squids.map((s) => s.dodgedBy)).toEqual([undefined, 'player']);
   expect([r.status.latched, r.status.undertow, r.status.bonking]).toEqual([59, 74, 0]);
 });
+it.each([true, false])('dodges a head-on shot before a nearer warning, warning first %s', (warningFirst) => {
+  const w = start();
+  const r = playerOf(w);
+  r.body.vx = 100;
+  const { x, y } = centreOf(r);
+  const target = { kind: 'racer', id: 'player' } as const;
+  const warning = { x: x - 52, y, vx: 160, vy: 0, owner: 'bo', ttl: 320, target } as const;
+  const ready = { x: x + 60, y, vx: -160, vy: 0, owner: 'tess', ttl: 320, target } as const;
+  w.squids.push(...(warningFirst ? [warning, ready] : [ready, warning]));
+  const prompt = counterFor(w, r)?.kind;
+  stepWorld(w, press, TICK_DT);
+  expect([prompt, ...w.squids.filter((shot) => shot.dodgedBy === r.id).map((shot) => shot.owner)]).toEqual([
+    'dodge',
+    'tess',
+  ]);
+});
+
 it('waits for control to return before allowing a shake', () => {
   const w = start(),
     r = playerOf(w);

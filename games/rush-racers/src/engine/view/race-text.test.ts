@@ -1,5 +1,8 @@
+import { EventLog, TICK_DT } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_COURSE } from '../../logic/courses/index.ts';
+import { IDLE, racerOf } from '../../logic/test-world.ts';
+import { createWorld, stepRace } from '../../logic/world.ts';
 import {
   countdownRects,
   levelBanner,
@@ -98,11 +101,15 @@ describe('the race splash', () => {
 describe('a results row', () => {
   const finishedAt = (ticks: number) => ({ finished: { tick: ticks } });
 
-  it('shows a trailing rival at the human finish without saying they ran out of time', () => {
-    expect(standingsRow({ character: 'streak', finished: null }, 2, DEFAULT_COURSE, 'behind')).toBe(
-      '2ND STREAK  BEHIND',
-    );
-    expect(standingsRow({ character: 'streak', ...finishedAt(11030) }, 2, DEFAULT_COURSE, 'behind')).toBe(
+  it.each([true, false])('shows a trailing rival after the last human finishes, takeover %s', (takeover) => {
+    const world = createWorld(DEFAULT_COURSE, new EventLog(), {
+      seed: 1,
+      humans: takeover ? ['player', 'tess'] : ['player'],
+    });
+    stepRace(world, { player: IDLE }, TICK_DT);
+    racerOf(world, 'player').finished = { tick: 10000, place: 1, overshoot: 0 };
+    expect(standingsRow({ character: 'streak', finished: null }, 2, DEFAULT_COURSE, world)).toBe('2ND STREAK  BEHIND');
+    expect(standingsRow({ character: 'streak', ...finishedAt(11030) }, 2, DEFAULT_COURSE, world)).toBe(
       '2ND STREAK 3:03.83',
     );
   });

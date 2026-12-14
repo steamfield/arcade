@@ -218,7 +218,6 @@ const LEVEL: LevelDef = {
   ],
 };
 
-/** Pace target for the pack. Hard balance runs check expert finishes against this time. */
 const PAR_TICKS = 9078;
 
 const NORMAL_LAG_TILES = 0;
@@ -254,6 +253,7 @@ export const BRAMBLE_RUN: ShippedCourse = {
   ],
   tuning: { extra: { runSpeed: 123, hesitation: 0.75 } },
   parTicks: PAR_TICKS,
+  rivalPaceTicks: 9078,
   sections: SECTIONS,
   catchUp: { normal: { lagTiles: NORMAL_LAG_TILES }, hard: { lagTiles: 5 } },
 };

@@ -22,6 +22,7 @@ import { mediumOf } from '../media/index.ts';
 import type { AiDraws, Medium } from '../media/types.ts';
 import { modifiersFor } from '../modifiers.ts';
 import { canDash } from '../powerups/dash-meter.ts';
+import { aimOf } from '../powerups/use.ts';
 import { counterFor } from '../race/counter.ts';
 import { isRival } from '../racers.ts';
 import type { AiMemory, Intent, Racer, World } from '../types.ts';
@@ -53,7 +54,9 @@ export function rivalIntent(world: World, racer: Racer, rng: Rng): Intent {
   const draws: AiDraws = { wobble: rng.next(), kick: rng.next(), side: rng.next(), item: rng.next() };
   const forceRecover = progressStalled(world, racer, memory);
   const steering = mediumOf(world).steer(world, racer, modifiersFor(world, racer), draws, forceRecover);
-  const slot = steering.recovering ? null : chooseItemSlot(world, racer, steering.aim, draws.item);
+  const slot = steering.recovering
+    ? null
+    : (steering.useSlot ?? chooseItemSlot(world, racer, aimOf(racer, steering.move), draws.item));
   if (courseById(world.course)?.listed) {
     const chance = Math.min(0.35, 0.3 / racer.profile.reactionTicks);
     const action = !steering.recovering && draws.kick < chance ? counterFor(world, racer) : null;

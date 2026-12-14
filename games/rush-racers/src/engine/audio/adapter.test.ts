@@ -1,5 +1,6 @@
 import { EventLog, type Stamped } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
+import { RING } from '../../logic/powerups/tuning.ts';
 import { raceOn } from '../../logic/test-world.ts';
 import type { RuntimeEvent } from '../runtime.ts';
 import { stormWithinReach } from '../view/set-pieces/storm-reach.ts';
@@ -237,8 +238,8 @@ describe('the adapter and the sky set pieces', () => {
 });
 
 describe('the adapter schedules each effect through the synth', () => {
-  /** The synth calls draining `events` makes, as `tone` or `noise` with the scheduled frequency in whole Hz. */
-  function scheduled(events: RuntimeEvent[]): string[] {
+  /** Records the tones and noise scheduled by each drain, in whole Hz. */
+  function recorder() {
     const calls: string[] = [];
     const synth: Synth = {
       ...runningSynth(),
@@ -261,16 +262,38 @@ describe('the adapter schedules each effect through the synth', () => {
       },
       raceSong: () => 'race',
     });
-    adapter.onEvents(events.map((event, seq) => ({ ...event, tick: 300, seq })));
-    return calls;
+    return (tick: number, ...events: RuntimeEvent[]) => {
+      adapter.onEvents(events.map((event, seq) => ({ ...event, tick, seq })));
+      return calls.splice(0);
+    };
   }
 
+  it('raises the local ring chime through five pitches and resets after a gap or a new race', () => {
+    const drain = recorder();
+    const pass = (tick: number, ring: number) => drain(tick, { type: 'ring.passed', id: 'player', ring });
+    const base = ['tone 784', 'tone 1175', 'tone 1568', 'noise 2400'];
+    const high = ['tone 1307', 'tone 1958', 'tone 2614', 'noise 4001'];
+    const gap = RING.boostTicks;
+    expect(pass(0, 0)).toEqual(base);
+    expect(drain(1, { type: 'ring.passed', id: 'tess', ring: 0 })).toEqual([]);
+    expect(pass(gap, 1)).toEqual(['tone 882', 'tone 1321', 'tone 1764', 'noise 2700']);
+    expect(pass(gap * 2, 2)).toEqual(['tone 980', 'tone 1468', 'tone 1960', 'noise 3000']);
+    expect(pass(gap * 3, 3)).toEqual(['tone 1176', 'tone 1762', 'tone 2352', 'noise 3600']);
+    expect(pass(gap * 4, 4)).toEqual(high);
+    expect(pass(gap * 5, 5)).toEqual(high);
+    expect(pass(gap * 6 + 1, 6)).toEqual(base);
+    drain(gap * 6 + 2, { type: 'race.started' });
+    expect(pass(gap * 6 + 3, 0)).toEqual(base);
+  });
+
   it("plays a strike's crack, boom and rumble", () => {
-    expect(scheduled([{ type: 'lightning.struck', zone: 0 }])).toEqual(['noise 3000', 'noise 900', 'tone 55']);
+    const drain = recorder();
+    expect(drain(300, { type: 'lightning.struck', zone: 0 })).toEqual(['noise 3000', 'noise 900', 'tone 55']);
   });
 
   it("plays the player's kick as its rising hiss", () => {
-    expect(scheduled([{ type: 'racer.kicked', id: 'player' }])).toEqual(['noise 600']);
+    const drain = recorder();
+    expect(drain(300, { type: 'racer.kicked', id: 'player' })).toEqual(['noise 600']);
   });
 });
 

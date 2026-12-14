@@ -170,6 +170,22 @@ describe('rival catch-up bounds on a course', () => {
   const boundsOn = (course: Course, difficulty: Difficulty) =>
     rivalCatchUpFor(createWorld(course, new EventLog<GameEvent>(100), { seed: 1, difficulty }));
 
+  it('lets a clean line open a gap without tying a tuned chase to the measured par', () => {
+    const pace = (parTicks: number, rivalPaceTicks?: number) => {
+      const course = courseFromLevel(ARENA, 'swim', { listed: true, parTicks, rivalPaceTicks });
+      const world = createWorld(course, new EventLog<GameEvent>(100), { seed: 1, difficulty: 'normal' });
+      world.race.raceTick = 1800;
+      for (const racer of world.racers) racer.progress = world.level.width / 2;
+      return modifiersFor(world, racerOf(world, 'tess')).forceMul;
+    };
+
+    const aheadOfPace = pace(4200);
+    const behindPace = pace(3000);
+    expect(aheadOfPace).toBeLessThan(behindPace);
+    expect(pace(3000, 4200)).toBe(aheadOfPace);
+    expect(pace(4200, 3000)).toBe(behindPace);
+  });
+
   it.each(LEVELS)('are the table bounds on %s for a course without an override', (difficulty) => {
     expect(boundsOn(courseFromLevel(ARENA), difficulty)).toEqual(DIFFICULTY[difficulty].rivalCatchUp);
   });

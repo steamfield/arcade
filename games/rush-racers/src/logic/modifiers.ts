@@ -47,9 +47,10 @@ function rivalLevelMul(world: World, racer: Racer): number {
   // Split the field. On Normal a second pack races for the podium. On Hard all three contest the lead.
   const spacing = world.difficulty === 'normal' ? 12 : 1.5;
   const spread = racer.id === 'tess' ? 0 : racer.id === 'squib' ? spacing : spacing * 2;
-  // Give clean racing room to open a gap. A slower run has to defend against the course's par pace.
+  // Give clean racing room to open a gap. A slower run has to defend against the chasing pack.
   const fraction = Math.max(0, 1 - target.progress / world.level.width);
-  const ahead = (fraction * course.parTicks - world.race.raceTick) / 60;
+  const pace = course.rivalPaceTicks ?? course.parTicks;
+  const ahead = (fraction * pace - world.race.raceTick) / 60;
   const lead = Math.max(world.difficulty === 'normal' ? -3 : -13, Math.min(8, ahead + 2)) * fraction;
   return tuning.rivalForceMul * catchUpMul(racer, target, { ...bounds, lagTiles: bounds.lagTiles + spread + lead });
 }

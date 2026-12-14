@@ -41,8 +41,10 @@ export interface Course<World extends string = string> {
   song: SongId;
   /** False: reachable only by `?course=` and tests; never written to `lastCourse` and never given a best. */
   listed: boolean;
-  /** A good swimmer's finish on Hard, in ticks. Difficulty bars derive from it. */
+  /** The mean expert finish on Hard, in ticks. Difficulty bars derive from it. */
   parTicks: number;
+  /** Target time for the chasing pack on Normal and Hard. Defaults to par until tuned. */
+  rivalPaceTicks?: number;
   /** Course overrides of the medium's numbers. */
   tuning?: CourseTuning;
   /**

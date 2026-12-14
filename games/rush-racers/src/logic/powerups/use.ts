@@ -151,7 +151,7 @@ export function sustainItems(world: World, racers: readonly Racer[]): void {
 }
 
 /** The unit input direction, or straight ahead along facing when there is no input. */
-function aimOf(racer: Racer, move: Vec): Vec {
+export function aimOf(racer: Racer, move: Vec): Vec {
   const size = length(move.x, move.y);
   return size === 0 ? { x: racer.facing, y: 0 } : { x: move.x / size, y: move.y / size };
 }

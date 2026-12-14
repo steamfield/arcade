@@ -81,7 +81,7 @@ export const ITEM_USE = {
  * 3rd or 4th with a racer 8 or more tiles ahead; mimic, a squid locked on it within 8 tiles, or, while
  * leading the race, a racer within 4 tiles behind. Ink Sac's own rule already covers a leader's chaser.
  *
- * @param aim The unit aim the medium's steering chose this tick (`Steering.aim`).
+ * @param aim The unit direction the item will fire along, including the facing fallback at rest.
  * @param roll The tick's item draw from the racer's rng, in [0, 1).
  */
 export function chooseItemSlot(world: World, racer: Racer, aim: Vec, roll: number): number | null {

@@ -89,6 +89,8 @@ export interface Steering {
   move: Vec;
   kick: boolean;
   kickHeld: boolean;
+  /** An item needed for the planned move, ahead of ordinary item tactics. */
+  useSlot?: number;
   /** The aim after wobble and avoidance; item use reads it. */
   aim: Vec;
   /** True while the medium is recovering from being stuck; the rival then uses no items. */

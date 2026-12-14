@@ -124,7 +124,6 @@ const LEVEL: LevelDef = {
   },
 };
 
-/** Pace target for the pack. Hard balance runs check expert finishes against this time. */
 const PAR_TICKS = 8950;
 
 const NORMAL_CATCH_UP = { lagTiles: 4, max: 1.15 };
@@ -167,6 +166,7 @@ export const SUNLIT_SHALLOWS: ShippedCourse = {
   ],
   tuning: { force: 272 },
   parTicks: PAR_TICKS,
+  rivalPaceTicks: 8950,
   sections: SECTIONS,
   catchUp: { normal: NORMAL_CATCH_UP, hard: { lagTiles: 6 } },
 };

@@ -3,10 +3,13 @@
  * RAM_SAVING_TILES shorter, it may follow the ram field and dash sideways into the cloud, holding
  * toward it without replanning until the cloud pops or the dash's window ends; after that it leaves
  * the ram field for a while. Otherwise it dashes on a straight it is already flying level along, as
- * its `kickSkill` allows. Every choice is a roll of the tick's kick draw against `kickSkill`.
+ * its `kickSkill` allows on the practice course. Listed races use a held Jet Pack for the shortcut.
  */
+import { courseById } from '../../courses/index.ts';
 import { isSolid } from '../../level/query.ts';
 import { canDash } from '../../powerups/dash-meter.ts';
+import { firstSlotWhere } from '../../powerups/inventory.ts';
+import { canFire } from '../../powerups/use.ts';
 import { centreOf } from '../../racers.ts';
 import { type Racer, TILE, type Vec, type World } from '../../types.ts';
 import type { Steering } from '../types.ts';
@@ -29,15 +32,24 @@ const RAM_REST_TICKS = 600;
 
 /**
  * Whether to follow the ram field from `tile`: a dash is ready, a puff cloud blocks a way at least
- * RAM_SAVING_TILES shorter, and the skill roll passes (once; a rival already ramming keeps at it).
+ * RAM_SAVING_TILES shorter, and (for practice kicks only) the skill roll passes.
  *
  * @throws {Error} When the world's nav isn't flight's.
  */
 export function choosesRam(world: World, racer: Racer, memory: FlightPilot, tile: Vec, roll: number): boolean {
-  if (memory.ramRestTicks > 0 || !dashReady(racer)) return false;
+  if (memory.ramRestTicks > 0) return false;
+  const dash = puffBurst(world, racer);
+  if (dash === null) return false;
   const saving = flightRouteDistanceAt(world, tile, 'steer') - flightRouteDistanceAt(world, tile, 'ram');
   if (!(saving >= RAM_SAVING_TILES)) return false;
-  return memory.route === 'ram' || roll < racer.profile.kickSkill;
+  return dash !== 'kick' || memory.route === 'ram' || roll < racer.profile.kickSkill;
+}
+
+/** Listed races require a usable Jet Pack slot. The practice course still has a kick meter. */
+export function puffBurst(world: World, racer: Racer): number | 'kick' | null {
+  if (!courseById(world.course)?.listed) return dashReady(racer) ? 'kick' : null;
+  const slot = firstSlotWhere(racer, (item, index) => item.kind === 'jetFin' && canFire(world, racer, index));
+  return slot < 0 ? null : slot;
 }
 
 /**
@@ -46,10 +58,17 @@ export function choosesRam(world: World, racer: Racer, memory: FlightPilot, tile
  *
  * @throws {Error} When the racer's motion isn't flight's.
  */
-export function dashAtPuff(racer: Racer, memory: FlightPilot, numbers: FlightPilotNumbers, puff: Vec): Steering {
+export function dashAtPuff(
+  racer: Racer,
+  memory: FlightPilot,
+  numbers: FlightPilotNumbers,
+  puff: Vec,
+  dash: number | 'kick',
+): Steering {
   leaveRam(memory);
   memory.puffDash = { tile: puff, ticksLeft: numbers.dashTicks };
-  return { ...holdTowardPuff(racer, memory, numbers, puff), kick: true, kickHeld: true };
+  const steer = holdTowardPuff(racer, memory, numbers, puff);
+  return dash === 'kick' ? { ...steer, kick: true, kickHeld: true } : { ...steer, useSlot: dash };
 }
 
 /** Leaves the ram field for RAM_REST_TICKS: back to the steer field, its waypoint forgotten. */
@@ -100,6 +119,6 @@ export function wantsStraightDash(world: World, racer: Racer, memory: FlightPilo
 }
 
 /** The dash is off cooldown and the meter holds a charge. */
-export function dashReady(racer: Racer): boolean {
+function dashReady(racer: Racer): boolean {
   return racer.kickCooldown === 0 && canDash(racer);
 }

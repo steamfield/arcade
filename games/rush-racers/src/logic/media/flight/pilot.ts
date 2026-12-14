@@ -11,6 +11,7 @@
  */
 
 import { avoidHazards } from '../../ai/avoid.ts';
+import { courseById } from '../../courses/index.ts';
 import { tileOf } from '../../level/query.ts';
 import { length } from '../../num.ts';
 import { centreOf } from '../../racers.ts';
@@ -19,7 +20,7 @@ import { type MoveModifiers, type Racer, TILE, type Vec, type World } from '../.
 import { effectiveTuning } from '../index.ts';
 import type { AiDraws, Steering } from '../types.ts';
 import { bounceStillPlanned } from './bounce-plan.ts';
-import { dashAtPuff, dashReady, holdTowardPuff, leaveRam, puffStillDashedAt, wantsStraightDash } from './dashes.ts';
+import { dashAtPuff, holdTowardPuff, leaveRam, puffBurst, puffStillDashedAt, wantsStraightDash } from './dashes.ts';
 import { flightMotion } from './data.ts';
 import { sampleFlightEnvironment } from './env.ts';
 import { replan } from './replan.ts';
@@ -103,7 +104,12 @@ export function steerFlyer(
   }
   // Physics saw the stick that reached it, which a stun or trap zeroes: a press must start from that.
   memory.upHeld = flightMotion(racer.motion).upWasHeld;
-  const numbers = flightPilotNumbers(effectiveTuning(world), mods, sampleFlightEnvironment(world, racer));
+  const numbers = flightPilotNumbers(
+    effectiveTuning(world),
+    mods,
+    sampleFlightEnvironment(world, racer),
+    courseById(world.course)?.listed,
+  );
   if (memory.ramRestTicks > 0) memory.ramRestTicks--;
   if (memory.bounceRestTicks > 0) memory.bounceRestTicks--;
   const puff = puffStillDashedAt(world, memory);
@@ -173,9 +179,11 @@ function flyToTarget(
 ): Steering {
   const centre = centreOf(racer);
   const tile = tileOf(centre);
-  const canRam = memory.route === 'ram' && dashReady(racer);
-  const puff = canRam ? flightPuffInDashLine(world, tile, racer.facing, numbers.dashReachTiles) : null;
-  if (puff) return dashAtPuff(racer, memory, numbers, puff);
+  if (memory.route === 'ram') {
+    const dash = puffBurst(world, racer);
+    const puff = flightPuffInDashLine(world, tile, racer.facing, numbers.dashReachTiles);
+    if (puff && dash !== null) return dashAtPuff(racer, memory, numbers, puff, dash);
+  }
   if (memory.waypoint && isCannonTile(world, memory.waypoint) && !memory.stormHold) {
     const x = stopStick(racer, numbers, memory.target.x - centre.x);
     const y = verticalStick(racer, memory, numbers, memory.target.y - centre.y);

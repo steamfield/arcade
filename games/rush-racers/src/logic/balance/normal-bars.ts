@@ -39,9 +39,10 @@ export function describeNormal(character: CharacterId, courseId: string = DEFAUL
     const expert = (): Run[] => SEEDS.map((seed) => race(BOT_PROFILES.expert, character, seed, 'normal', courseId));
 
     it(
-      `lets a player who never dashes or fires place top 3 in at least ${NO_DASH_TOP_THREE_MIN} of ${SEEDS.length} races`,
+      `lets a player using only steering place top 3 in at least ${NO_DASH_TOP_THREE_MIN} of ${SEEDS.length} races`,
       () => {
         const runs = noDash();
+        expect(runs.map((run) => run.firstButtonTick)).toEqual(SEEDS.map(() => null));
         expect(runs.map((run) => run.playerActions)).toEqual(runs.map(() => ({ dashes: 0, uses: 0 })));
         expect(topThree(runs), `no-dash top 3:\n${table(runs)}`).toBeGreaterThanOrEqual(NO_DASH_TOP_THREE_MIN);
       },

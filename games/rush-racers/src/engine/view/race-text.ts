@@ -14,6 +14,7 @@
 import { TICK_HZ } from '@arcade/core';
 import type Phaser from 'phaser';
 import type { Course } from '../../logic/courses/types.ts';
+import { activeHumans } from '../../logic/racers.ts';
 import {
   type CharacterId,
   DIFFICULTIES,
@@ -79,9 +80,10 @@ export function standingsRow(
   racer: { character: CharacterId; finished: { tick: number } | null },
   place: number,
   course: Pick<Course, 'id' | 'world'>,
-  unfinished: 'behind' | 'timeout' = 'timeout',
+  world?: World,
 ): string {
-  const time = racer.finished ? formatRaceTime(racer.finished.tick) : unfinished === 'behind' ? 'BEHIND' : NO_TIME_TEXT;
+  const trailing = world?.race.endsWhen === 'player' && activeHumans(world).every((human) => human.finished);
+  const time = racer.finished ? formatRaceTime(racer.finished.tick) : trailing ? 'BEHIND' : NO_TIME_TEXT;
   const name = racerShortName(racer.character, course).toUpperCase();
   return `${ordinal(place).toUpperCase().padEnd(4)}${name.padEnd(7)}${time.padStart(7)}`;
 }
