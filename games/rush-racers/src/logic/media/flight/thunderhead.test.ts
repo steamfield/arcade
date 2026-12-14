@@ -1,6 +1,8 @@
 /** Stick-only routes on Thunderhead Pass, with the real winds, feather pickups and ring boosts. */
 import { EventLog } from '@arcade/core';
 import { expect, it } from 'vitest';
+import { BOT_PROFILES } from '../../ai/profiles.ts';
+import { race, racesTimeoutMs } from '../../balance/race-bots.ts';
 import { COURSES } from '../../courses/index.ts';
 import type { GameEvent } from '../../events.ts';
 import { PEARL } from '../../powerups/tuning.ts';
@@ -162,3 +164,13 @@ it('leaves the upper cannon through all six rings without spending the flap tapp
   expect(ticksOfRacer(race.log, 'racer.flapped')).toEqual([1]);
   expect(centreOf(race.player).x).toBeGreaterThan(1290 * TILE);
 });
+
+it(
+  'flies through the lower opening after a rival breaks only the bottom of the mooring deck puff wall',
+  () => {
+    const run = race(BOT_PROFILES.expert, 'rudy', 145, 'hard', 'thunderhead-pass');
+    expect(run.finish.player).not.toBeNull();
+    expect(run.longestStall.player).toBeLessThan(600);
+  },
+  racesTimeoutMs(1),
+);

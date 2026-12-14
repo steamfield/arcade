@@ -8,8 +8,7 @@
 import { courseById } from '../../courses/index.ts';
 import { isSolid } from '../../level/query.ts';
 import { canDash } from '../../powerups/dash-meter.ts';
-import { firstSlotWhere } from '../../powerups/inventory.ts';
-import { canFire } from '../../powerups/use.ts';
+import { canStartBurst, firstSlotWhere } from '../../powerups/inventory.ts';
 import { centreOf } from '../../racers.ts';
 import { type Racer, TILE, type Vec, type World } from '../../types.ts';
 import type { Steering } from '../types.ts';
@@ -48,8 +47,8 @@ export function choosesRam(world: World, racer: Racer, memory: FlightPilot, tile
 /** Listed races require a usable Jet Pack slot. The practice course still has a kick meter. */
 export function puffBurst(world: World, racer: Racer): number | 'kick' | null {
   if (!courseById(world.course)?.listed) return dashReady(racer) ? 'kick' : null;
-  if (racer.profile.itemAggression === 0) return null;
-  const slot = firstSlotWhere(racer, (item, index) => item.kind === 'jetFin' && canFire(world, racer, index));
+  if (racer.profile.itemAggression === 0 || !canStartBurst(racer)) return null;
+  const slot = firstSlotWhere(racer, (item) => item.kind === 'jetFin');
   return slot < 0 ? null : slot;
 }
 

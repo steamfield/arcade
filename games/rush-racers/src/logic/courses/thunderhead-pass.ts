@@ -255,17 +255,16 @@ const LEVEL: LevelDef = {
   shiftingWind: [{ cols: [250, 289], periodTicks: 360, offsetTicks: 180, push: 70 }],
 };
 
-const PAR_TICKS = 9172;
+/** Expert finish on Hard, averaged over all eight characters and seeds 1–200. All 1,600 finished. */
+const PAR_TICKS = 9047;
 
 // Allow room for a clean flap sequence to pull ahead. On Hard a slower pilot still faces
 // the par-paced chase. Wind accounts for part of travel and ignores catch-up force.
-const HARD_LAG_TILES = 8;
-
-const NORMAL_LAG_TILES = 1.75;
+const HARD_LAG_TILES = 8.5;
 
 // Gusts keep pushing at full speed even when a child pauses. Leave room to catch the pack
 // after a fall, with the rivals still moving visibly down the course.
-const EASY_CHASE = { min: 0.25, lagTiles: 55 };
+const EASY_CHASE = { min: 0.2, lagTiles: 55 };
 
 /** The zones the race screen calls out, one per part of the list above. */
 const SECTIONS: readonly CourseSection[] = [
@@ -298,8 +297,8 @@ export const THUNDERHEAD_PASS: ShippedCourse = {
   ],
   parTicks: PAR_TICKS,
   rivalPaceTicks: 9172,
-  // The no-dash pilot flew a median 148.7 s on Normal as Rudy over seeds 1-5.
+  // Cruise keeps the opening ring line reachable on a held glide.
   tuning: { extra: { cruise: 170 } },
   sections: SECTIONS,
-  catchUp: { hard: { lagTiles: HARD_LAG_TILES }, normal: { lagTiles: NORMAL_LAG_TILES }, easy: EASY_CHASE },
+  catchUp: { hard: { lagTiles: HARD_LAG_TILES }, normal: { lagTiles: 2.1 }, easy: EASY_CHASE },
 };

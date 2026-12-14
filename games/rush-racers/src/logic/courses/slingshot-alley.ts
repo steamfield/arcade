@@ -308,7 +308,8 @@ const LEVEL: LevelDef = {
   asteroids: ASTEROIDS,
 };
 
-const PAR_TICKS = 9140;
+/** Expert finish on Hard, averaged over all eight characters and seeds 1–200. All 1,600 finished. */
+const PAR_TICKS = 9119;
 
 const NORMAL_LAG_TILES = 6;
 

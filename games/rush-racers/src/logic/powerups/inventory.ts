@@ -10,6 +10,11 @@
 import { stackMaxFor } from '../abilities.ts';
 import type { HeldItem, PowerUpKind, Racer, World } from '../types.ts';
 
+/** Whether a held burst is ready, including on a route that requires it. */
+export function canStartBurst(racer: Racer): boolean {
+  return racer.status.fallen === 0 && racer.useCooldown === 0 && racer.status.dashing === 0;
+}
+
 /** The item in the selected slot, or null when nothing is held. */
 export function selectedItem(racer: Racer): HeldItem | null {
   return itemAt(racer, racer.selected);

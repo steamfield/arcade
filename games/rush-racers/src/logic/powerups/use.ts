@@ -33,7 +33,7 @@ import { fireCannonballDash, fireJets } from './bursts.ts';
 import { shotRules, shotStyleOf } from './cannonball/index.ts';
 import { meteorTarget } from './cannonball/meteor.ts';
 import { spawnDecoy } from './decoys.ts';
-import { cycleSelection, itemAt, selectedSlot, selectSlot, spendCharge } from './inventory.ts';
+import { canStartBurst, cycleSelection, itemAt, selectedSlot, selectSlot, spendCharge } from './inventory.ts';
 import { layRiptide, riptideLane } from './riptides.ts';
 import { BUBBLE, INFLATE, INK, USE_COOLDOWN_TICKS } from './tuning.ts';
 import { twistRules, twistStyleOf } from './twists/index.ts';
@@ -53,10 +53,10 @@ export function canFire(world: World, racer: Racer, slot: number, move: Vec = { 
   if (!item || racer.status.fallen > 0 || racer.useCooldown > 0) return false;
   switch (item.kind) {
     case 'jetFin':
-      return racer.status.dashing === 0;
+      return canStartBurst(racer);
     case 'cannonball': {
       const style = shotStyleOf(world);
-      if (style === null) return racer.status.dashing === 0;
+      if (style === null) return canStartBurst(racer);
       return style !== 'meteor' || meteorTarget(world, racer) !== null;
     }
     case 'riptide':

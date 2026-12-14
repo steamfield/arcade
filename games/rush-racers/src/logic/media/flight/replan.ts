@@ -7,7 +7,7 @@
  * which side the point lies on and whether the way carries on past it, so the pilot flies through a
  * point on a straight rather than stopping on it. The next read comes `reactionTicks` later.
  */
-import { tileCentre, tileOf } from '../../level/query.ts';
+import { cellAt, isSolid, tileCentre, tileOf } from '../../level/query.ts';
 import { centreOf } from '../../racers.ts';
 import { type Racer, TILE, type Vec, type World } from '../../types.ts';
 import type { AiDraws } from '../types.ts';
@@ -46,7 +46,10 @@ export function replan(
   const tile = tileOf(centreOf(racer));
   const route = choosesRam(world, racer, memory, tile, draws.kick) ? 'ram' : 'steer';
   const ahead = flightCornerAhead(world, tile, LOOKAHEAD_TILES, route);
-  const kept = lost || route !== memory.route ? null : furtherAlong(world, route, memory.waypoint, ahead);
+  // A rival can open just the lower part of a puff wall. If we hit the lip, follow
+  // the new corner down to the opening instead of aiming at the old point beyond it.
+  const blocked = route === 'steer' && racer.body.vx === 0 && puffInFront(world, tile, memory.waypoint);
+  const kept = lost || blocked || route !== memory.route ? null : furtherAlong(world, route, memory.waypoint, ahead);
   memory.route = route;
   memory.waypoint = kept ?? ahead;
   const cannon = isCannonTile(world, memory.waypoint);
@@ -62,6 +65,12 @@ export function replan(
   memory.heading = headingTo(centreOf(racer), memory.target);
   memory.through = !setPiece && !memory.stormHold && wayCarriesOn(world, route, memory.waypoint, memory.heading);
   memory.replanIn = Math.max(0, racer.profile.reactionTicks - 1);
+}
+
+function puffInFront(world: World, tile: Vec, waypoint: Vec | null): boolean {
+  if (!waypoint || waypoint.x === tile.x) return false;
+  const x = tile.x + Math.sign(waypoint.x - tile.x);
+  return cellAt(world.level, x, tile.y) === 'coral' && isSolid(world.level, world.broken, x, tile.y);
 }
 
 /** The side `target` lies on from `centre`: -1 left, 1 right, 0 within ACROSS_PX of straight above or below. */

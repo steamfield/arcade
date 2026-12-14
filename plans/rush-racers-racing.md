@@ -65,10 +65,12 @@ Ten Normal seeds as Rudy with the same expert steering policy, in seconds. Plain
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Sunlit Shallows | 153.0 | 150.3 | 149.3 | 150.9 | 9 |
 | Bramble Run | 146.6 | 146.6 | 144.3 | 143.6 | 8 |
-| Thunderhead Pass | 146.0 | 146.1 | 146.1 | 146.0 | 10 |
+| Thunderhead Pass | 146.1 | 146.1 | 146.1 | 146.0 | 10 |
 | Slingshot Alley | 150.9 | 150.6 | 150.6 | 150.4 | 10 |
 
-These are medians. Bursts have little effect on the open flight and drift times. A player can save the item for contact or a shortcut. The simulations measure timing. Enjoyment still needs human playtests.
+These are medians over seeds 1–10. Skipping Jet Fins added at most 0.7 seconds to the median, on Bramble Run. The steering-only pilot across all eight racers won 71 of 80 on Reef, 63 on foot, 78 in flight and 79 in space. The other 29 runs finished second. Every combination of course and character won at least five races. The simulations measure timing. Enjoyment still needs human playtests.
+
+After the final puff fix the two-tile Normal target left Gil below the four-win margin. Both 2.1 and 2.5 tiles cleared the margin across the roster. We kept 2.1 so the pack stays closer. Easy’s minimum chase multiplier came down from 0.25 to 0.20 so a child has time to recover. Hard uses an 8.5-tile target after a run at eight left Gil with 16 of 30 wins against a floor of 17.
 
 Marked supplies made the extra rival draw excessive on Easy and Normal. Removing the extra draw reduced Nib’s median from 15 to 10.5 uses in the 40-race sample. Easy flight now allows a ten-second pause and recovery to the podium in two of three scripted runs.
 
@@ -87,6 +89,18 @@ The independent Astra code review found eight issues. Accepted all eight.
 - The audio test checks pitch through consecutive rings, a gap and a race restart.
 
 The second review confirmed all eight fixes. It also caught a pilot with item use disabled committing to the puff route. The route now requires a pilot that can spend items. The regression failed with a broken puff and passed with the puff intact and the pilot turning back.
+
+### Extended flight checks
+
+The full Hard sample exposed a rare stalled route. On seed 145, another racer broke only the two bottom tiles of a puff wall at column 1388. Rudy kept aiming for a waypoint on the other side of the solid lip. A pilot that hits a puff now reads the new corner instead of holding the old target. The regression failed on a timeout and now requires a finish without a ten-second stall.
+
+The game check caught a circular import between flight route planning and the projectile registry. Moving burst eligibility to the inventory module kept the two decisions consistent and removed the dependency on firing effects.
+
+The course harness measured every character on Hard over seeds 1–200. All 6,400 finished. Rounded mean finish times were 8,982 ticks on Sunlit Shallows, 8,854 on Bramble Run, 9,047 on Thunderhead Pass and 9,119 on Slingshot Alley. With those par values, the fewest close wins for any character on any course was 25 of 30. The minimum is 16.
+
+### Release decision
+
+Approved for main under the user’s delegated release decision. The phase tag is the integrated candidate. The review fixes and final balance measurements follow it on the release branch. The game check, all 120 browser smoke cases and the 278 difficulty cases across the full run and affected reruns passed. The engineering checks support release. The human rating remains unmeasured.
 
 ## Follow-ups
 
