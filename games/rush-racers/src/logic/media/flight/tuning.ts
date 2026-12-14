@@ -37,7 +37,7 @@ export const FLIGHT_TUNING = {
     maxFall: 240,
     flapLift: 150,
     flapCooldownTicks: 12,
-    glideFall: 50,
+    glideFall: 18,
     diveAccel: 520,
     diveMaxFall: 340,
     diveCarry: 0.4,

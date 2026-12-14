@@ -48,6 +48,7 @@ export function afterFlightMove(
   if (activeCannonRide(world, racer.id)) {
     // Like respawn, require a fresh Up press once flight can see the stick again.
     motion.upWasHeld = true;
+    motion.bufferedFlap = null;
     motion.diving = false;
     motion.dashWindow = 0;
     motion.flapCooldown = Math.max(0, motion.flapCooldown - 1);
@@ -61,6 +62,7 @@ export function afterFlightMove(
   }
   if (isBelowLevel(world.level, body)) {
     const { respawnTicks } = flightExtra(effectiveTuning(world));
+    motion.bufferedFlap = null;
     fallOut(racer, events, respawnTicks);
   }
 }
@@ -108,6 +110,7 @@ function resetAfterRespawn(motion: FlightMotion): void {
   // through the wait is unknown: count it as held, and a flap back in play needs a fresh press.
   motion.upWasHeld = true;
   motion.flapCooldown = 0;
+  motion.bufferedFlap = null;
   motion.diving = false;
   motion.dashWindow = 0;
 }
