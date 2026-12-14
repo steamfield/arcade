@@ -20,7 +20,7 @@ const LAUNCH_AIR_TICKS = 60;
 export default scenario({
   description: 'riding a geyser vent eruption up throws the swimmer out of the water into a long breach',
   start: { save: HARD_SAVE, seed: 1, query: { stage: 'surface' } },
-  input: [...TITLE_TO_RACE, wait(180), hold('right', 185), wait(70), hold('up', 80), wait(120)],
+  input: [...TITLE_TO_RACE, wait(180), hold('right', 142), wait(113), hold('up', 80), wait(120)],
   expect({ events }) {
     const eruptions = events.filter((e) => e.type === 'vent.erupted' && e.vent === SURFACE_VENT).map((e) => e.tick);
     const breaches = events.filter((e) => e.type === 'racer.breached' && e.id === 'player').map((e) => e.tick);

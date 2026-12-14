@@ -1,8 +1,7 @@
 /**
  * How the difficulty harness drives the player's racer with a bot. Most bots drive it the way a
  * rival drives itself: the world asks the rival AI each tick. The no-dash bot (`BOT_PROFILES.noDash`)
- * must never dash or fire, and the rival AI adds a dash of its own when a crab or eel is about to
- * touch it, so the harness asks the AI for that bot's steering and passes on only the stick, as
+ * must never defend or fire, so the harness passes on only the rival pilot's stick movement, as
  * input a player who holds forward and steers would give. Test-only; nothing in the game imports it.
  */
 import type { Rng } from '@arcade/core';

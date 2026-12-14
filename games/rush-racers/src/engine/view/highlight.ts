@@ -24,7 +24,7 @@ export function highlight(events: readonly Stamped<RuntimeEvent>[], local: Racer
     if (event.type === 'enemy.bonked' && event.by === local) bonks++;
     if (event.type === 'shield.popped' && event.id === local) blocks++;
   }
-  if (best >= 3) return best + ' RING STREAK';
+  if (best >= 3) return `${best} RING STREAK`;
   if (dodges) return dodges + (dodges === 1 ? ' DODGE' : ' DODGES');
   if (bonks) return bonks + (bonks === 1 ? ' BONK' : ' BONKS');
   if (blocks) return blocks + (blocks === 1 ? ' BLOCK' : ' BLOCKS');

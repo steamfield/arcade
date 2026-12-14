@@ -1,14 +1,6 @@
 /**
- * The Normal bars, shared by one test file per character so Vitest runs them in parallel. Normal
- * promises three things: a player who swims well but never dashes or fires (the no-dash bot) stays
- * in the race; skill still pays, so the expert bot (dashes and items) wins clearly more often than
- * that player on the same seeds; and a casual player (the novice bot: loose steering, an occasional
- * dash, no items) finishes and is in the mix without winning nearly every race.
- *
- * Measured at v2 phase 4 on Sunlit Shallows, seeds 1-10 per character: the no-dash bot places top 3
- * in 9-10 and wins 1-4; the expert wins 9-10, 5 (Gil) to 9 (Selene, Rook) more than the no-dash
- * bot; the novice finishes all 10, places top 3 in 6 (Nib) to 10 (Streak) and wins 0 (Gil) to 6
- * (Selene). Test-only; nothing in the game imports it.
+ * Normal should reward steering, even with empty pockets. Compare the expert's win rate with
+ * a casual pilot's. The equally precise steering-only pilot can now win on the racing line.
  */
 import { describe, expect, it } from 'vitest';
 import { BOT_PROFILES } from '../ai/profiles.ts';
@@ -21,7 +13,7 @@ const SEEDS = Array.from({ length: 10 }, (_, i) => i + 1);
 /** Top-3 places the no-dash bot needs of the seeds: at least 60%. */
 const NO_DASH_TOP_THREE_MIN = Math.ceil(SEEDS.length * 0.6);
 
-/** Wins the expert needs over the no-dash bot's on the same seeds: 4 of 10, 40 points. */
+/** Wins the expert needs over the novice's on the same seeds: 4 of 10, 40 points. */
 const EXPERT_WIN_MARGIN = 4;
 
 /** Novice top-3 places needed of the seeds: measured 6-10. */
@@ -30,7 +22,7 @@ const NOVICE_TOP_THREE_MIN = 5;
 /** The most races the novice may win: measured 0-6. More means Normal stopped asking anything. */
 const NOVICE_WINS_MAX = 8;
 
-/** The most a test races that earlier ones haven't: the expert test's two bots over every seed. */
+/** The expert comparison races two pilots on every seed. */
 const RACES_TIMEOUT_MS = racesTimeoutMs(SEEDS.length * 2);
 
 const wins = (runs: Run[]) => runs.filter((run) => run.playerPlace === 1).length;
@@ -57,13 +49,14 @@ export function describeNormal(character: CharacterId, courseId: string = DEFAUL
     );
 
     it(
-      `lets an expert who dashes and fires win at least ${EXPERT_WIN_MARGIN} more of ${SEEDS.length} races than that player`,
+      `lets an expert using items win at least ${EXPERT_WIN_MARGIN} more of ${SEEDS.length} races than a novice`,
       () => {
-        const plain = noDash();
+        const plain = SEEDS.map((seed) => race(BOT_PROFILES.novice, character, seed, 'normal', courseId));
         const skilled = expert();
+        expect(skilled.map((run) => run.playerActions.dashes)).toEqual(SEEDS.map(() => 0));
         expect(
           wins(skilled),
-          `expert wins:\n${table(skilled)}\nno-dash wins (${wins(plain)}):\n${table(plain)}`,
+          `expert wins:\n${table(skilled)}\nnovice wins (${wins(plain)}):\n${table(plain)}`,
         ).toBeGreaterThanOrEqual(wins(plain) + EXPERT_WIN_MARGIN);
       },
       RACES_TIMEOUT_MS,

@@ -13,9 +13,10 @@ export function itemAction(world: World, racer: Racer, move?: Vec): string {
   const kind = selectedItem(racer)?.kind;
   if (!kind) return '';
   if (racer.status.stunned || racer.status.trapped || racer.status.fallen || racer.useCooldown) return 'WAIT';
-  if (kind === 'riptide' && !canFire(world, racer, selectedSlot(racer), move)) return 'BLOCK';
-  if (!canFire(world, racer, selectedSlot(racer), move))
+  if (!canFire(world, racer, selectedSlot(racer), move)) {
+    if (kind === 'riptide') return 'BLOCK';
     return kind === 'undertow' || kind === 'cannonball' ? 'HOLD' : 'WAIT';
+  }
   switch (kind) {
     case 'jetFin':
       return 'BURST';
@@ -32,7 +33,7 @@ export function itemAction(world: World, racer: Racer, move?: Vec): string {
     case 'cannonball':
       return shotStyleOf(world) ? 'SHOOT' : 'RAM';
     case 'undertow':
-      return twistStyleOf(world, kind) === 'headwind' ? 'BLOW' : 'PULL' + undertowTargets(world, racer).length;
+      return twistStyleOf(world, kind) === 'headwind' ? 'BLOW' : `PULL${undertowTargets(world, racer).length}`;
     case 'puffer':
       return 'SMASH';
     case 'riptide':

@@ -56,22 +56,18 @@ test('?debug=1&local=tess follows tess: the keyboard swims her and the summary d
   expect(localWarnings(game)).toEqual([]);
 });
 
-test('in a ?local=tess race the AI swims slot 1, and a dash kicks tess alone', async ({ game }) => {
-  await startRace(game, { debug: true, local: 'tess', save: HARD_SAVE });
+test('in a ?local=tess race the AI swims slot 1, and only tess fires the selected squid', async ({ game }) => {
+  await startRace(game, { debug: true, local: 'tess', save: HARD_SAVE, stage: 'icons-a' });
   const start = await racersBySlot(game);
   await game.play([wait(COUNTDOWN_TICKS), wait(SWIM_TICKS)]);
   expect((await racersBySlot(game)).player?.body.x).toBeGreaterThan(start.player?.body.x ?? 0);
-
   const beforeTap = await game.events();
-  await game.play([tap('dash')]);
+  await game.play([tap('fire')]);
   const all = await game.events();
-  // The tap is one tick, so everything logged after it was stamped on the tap's tick.
   const onTap = all.slice(beforeTap.length);
-  const kicks = onTap.filter((event) => event.type === 'racer.kicked');
-  expect(kicks, 'the dash press kicks tess and nobody else').toEqual([
-    expect.objectContaining({ type: 'racer.kicked', id: 'tess' }),
+  expect(onTap.filter((event) => event.type === 'item.used')).toMatchObject([
+    { id: 'tess', kind: 'homingSquid', slot: 0, chargesLeft: 0 },
   ]);
-  expect(onTap.map((event) => event.tick)).toEqual(onTap.map(() => kicks[0]?.tick));
   expect(all.filter((event) => event.type === 'racer.takeover' && event.id === 'tess')).toEqual([]);
 });
 

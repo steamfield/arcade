@@ -1,7 +1,7 @@
 /**
  * Every action Rush Racers understands, with its keys and touch controls.
  * Scenarios are typed against `Action`. `fire` uses the selected item and confirms in menus; `dash`
- * kicks and goes back; `prev` and `next` move the item selection.
+ * defends in a race and goes back in menus; `prev` and `next` move the item selection.
  */
 import { createInput } from '@arcade/input';
 

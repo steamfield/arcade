@@ -156,13 +156,21 @@ function createStandings(
   local: RacerId,
 ): StandingsView {
   const { heads } = cast;
+  // The clock stops with the last human. A trailing rival still on course did not time out.
+  const trailing = world.race.endsWhen === 'player' && world.humans.every((id) => racerIn(world, id).finished);
   const rows = standings.map((id, index) => {
     const racer = racerIn(world, id);
     const y = ROWS.y + index * ROWS.pitch;
-    const label = createLabel(scene, ROWS.x, y, standingsRow(racer, index + 1, course), {
-      tone: id === local ? 'sun' : 'foam',
-      outline: true,
-    }).setVisible(false);
+    const label = createLabel(
+      scene,
+      ROWS.x,
+      y,
+      standingsRow(racer, index + 1, course, trailing ? 'behind' : 'timeout'),
+      {
+        tone: id === local ? 'sun' : 'foam',
+        outline: true,
+      },
+    ).setVisible(false);
     const head =
       id === local
         ? scene.add

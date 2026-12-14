@@ -20,7 +20,6 @@ import {
   type Vec,
   type World,
 } from '../../types.ts';
-import type { CourseEnemy } from './encounters.ts';
 import { EEL } from './tuning.ts';
 
 /** Sides an eel's hole may be on, in the order they are tried, each with the way it lunges from there. */
@@ -73,7 +72,7 @@ export function eelOutward(level: Level, home: Vec): Vec {
  * Starts an ambush hidden and ready, or places a rhythmic eel at its tile's cycle offset.
  * An eel that starts in its warning announces its next one.
  */
-export function startEel(eel: CourseEnemy): void {
+export function startEel(eel: Enemy): void {
   if (eel.tactic === 'ambush') {
     eel.modeTicks = HIDDEN_TICKS;
     placeEel(eel);
@@ -115,7 +114,7 @@ function approaching(eel: Enemy, racers: readonly Racer[], warning: number): boo
  *
  * @param index The eel's place in `world.enemies`, for events.
  */
-export function stepEel(world: World, eel: CourseEnemy, index: number, racers: readonly Racer[]): void {
+export function stepEel(world: World, eel: Enemy, index: number, racers: readonly Racer[]): void {
   const ambush = eel.tactic === 'ambush';
   const warning = ambush && world.difficulty === 'easy' ? EEL.easyWarning : EEL.telegraphTicks;
   eel.modeTicks += 1;

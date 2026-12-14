@@ -56,7 +56,7 @@ test('SWAP shows once the player has fired and still holds two items, and goes w
   expect(await game.summary()).toMatchObject({ hints: { swap: false }, selected: 2 });
 });
 
-test('a squid locked on the player calls for a DASH only once it is close enough to dodge', async ({ game }) => {
+test('a squid locked on the player calls for a DODGE only once it is close enough to dodge', async ({ game }) => {
   await game.open({ scene: 'race', debug: true, query: { stage: 'squid-lockon' } });
   await game.advance(COUNTDOWN_TICKS + 1);
   const far = await game.summary();
@@ -67,10 +67,12 @@ test('a squid locked on the player calls for a DASH only once it is close enough
     await game.advance(2);
     const summary = await game.summary();
     const latched = (summary.threat as { latched: boolean }).latched;
-    called = (summary.hints as { kick: boolean }).kick;
+    called = (summary.threat as { counter: string | null }).counter === 'dodge';
     if (latched) break;
   }
-  expect(called, 'DASH! should show before the squid latches').toBe(true);
+  expect(called, 'DODGE! should show before the squid latches').toBe(true);
+  await game.play(parseInput('dash'));
+  expect(await game.summary()).toMatchObject({ threat: { lockedOn: false, latched: false, counter: null } });
 });
 
 test('the on-screen A button shows the selected item while one is held', async ({ game, page }) => {

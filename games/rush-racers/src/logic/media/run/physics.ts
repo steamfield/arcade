@@ -85,6 +85,7 @@ export function applyRunIntent(
 /** The extras run reads from `tuning.extra`. */
 const RUN_EXTRAS = [
   'runSpeed',
+  'hesitation',
   'gravity',
   'cutGravityMul',
   'maxFall',

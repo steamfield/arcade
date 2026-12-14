@@ -872,7 +872,7 @@ export class Runtime {
 
   /** What follows each step of the race world: the hints and the music's sense of how far along the race is. */
   private afterRaceStep(world: World): void {
-    this.hints = updateHints(this.hintMemory, world, this.hintConfig);
+    this.hints = updateHints(this.hintMemory, world, this.hintConfig, input.vector('move'));
     this.audio.onRaceProgress(this.raceFraction);
   }
 

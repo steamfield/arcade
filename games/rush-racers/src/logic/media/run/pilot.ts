@@ -41,12 +41,6 @@ const HOP_CLOSING_SPEED = 15;
 /** How close ahead, px between the two racers' facing edges, a racer has to be before a runner hops it. */
 const HOP_REACH_PX = 10;
 /**
- * Chance per tick, per unit of profile wobble, that a runner on flat ground lets go of the stick:
- * loose steering on land, where a direction is all the stick sets. The novice's 0.5 lets go on 37.5 %
- * of those ticks; the expert's 0.04 on about 2 %.
- */
-const HESITATE_PER_WOBBLE = 0.75;
-/**
  * The most often a runner lets go of the stick, per tick. Past about 44 % ground friction (900)
  * outweighs running acceleration (700) and a runner could never get back up to pace, so the
  * toddler's wobble of 1 is held here: loose, not stopped.
@@ -291,7 +285,7 @@ function standsOver(world: World, nav: RunNav, middle: number, width: number, ro
  * the run-up a planned jump needs.
  */
 function hesitatesOn(world: World, nav: RunNav, link: RunLink, racer: Racer, roll: number): boolean {
-  if (roll >= Math.min(HESITATE_MAX, racer.profile.wobble * HESITATE_PER_WOBBLE)) return false;
+  if (roll >= Math.min(HESITATE_MAX, racer.profile.wobble * runExtra(effectiveTuning(world)).hesitation)) return false;
   let next: RunLink | null = link;
   for (let links = 0; links <= HESITATE_CLEAR_LINKS; links++) {
     if (next?.kind !== 'walk' || !supportRemains(world, nav, next.to)) return false;

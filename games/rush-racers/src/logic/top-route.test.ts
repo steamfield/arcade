@@ -31,7 +31,7 @@ const TOP_ROUTE_MARGIN_TICKS = 300;
  * Re-pinned after the Jelly Field steering fix changed rival encounters and the route was re-recorded.
  * Re-pinned after lighting the cave exit changed the run to the finish.
  */
-const TOP_ROUTE_HASH = 3056539263;
+const TOP_ROUTE_HASH = 2350993092;
 
 /**
  * `hashWorld` at the end of `busyRace` on each level. The top route never dashes or uses an item,
@@ -54,9 +54,9 @@ const TOP_ROUTE_HASH = 3056539263;
  * Re-pinned for the lit cave exit and the Normal override of a 2-tile lag and a 1.15 catch-up cap.
  */
 const BUSY_RACE_HASHES: readonly [Difficulty, number][] = [
-  ['easy', 1728439817],
-  ['normal', 853171427],
-  ['hard', 4043989195],
+  ['easy', 2927154559],
+  ['normal', 1302540104],
+  ['hard', 1266879356],
 ];
 
 const KICK_EVERY_TICKS = 45;
@@ -65,7 +65,7 @@ const CYCLE_EVERY_TICKS = 97;
 
 /**
  * The default course on seed 1 at `difficulty` until all four finish (or the limit), with the
- * player swimming `TOP_ROUTE`'s moves while dashing, using and cycling items on fixed beats.
+ * player swimming `TOP_ROUTE`'s moves while defending, using and cycling items on fixed beats.
  */
 function busyRace(difficulty: Difficulty): World {
   const world = createWorld(DEFAULT_COURSE, new EventLog<GameEvent>(), {
@@ -136,7 +136,7 @@ describe('TOP_ROUTE on the default seed', () => {
   });
 
   it.each(BUSY_RACE_HASHES)(
-    'on %s, with dashes and items, raced until everyone is home, ends in the pinned world state',
+    'on %s, with defense and items, raced until everyone is home, ends in the pinned world state',
     (difficulty, pinned) => {
       const world = busyRace(difficulty);
 

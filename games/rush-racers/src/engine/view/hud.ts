@@ -2,14 +2,14 @@
  * The race HUD, built from the UI kit to the rects in UI.md and read from the
  * world each frame, for the local racer (the slot the screen follows). Along the top: the place
  * panel (the local racer's portrait and place numeral, with an arrow and a tone pop when the place changes), the
- * timer, the dash and item well (`hud-well.ts`), and a track-style progress strip
+ * timer, the item well and its action label (`hud-well.ts`), and a track-style progress strip
  * with one head per racer (spread apart when racers bunch, the local racer's never moved
  * unless the strip's end forces it) and the finish flag. Every piece sits clear of the
  * back link and the touch controls.
  *
  * Over the water: the centre splash (`race-text.ts`), a caption line for what
  * the local racer can't see (their own status, a squid locked on, rival bubbles out of view), and
- * the squid warnings in `threat-hud.ts` (an edge arrow, a DASH! prompt). Text
+ * the squid warnings in `threat-hud.ts` (an edge arrow and timed defense prompts). Text
  * over the water is foam or sun and outlined. Motion is timed from the world
  * tick and holds still under reduced motion.
  */

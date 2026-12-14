@@ -25,8 +25,8 @@ Test cases: buffered flap, cancel, line recovery, safe shark recovery, committed
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | games/rush-racers/src/logic/media/flight/, games/rush-racers/src/logic/courses/thunderhead-pass.ts, games/rush-racers/src/logic/pickups/rings.ts, games/rush-racers/src/logic/pickups/rings.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | running | deliver/racing-1a | ring lines flyable |
-| b | M | games/rush-racers/src/logic/hazards/enemies/, games/rush-racers/src/logic/courses/sunlit-shallows.ts, games/rush-racers/src/engine/view/enemy-view.ts, games/rush-racers/src/engine/view/enemy-look.ts, games/rush-racers/src/engine/view/enemy-look.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | running | deliver/racing-1b | Reef pursuit and ambush |
+| a | M | games/rush-racers/src/logic/media/flight/, games/rush-racers/src/logic/courses/thunderhead-pass.ts, games/rush-racers/src/logic/pickups/rings.ts, games/rush-racers/src/logic/pickups/rings.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | merged | t3/rush-racers-buffered-flap | ring lines flyable |
+| b | M | games/rush-racers/src/logic/hazards/enemies/, games/rush-racers/src/logic/courses/sunlit-shallows.ts, games/rush-racers/src/engine/view/enemy-view.ts, games/rush-racers/src/engine/view/enemy-look.ts, games/rush-racers/src/engine/view/enemy-look.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | merged | t3/reef-enemy-ambush | Reef pursuit and ambush |
 | c | M | games/rush-racers/src/logic/powerups/, games/rush-racers/src/logic/pickups/clams.ts, games/rush-racers/src/logic/pickups/clams.test.ts, games/rush-racers/src/logic/ai/items.ts, games/rush-racers/src/logic/ai/items.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | merged | t3/rush-racers-item-behavior | useful bursts and no waste |
 | d | M | games/rush-racers/src/engine/view/how-to-play/, games/rush-racers/src/engine/screens/how-to-play.ts, games/rush-racers/src/engine/screens/how-to-play.test.ts, games/rush-racers/src/engine/scenes/how-to-play.ts, games/rush-racers/src/engine/worlds/reef/cast.ts, games/rush-racers/src/engine/worlds/reef/cast.test.ts, games/rush-racers/src/engine/worlds/farside/cast.ts, games/rush-racers/scenarios/how-to-play.ts | contracts | | astra | merged | t3/rush-racers-how-to-play | accurate lessons |
 
@@ -49,6 +49,29 @@ Teach item bursts and timed defense in all How to Play text, demos and correspon
 ## Log
 
 Initial four regression checks fail against the reviewed build. Coordinate release as one phase because all four courses share balance gates.
+
+### Integration decisions
+
+Played and captured the listed courses with the original drills kept available. The course selector and character picker are now described accurately by Change course. A results row uses BEHIND for a rival still racing at the human finish. Previous bests stay intact because the race distance and target duration are comparable. Players keep their settings and race history.
+
+A timed turn or a burst beats the marked Reef encounters. Moving the pursuit from column 413 to 408 shows the fin before the vent decision. The lit path in the cave took 139 ticks through the test segment. The current took 92 on a clean pass and 144 on an eel strike. The original 60 Hz tests counted the last step from zero. These durations include the crossing step.
+
+The new cruise pace and the removal of repeatable acceleration invalidated the old expert advantage over equally precise steering. Keep the four-win margin against a novice and the separate six-podium floor for steering alone. The flight course now leaves space below the opening spark and removes the overhang over a stuck recovery at 544. Running hesitation scales with the course tuning. Keep the original timing in the unlisted run drill.
+
+Ten Normal seeds as Rudy with the same expert steering policy, in seconds. Plain steering strips all buttons. Defense adds only the contextual press. No jets allows the other items. The last column counts steering-only wins.
+
+| Course | Plain steering | Defense | No jets | All | Plain wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sunlit Shallows | 153.0 | 150.3 | 149.3 | 150.9 | 9 |
+| Bramble Run | 146.6 | 146.6 | 144.3 | 143.6 | 8 |
+| Thunderhead Pass | 146.0 | 146.1 | 146.1 | 146.0 | 10 |
+| Slingshot Alley | 150.8 | 150.7 | 150.7 | 150.6 | 10 |
+
+These are medians. Bursts have little effect on the open flight and drift times. A player can save the item for contact or a shortcut. The simulations measure timing. Enjoyment still needs human playtests.
+
+Marked supplies made the extra rival draw excessive on Easy and Normal. Removing the extra draw reduced Nib’s median from 15 to 10.5 uses in the 40-race sample. Easy flight now allows a ten-second pause and recovery to the podium in two of three scripted runs.
+
+The full game check and 120 production smoke cases passed. The first difficulty run exposed excess item use and three flight balance misses. All affected files passed after tuning. Hard uses the existing 30-seed checks per character to validate pace targets. We did not re-estimate every par from 200 seeds per character.
 
 ## Follow-ups
 

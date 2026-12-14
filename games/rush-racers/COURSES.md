@@ -366,3 +366,7 @@ pnpm arcade test rush-racers src/net src/logic/two-peers.test.ts
 ## A ninth character
 
 Not supported. Eight is built into the select screen: its 4x2 grid fills the space between the back link and the touch zones (UI.md "Select"), so a ninth needs that screen redesigned first. A character also needs a name, look, art and ability wording in every world, a rival profile (`logic/characters.ts`), and three bar files per listed course (`balance/sanity/files.test.ts`).
+
+## Race supplies and encounters
+
+A listed course uses steering, items and timed defense. Keep the raw kick for unlisted movement drills. In a course definition, `supplies` places per-racer items on reachable lines. Use `encounters` to assign a tactic at an existing enemy tile. Leave two open cells in an eel’s strike direction. `pursuitSpeed` scales the homing shot to course pace. Measure both clean steering and item use on the same seeds after adjusting the layout.

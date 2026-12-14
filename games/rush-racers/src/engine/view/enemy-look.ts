@@ -13,7 +13,6 @@
  * squashes: the tell is a steady warm tint and the `!`, and a defeat is the pop alone. Every timing
  * counts world ticks, so captures repeat. No Phaser here, so it runs under Node in tests.
  */
-import type { CourseEnemy } from '../../logic/hazards/enemies/encounters.ts';
 import { committed } from '../../logic/hazards/enemies/hunt.ts';
 import { EEL } from '../../logic/hazards/enemies/tuning.ts';
 import { type Enemy, TILE, type Vec } from '../../logic/types.ts';
@@ -112,7 +111,7 @@ const STILL_BUBBLES_PX = [5, 12] as const;
  * the world skin's body texture per enemy kind.
  */
 export function enemyLook(
-  enemy: CourseEnemy,
+  enemy: Enemy,
   moments: EnemyMoments,
   tick: number,
   reducedMotion: boolean,
@@ -193,7 +192,7 @@ function sharkLook(look: EnemyLook, enemy: Enemy, texture: string, tick: number,
 }
 
 /** While the jaws can still turn the alert stays up. At commitment the wake points down the fixed line. */
-function showHunt(look: EnemyLook, body: BodyLook, shark: CourseEnemy, target?: Vec): void {
+function showHunt(look: EnemyLook, body: BodyLook, shark: Enemy, target?: Vec): void {
   const { x, y } = shark.at;
   const locked = committed(shark);
   if (shark.mode === 'charge') {
@@ -222,7 +221,7 @@ function crabLook(look: EnemyLook, enemy: Enemy, texture: string, tick: number, 
  * The eel's hole always, in the wall behind its lunge direction `enemy.out`; eyes and bubbles while
  * it warns (`windup`); head and body while it is out.
  */
-function eelLook(look: EnemyLook, enemy: CourseEnemy, texture: string, reducedMotion: boolean): void {
+function eelLook(look: EnemyLook, enemy: Enemy, texture: string, reducedMotion: boolean): void {
   const { out } = enemy;
   const home = { x: (enemy.home.x + 0.5) * TILE, y: (enemy.home.y + 0.5) * TILE };
   const mouth = { x: home.x - (out.x * TILE) / 2, y: home.y - (out.y * TILE) / 2 };

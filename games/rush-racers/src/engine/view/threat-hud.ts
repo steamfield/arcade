@@ -1,9 +1,8 @@
 /**
  * What the HUD says about a Homing Squid hunting the player's racer (the local racer, the slot the
  * screen follows): an arrow on the screen's edge that
- * points at the squid while it is locked on, and a big DASH! prompt (with PRESS B on touch screens,
- * where B is the dash button) while one is latched on where the course's medium lets dashes shake it
- * off (`kickRules.shakesLatch`; on foot the latch just runs out, so no prompt shows). The
+ * points at the squid while it is locked on, a shrinking outline as it closes and a button prompt
+ * when a defense will work. On foot a latch runs out without a button prompt. The
  * prompt sits by the player, above them when that fits, so a player looking at their own racer sees
  * it without looking away. The short LOCKED ON! caption is the HUD's own caption line. Everything
  * reads world state only; the arrow blinks at 3 Hz, the WCAG ceiling, and shows steadily under
@@ -34,13 +33,13 @@ interface ThreatHud {
   sync(world: World, view: Phaser.Geom.Rectangle, splashShowing: boolean): void;
 }
 
-/** The prompt's two lines: empty when nothing is latched, and the touch hint only on touch screens. */
+/** A defense verb and its matching key or button. Both are empty when there is no move. */
 interface PromptText {
   headline: string;
   hint: string;
 }
 
-/** What the DASH! prompt says: a latched squid that dashes shake wants dashes, and on a touch screen says which button. */
+/** The local defense available when a press now would reach the simulation. */
 export function promptText(world: World, touch: boolean, inputDelay = 0): PromptText {
   if (courseOf(world).listed) {
     const action = world.race.phase === 'racing' ? counterFor(world, localOf(world), inputDelay) : null;
@@ -80,6 +79,7 @@ export function createThreatHud(
   layout: ScreenLayout,
   inputDelay = 0,
 ): ThreatHud {
+  const cue = scene.add.graphics().setDepth(Layer.banner).setScrollFactor(0);
   const arrow = scene.add
     .image(0, 0, UiTex.icons, IconFrame.warnArrow)
     .setScrollFactor(0)
@@ -103,7 +103,12 @@ export function createThreatHud(
       const local = localOf(world);
       localAt.x = local.body.x + local.body.w / 2 - view.x;
       localAt.y = local.body.y + local.body.h / 2 - view.y;
-      const squid = squidHuntingLocal(world);
+      const action =
+        courseOf(world).listed && world.race.phase === 'racing' ? counterFor(world, local, inputDelay) : null;
+      const closing = action?.kind === 'incoming' || action?.kind === 'dodge' ? action : null;
+      // With multiple locks the marker follows the one this press would answer.
+      const squid = closing?.squid ?? squidHuntingLocal(world);
+      cue.clear();
       const blinkOn = reducedMotion || world.tick % ARROW_BLINK.period < ARROW_BLINK.on;
       arrow.setVisible(squid !== null && blinkOn);
       if (squid) {
@@ -116,11 +121,18 @@ export function createThreatHud(
       const text = promptText(world, touch, inputDelay);
       if (squid && text.headline === 'DODGE!') arrow.setVisible(true).setTint(0xffc53a);
       else arrow.clearTint();
+      if (closing) {
+        const ready = closing.kind === 'dodge';
+        const radius = reducedMotion || ready ? 7 : Math.round(7 + 5 * closing.remaining);
+        cue
+          .lineStyle(ready ? 2 : 1, ready ? 0xffc53a : 0xfff7df, 0.9)
+          .strokeCircle(Math.round(marker.x), Math.round(marker.y), radius);
+      }
       const pulse = !reducedMotion && Math.floor(world.tick / PROMPT_PULSE_TICKS) % 2 === 1;
       prompt.setText(text.headline).setColor(TONE_CSS[pulse ? 'foam' : 'sun']);
       touchHint.setText(text.hint);
       if (text.headline === '') return;
-      // The block (DASH!, then PRESS B on touch) is placed as one, so it clears the player together.
+      // The defense prompt above its key hint is placed as one, so it clears the player together.
       const height = DISPLAY_FACE.height + (text.hint ? PROMPT_GAP + TEXT_FACE.height : 0);
       const half = Math.ceil(height / 2);
       let centre = anchorY(localAt.y, height);

@@ -292,7 +292,7 @@ describe('jumping', () => {
     },
   );
 
-  it('leaves Gil swimming exactly like everyone else when he swims up', () => {
+  it('gives Gil extra lift on a steep upward swim', () => {
     const swimUp = (character: CharacterId) => {
       const racer = { ...bareRunner(character), motion: { kind: 'swim' } };
       const log = new EventLog<GameEvent>(100);
@@ -303,7 +303,10 @@ describe('jumping', () => {
       return { ...racer.body };
     };
 
-    expect(swimUp('gil')).toEqual(swimUp('rudy'));
+    const ordinary = swimUp('rudy');
+    const gil = swimUp('gil');
+    expect(gil.vy).toBeCloseTo(ordinary.vy * 1.18, 6);
+    expect(gil.vx).toEqual(ordinary.vx);
   });
 });
 

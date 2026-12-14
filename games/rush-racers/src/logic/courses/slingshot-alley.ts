@@ -308,19 +308,9 @@ const LEVEL: LevelDef = {
   asteroids: ASTEROIDS,
 };
 
-/**
- * The expert bot's mean Hard finish (152.3 s) across all eight characters and seeds 1-200.
- * All 1600 races finished, with a slowest finish of 11266 ticks (Rook, seed 57).
- * The previous par of 9139 ticks used capped drag even during counter-thrust. This course's 0.45
- * dust cruise override sets the pace through its dust stretches.
- */
+/** Pace target for the pack. Hard balance runs check expert finishes against this time. */
 const PAR_TICKS = 9140;
 
-/**
- * Normal rivals target a gap of three tiles behind the player. On seeds 1-10 as Rudy, Baron and
- * Streak, the no-dash bot placed top three in 8-10 races per character and the expert won 7-9 more
- * races than it. The novice placed top three in 8-9 races and won 2-4 per character.
- */
 const NORMAL_LAG_TILES = 6;
 
 /**

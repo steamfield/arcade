@@ -5,7 +5,7 @@
  */
 import type { CatchUpBounds } from '../difficulty-level.ts';
 import type { MediumTuning } from '../media/types.ts';
-import type { Difficulty, LevelDef, PowerUpKind } from '../types.ts';
+import type { Difficulty, Enemy, LevelDef, PowerUpKind, Vec } from '../types.ts';
 import type { ShippedWorldId } from '../worlds/types.ts';
 
 /** Shipped courses. Grows with each course: 'kelp-forest', 'thunderhead-pass', ... */
@@ -57,6 +57,8 @@ export interface Course<World extends string = string> {
   sections?: readonly CourseSection[];
   /** Speed in px/s for chasers on courses with high cruise speeds. */
   pursuitSpeed?: number;
+  /** Marked enemies and their attacks, in tile coordinates. */
+  encounters?: readonly (Vec & { tactic: NonNullable<Enemy['tactic']> })[];
   /** Visible, one-charge pickups. Unlike a mystery box, each is available once per racer. */
   supplies?: readonly { x: number; y: number; kind: PowerUpKind }[];
 }

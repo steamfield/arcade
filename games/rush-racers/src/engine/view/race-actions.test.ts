@@ -3,9 +3,13 @@ import { expect, it } from 'vitest';
 import { DEFAULT_COURSE } from '../../logic/courses/index.ts';
 import type { GameEvent } from '../../logic/events.ts';
 import { playerOf } from '../../logic/racers.ts';
-import { giveItems } from '../../logic/test-world.ts';
+import { giveItems, placeOnTile } from '../../logic/test-world.ts';
+import type { RacerId } from '../../logic/types.ts';
 import { createWorld } from '../../logic/world.ts';
+import type { RuntimeEvent } from '../runtime.ts';
+import { highlight } from './highlight.ts';
 import { hintConfig, newHintMemory, updateHints } from './hints.ts';
+import { itemAction } from './item-action.ts';
 import { promptText } from './threat-hud.ts';
 
 function race() {
@@ -64,8 +68,13 @@ it('reports only the local driver’s strongest ring line since GO, including a 
   expect(highlight(log.all(), 'tess')).toBe('');
 });
 
-import { placeOnTile } from '../../logic/test-world.ts';
-import type { RacerId } from '../../logic/types.ts';
-import type { RuntimeEvent } from '../runtime.ts';
-import { highlight } from './highlight.ts';
-import { itemAction } from './item-action.ts';
+it('only suggests firing a lane when there is room in the direction held', () => {
+  const { world, racer } = race();
+  placeOnTile(racer, 3, 1);
+  giveItems(racer, ['riptide']);
+  const memory = newHintMemory();
+  const config = hintConfig(0, 'easy');
+  const blocked = updateHints(memory, world, config, { x: 0, y: -1 });
+  const open = updateHints(memory, world, config, { x: 1, y: 0 });
+  expect([blocked.pressFire, open.pressFire]).toEqual([false, true]);
+});

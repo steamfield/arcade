@@ -6,14 +6,15 @@ import { SQUID, UNDERTOW } from '../powerups/tuning.ts';
 import { centreOf } from '../racers.ts';
 import type { Racer, Squid, World } from '../types.ts';
 
-type Counter = { kind: 'dodge' | 'incoming'; squid: Squid } | { kind: 'shake' | 'resist' };
+/** Remaining fraction of the approach warning, zero when a press can evade the shot. */
+type Counter = { kind: 'dodge' | 'incoming'; squid: Squid; remaining: number } | { kind: 'shake' | 'resist' };
 
 /** The closest closing threat wins. Receding shots never consume an attempt. */
 function incoming(world: World, racer: Racer, lead: number): Counter | null {
   const at = centreOf(racer);
   let closest: Squid | null = null;
   let best = Number.POSITIVE_INFINITY;
-  let ready = false;
+  let remaining = 0;
   for (const squid of world.squids) {
     if (squid.target?.kind !== 'racer' || squid.target.id !== racer.id) continue;
     const x = at.x - squid.x,
@@ -23,12 +24,13 @@ function incoming(world: World, racer: Racer, lead: number): Counter | null {
     if (approach <= 0 || distance >= best) continue;
     const closing = approach / distance;
     const range = (dodgeTicks(world) * Math.max(SQUID.speed, closing) + lead * closing) * TICK_DT;
-    if (distance > range + closing * 18 * TICK_DT) continue;
+    const warning = closing * 18 * TICK_DT;
+    if (distance > range + warning) continue;
     closest = squid;
     best = distance;
-    ready = distance <= range;
+    remaining = Math.max(0, (distance - range) / warning);
   }
-  return closest ? { kind: ready ? 'dodge' : 'incoming', squid: closest } : null;
+  return closest ? { kind: remaining === 0 ? 'dodge' : 'incoming', squid: closest, remaining } : null;
 }
 
 /** The current B action. Only the display may look ahead by the online input delay. */

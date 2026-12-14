@@ -764,6 +764,8 @@ export type EnemyMode = 'patrol' | 'windup' | 'charge' | 'recover' | 'stagger' |
 
 /** One enemy on the course, made from a `level.enemies` entry. */
 export interface Enemy {
+  /** Authored attacks on marked tiles. Ordinary enemies follow their usual cycles. */
+  tactic?: 'ambush' | 'intercept' | 'pursuit';
   kind: EnemyKind;
   /** The tile it was placed on; patrols and lunges are measured from here. */
   home: Vec;

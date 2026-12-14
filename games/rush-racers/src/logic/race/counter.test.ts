@@ -2,9 +2,11 @@ import { EventLog, TICK_DT } from '@arcade/core';
 import { expect, it } from 'vitest';
 import { DEFAULT_COURSE, LISTED_COURSES } from '../courses/index.ts';
 import type { GameEvent } from '../events.ts';
+import { fireUndertow } from '../powerups/undertow.ts';
 import { centreOf, playerOf } from '../racers.ts';
 import { hold } from '../test-world.ts';
 import { createWorld, stepWorld } from '../world.ts';
+import { counterFor } from './counter.ts';
 import { COUNTDOWN_TICKS } from './standings.ts';
 
 const forward = hold({ x: 1, y: 0 });
@@ -45,4 +47,40 @@ it('waits for control to return before allowing a shake', () => {
   expect(r.status.latched).toBe(69);
   stepWorld(w, press, TICK_DT);
   expect([r.status.latched, r.status.bonking]).toEqual([38, 0]);
+});
+
+it('shortens a pull once, then allows a fresh defense on the next pull', () => {
+  const w = start(),
+    r = playerOf(w);
+  const source = w.racers.find((other) => other.id === 'tess');
+  function pull() {
+    if (!source) throw new Error('No second racer');
+    source.progress = r.progress + 4;
+    fireUndertow(w, source);
+    stepWorld(w, press, TICK_DT);
+  }
+  r.progress = 300;
+  pull();
+  expect(r.status.undertow).toBe(69);
+  for (let i = 0; i < 20; i++) stepWorld(w, forward, TICK_DT);
+  stepWorld(w, press, TICK_DT);
+  expect(r.status.undertow).toBe(48);
+  pull();
+  expect(r.status.undertow).toBe(69);
+});
+
+it('charges an early attempt only for a closing lock and advances the online cue by the input delay', () => {
+  const w = start(),
+    r = playerOf(w),
+    { x, y } = centreOf(r);
+  const target = { kind: 'racer', id: 'player' } as const;
+  w.squids.push({ x: x - 56, y, vx: 160, vy: 0, owner: 'bo', ttl: 320, target });
+  expect([counterFor(w, r)?.kind, counterFor(w, r, 4)?.kind]).toEqual(['incoming', 'dodge']);
+  stepWorld(w, press, TICK_DT);
+  expect([r.kickCooldown, w.squids[0]?.dodgedBy]).toEqual([24, undefined]);
+  const away = start(),
+    racer = playerOf(away);
+  away.squids.push({ x: x - 25, y, vx: -160, vy: 0, owner: 'bo', ttl: 320, target });
+  stepWorld(away, press, TICK_DT);
+  expect([racer.kickCooldown, away.squids[0]?.dodgedBy]).toEqual([0, undefined]);
 });

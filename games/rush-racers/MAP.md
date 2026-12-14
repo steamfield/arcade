@@ -19,7 +19,7 @@ Three rules hold the layout together. Logic (`src/logic/`) compiles without DOM 
 | `src/logic/media/` | The `Medium` interface (`types.ts`), the registry `MEDIA`, and helpers several media share (fall-out, pilot kit, test kit). | Change a seam every medium answers. |
 | `src/logic/media/<id>/` | One medium (swim, run, flight, drift): physics, navigation, pilot and `tuning.ts`. | Change how a world moves. |
 | `src/logic/pickups/` | Clams, loose items, pearls and boost rings. | Change clam rolls or pickups. |
-| `src/logic/powerups/` | Inventory, charges, the dash meter, passives and what each item does when fired (`use.ts`). | Change an item. |
+| `src/logic/powerups/` | Inventory, charges, item bursts, the drill dash meter, passives and what each item does when fired (`use.ts`). | Change an item. |
 | `src/logic/powerups/cannonball/` | Each world's own Cannonball shot (Boulder, Meteor, Comet) and the registry `shotRules` / `shotStyleOf`. | Change a world's Cannonball. |
 | `src/logic/powerups/twists/` | Each world's reworked item (Mud Pie, Headwind, gravity bomb) and the registry `twistRules` / `twistStyleOf`. | Change a world's reworked item. |
 | `src/logic/setpieces/` | Course set pieces and their parsers: geyser vents, shifting wind zones, drifting asteroids, whirlpools, crumbling branches, cloud cannons and wormholes. | Change a course's set piece. |

@@ -8,8 +8,14 @@
  * frame, lane streaks stand still and decoys hold a steady see-through look.
  */
 import type Phaser from 'phaser';
+import { decoyOf, pickSquidTarget } from '../../logic/hazards/squid-target.ts';
+import { selectedItem } from '../../logic/powerups/inventory.ts';
+import { riptideLane } from '../../logic/powerups/riptides.ts';
+import { centreOf } from '../../logic/racers.ts';
 import type { Decoy, Riptide, Squid, World } from '../../logic/types.ts';
 import { Frame } from '../art/keys.ts';
+import { input } from '../input.ts';
+import { localOf } from '../local-racer.ts';
 import type { WorldSkin } from '../worlds/types.ts';
 import { Layer } from './layers.ts';
 
@@ -48,12 +54,14 @@ interface LaneSprites {
 
 /** Adds the views for the world's squids, riptides and decoys to `scene`, drawn with `skin`'s attack art and racers. */
 export function createAttackView(scene: Phaser.Scene, skin: WorldSkin, reducedMotion: boolean): AttackView {
+  const aim = scene.add.graphics().setDepth(Layer.racers - 0.1);
   const squids: Phaser.GameObjects.Image[] = [];
   const lanes: LaneSprites[] = [];
   const decoys: Phaser.GameObjects.Image[] = [];
 
   return {
     sync(world, tick) {
+      previewAim(aim.clear(), world);
       syncPool(squids, world.squids.length, () =>
         scene.add.image(0, 0, skin.objects.attack.homer, Frame.a).setDepth(Layer.racers + 0.4),
       );
@@ -204,4 +212,46 @@ function decoyAlpha(ttl: number, tick: number, reducedMotion: boolean): number {
   if (expiring && Math.floor(tick / DECOY_BLINK_TICKS) % 2 === 1) return DECOY_EXPIRING_ALPHA;
   const wave = (Math.sin((tick / DECOY_SHIMMER_TICKS) * Math.PI * 2) + 1) / 2;
   return DECOY_ALPHA.low + (DECOY_ALPHA.high - DECOY_ALPHA.low) * wave;
+}
+
+/** Telegraph a clipped lane or mark the current lock. A decoy gets the same brackets as a racer. */
+function previewAim(graphics: Phaser.GameObjects.Graphics, world: World): void {
+  const local = localOf(world);
+  if (
+    world.race.phase !== 'racing' ||
+    local.finished ||
+    local.useCooldown ||
+    local.status.fallen ||
+    local.status.stunned ||
+    local.status.trapped
+  )
+    return;
+  const kind = selectedItem(local)?.kind;
+  if (kind === 'riptide') {
+    const lane = riptideLane(world, local, input.vector('move'));
+    if (!lane) return;
+    const origin = centreOf(local);
+    const { x, y } = lane.dir;
+    const length = x ? lane.w : lane.h;
+    graphics.fillStyle(LANE_EDGE, 0.85);
+    for (let i = 14; i < length - 5; i += 8)
+      graphics.fillRect(Math.round(origin.x + x * i) - 1, Math.round(origin.y + y * i) - 1, 2, 2);
+    for (let i = -3; i <= 3; i++) {
+      const reach = length - 2 - Math.abs(i);
+      graphics.fillRect(Math.round(origin.x + x * reach + y * i), Math.round(origin.y + y * reach + x * i), 2, 2);
+    }
+  } else if (kind === 'homingSquid') {
+    const lock = pickSquidTarget(world, local.id, centreOf(local), null);
+    if (!lock) return;
+    const racer = lock.kind === 'racer' ? world.racers.find((r) => r.id === lock.id) : null;
+    const at = lock.kind === 'decoy' ? decoyOf(world, lock.owner) : racer && centreOf(racer);
+    if (!at) return;
+    graphics.fillStyle(0xffdf72, 1);
+    for (const dx of [-1, 1])
+      for (const dy of [-1, 1]) {
+        const x = Math.round(at.x) + dx * 10,
+          y = Math.round(at.y) + dy * 10;
+        graphics.fillRect(x - (dx > 0 ? 3 : 0), y, 4, 1).fillRect(x, y - (dy > 0 ? 3 : 0), 1, 4);
+      }
+  }
 }

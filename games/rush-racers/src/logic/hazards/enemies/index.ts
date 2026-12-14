@@ -3,11 +3,12 @@
  * level and dispatches each tick to the kind's own module (shark, eel, crab), then resolves touches
  * through the shared rule in `contact.ts`.
  */
+
+import type { Course } from '../../courses/types.ts';
 import { type Enemy, type EnemyKind, type Level, type Racer, TILE, type World } from '../../types.ts';
 import { touchEnemies } from './contact.ts';
 import { requireCrabFloor, stepCrab } from './crab.ts';
 import { eelOutward, startEel, stepEel } from './eel.ts';
-import { type CourseEnemy, encountersFor } from './encounters.ts';
 import { staggerShark, stepShark } from './shark.ts';
 import { CRAB, EEL, SHARK } from './tuning.ts';
 
@@ -27,12 +28,11 @@ const START: Record<EnemyKind, Pick<Enemy, 'hp' | 'mode'>> = {
  * @throws {LevelError} With row and col for an eel with no rock beside it or no open water to lunge
  *   into, or a crab with no rock below it.
  */
-export function createEnemies(level: Level): Enemy[] {
-  const encounters = encountersFor(level);
+export function createEnemies(level: Level, encounters: Course['encounters'] = []): Enemy[] {
   return level.enemies.map(({ kind, tile }) => {
     const out = kind === 'eel' ? eelOutward(level, tile) : { x: 0, y: 0 };
     if (kind === 'crab') requireCrabFloor(level, tile);
-    const enemy: CourseEnemy = {
+    const enemy: Enemy = {
       kind,
       home: { ...tile },
       at: { x: (tile.x + 0.5) * TILE, y: (tile.y + 0.5) * TILE },

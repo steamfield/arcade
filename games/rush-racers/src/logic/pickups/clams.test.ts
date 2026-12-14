@@ -1,8 +1,9 @@
 /** Clam competition and place-weighted item draws. */
 import { createRng, EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_COURSE } from '../courses/index.ts';
 import type { GameEvent } from '../events.ts';
-import { CHARGES } from '../powerups/charges.ts';
+import { CHARGES, chargesFor } from '../powerups/charges.ts';
 import { CLAM } from '../powerups/tuning.ts';
 import { activeRacers } from '../racers.ts';
 import { courseFromLevel, eventsIn, giveItems, placeOnTile, raceOn, racerOf, step } from '../test-world.ts';
@@ -268,3 +269,23 @@ describe('who opens a clam', () => {
     }
   });
 });
+
+it.each(['easy', 'normal'] as const)(
+  'gives a rival a single prize on %s from a race box with marked supplies',
+  (difficulty) => {
+    const log = new EventLog<GameEvent>(100);
+    const w = createWorld(DEFAULT_COURSE, log, { seed: 1, difficulty });
+    const rival = racerOf(w, 'tess');
+    const tile = w.level.clams[0];
+    if (!tile) throw new Error('The first clam is missing');
+    placeOnTile(rival, tile.x, tile.y);
+    openClams(w, activeRacers(w));
+    const opened = log.all().find((e) => e.type === 'clam.opened');
+    if (opened?.type !== 'clam.opened') throw new Error('Rival missed the opening clam');
+    expect(opened.id).toBe('tess');
+    expect(rival.items).toEqual([
+      { kind: opened.kind, charges: chargesFor(opened.kind, rival.place) },
+      ...rival.items.slice(1).map(() => null),
+    ]);
+  },
+);

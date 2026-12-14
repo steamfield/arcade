@@ -22,7 +22,6 @@
  * reduced motion the pools hold still and the darkness is otherwise the same.
  */
 import Phaser from 'phaser';
-import { racerSeesInDark } from '../../logic/abilities.ts';
 import { courseOf } from '../../logic/courses/index.ts';
 import { playerHasLanternLight } from '../../logic/difficulty-level.ts';
 import { selectedItem } from '../../logic/powerups/inventory.ts';
@@ -91,7 +90,7 @@ export function createDarkView(scene: Phaser.Scene, world: World, tint: DarkTint
     .setDepth(VEIL_DEPTH)
     .setVisible(false);
   const local = localIdOf(world);
-  const seesThrough = racerSeesInDark(localOf(world));
+  const seesThrough = localOf(world).character === 'selene';
   const veilTint: DarkTint = { colour: tint.colour, alpha: seesThrough ? SEE_THROUGH_ALPHA : tint.alpha };
   const spans: Span[] = [];
   const drawn = { tick: -1, left: Number.NaN, top: Number.NaN };

@@ -11,7 +11,6 @@ import { centreOf } from '../../racers.ts';
 import { isDowned, isInvulnerable } from '../../status.ts';
 import { type Enemy, type EnemyMode, type Racer, TILE, type Vec, type World } from '../../types.ts';
 import { enemyBox } from './contact.ts';
-import type { CourseEnemy } from './encounters.ts';
 import { committed, inHuntingLane, lostPrey, pursuitVelocity } from './hunt.ts';
 import { SHARK } from './tuning.ts';
 
@@ -24,7 +23,7 @@ const ORIGIN: Vec = { x: 0, y: 0 };
  * @param index The shark's place in `world.enemies`, for events.
  * @param racers The racers in play, in tick order.
  */
-export function stepShark(world: World, shark: CourseEnemy, index: number, racers: readonly Racer[]): void {
+export function stepShark(world: World, shark: Enemy, index: number, racers: readonly Racer[]): void {
   shark.modeTicks += 1;
   if (shark.mode === 'patrol') patrol(world, shark, index, racers);
   else if (shark.mode === 'windup') windUp(world, shark, index, racers);
@@ -46,7 +45,7 @@ export function staggerShark(shark: Enemy, racer: Racer): void {
  * of its lane or at rock. Within its lane (the level's `patrolTiles` of home) it starts a wind-up on the
  * racer it spots, if any; outside it, it only swims back.
  */
-function patrol(world: World, shark: CourseEnemy, index: number, racers: readonly Racer[]): void {
+function patrol(world: World, shark: Enemy, index: number, racers: readonly Racer[]): void {
   const home = tileCentre(shark.home);
   const reach = shark.tactic === 'pursuit' ? TILE : tuningOf(world).shark.patrolTiles * TILE;
   // Away from its lane (after a charge) it swims home before it hunts again, so it guards one stretch.
@@ -74,7 +73,7 @@ function patrol(world: World, shark: CourseEnemy, index: number, racers: readonl
  * Holds still for the tell, then charges at where its target is now. A target that has finished or
  * left the race by then calls the charge off: back to patrol, nothing emitted.
  */
-function windUp(world: World, shark: CourseEnemy, index: number, racers: readonly Racer[]): void {
+function windUp(world: World, shark: Enemy, index: number, racers: readonly Racer[]): void {
   const target = racers.find((racer) => racer.id === shark.target && racer.finished === null);
   if (shark.tactic === 'pursuit' && (!target || lostPrey(world, shark, target))) {
     stopCharge(shark);
@@ -98,7 +97,7 @@ function windUp(world: World, shark: CourseEnemy, index: number, racers: readonl
 }
 
 /** Moves on, turning toward its target as the level allows, until the charge runs out or rock stops it, then recovers. */
-function charge(world: World, shark: CourseEnemy, racers: readonly Racer[]): void {
+function charge(world: World, shark: Enemy, racers: readonly Racer[]): void {
   if (shark.tactic === 'pursuit') {
     const target = racers.find((racer) => racer.id === shark.target);
     if (!target || lostPrey(world, shark, target) || shark.modeTicks > SHARK.pursuitTicks) {
@@ -113,7 +112,7 @@ function charge(world: World, shark: CourseEnemy, racers: readonly Racer[]): voi
   if (!move(world, shark)) stopCharge(shark);
 }
 
-function stopCharge(shark: CourseEnemy): void {
+function stopCharge(shark: Enemy): void {
   if (shark.tactic) shark.target = null;
   enter(shark, 'recover');
   shark.vel = { x: 0, y: 0 };
@@ -158,7 +157,7 @@ function stagger(world: World, shark: Enemy): void {
  * Selects the nearest visible swimmer in the patrol's hunting lane.
  * On Easy it never picks the player. Ties go to the earlier racer in tick order.
  */
-function spot(world: World, shark: CourseEnemy, racers: readonly Racer[]): Racer | null {
+function spot(world: World, shark: Enemy, racers: readonly Racer[]): Racer | null {
   const sight = tuningOf(world).shark.sightTiles * TILE;
   let best: Racer | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;

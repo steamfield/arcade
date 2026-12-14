@@ -18,7 +18,7 @@
  * unfinished racers when the medium's racers collide (`racerCollision`: 'solid' along the shallower
  * overlap, 'horizontal' sideways only, 'ghost' not at all); then the phase 3 systems for unfinished
  * racers only: items (cycle, then use, from intents), projectiles and inks, world-specific Cannonball shots and reworked items, squids, riptides, decoys, jellies,
- * enemies, lightning, the course set pieces (vents, shifting wind, asteroids, whirlpools, crumbling branches, cloud cannons, wormholes), contacts (hits), pickups (clams, pearls, rings, loose), status counters and dash recharge; then abilities
+ * enemies, lightning, the course set pieces (vents, shifting wind, asteroids, whirlpools, crumbling branches, cloud cannons, wormholes), contacts (hits), pickups (clams, pearls, rings, loose), status counters and drill dash recharge; then abilities
  * (`onWorldEvents` with the events since the last call, then `tickAbilities`);
  * then progress, finishes, places, race end. Finished racers are out of play:
  * they stay where they crossed the line, nobody bumps them, and they never
@@ -190,7 +190,7 @@ export function createWorld(course: Course, events: EventSink<GameEvent>, option
     inks: [],
     bubbles: [],
     jellies: level.jellies.map((home) => ({ home: { ...home }, phase: 0, stunned: 0 })),
-    enemies: createEnemies(level),
+    enemies: createEnemies(level, course.encounters),
     squids: [],
     riptides: [],
     decoys: [],

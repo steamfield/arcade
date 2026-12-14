@@ -79,8 +79,9 @@ export function standingsRow(
   racer: { character: CharacterId; finished: { tick: number } | null },
   place: number,
   course: Pick<Course, 'id' | 'world'>,
+  unfinished: 'behind' | 'timeout' = 'timeout',
 ): string {
-  const time = racer.finished ? formatRaceTime(racer.finished.tick) : NO_TIME_TEXT;
+  const time = racer.finished ? formatRaceTime(racer.finished.tick) : unfinished === 'behind' ? 'BEHIND' : NO_TIME_TEXT;
   const name = racerShortName(racer.character, course).toUpperCase();
   return `${ordinal(place).toUpperCase().padEnd(4)}${name.padEnd(7)}${time.padStart(7)}`;
 }
