@@ -11,8 +11,8 @@ import { REEF_FACE_SHEETS } from './sprites/portraits.ts';
 const sheetFor = (key: string) => REEF_FACE_SHEETS.find((sheet) => sheet.key === key);
 
 describe('Reef cast art', () => {
-  it("keeps Reef's own ability wording for the Spring Kick seahorse", () => {
-    expect(REEF_CAST.abilities.gil.name).toBe('SPRING KICK');
+  it("describes Gil's lift on a steep climb", () => {
+    expect(REEF_CAST.abilities.gil).toEqual({ name: 'SPRING LIFT', blurb: 'STEEP CLIMBS GET A LIFT' });
   });
 });
 

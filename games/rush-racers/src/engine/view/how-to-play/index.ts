@@ -5,9 +5,12 @@
  */
 import { createLogger } from '@arcade/core';
 import type Phaser from 'phaser';
-import type { ShippedMediumId } from '../../../logic/courses/types.ts';
+import type { Course, ShippedMediumId } from '../../../logic/courses/types.ts';
 import type { CharacterId } from '../../../logic/types.ts';
+import { worldOf } from '../../../logic/worlds/index.ts';
 import { HOW_TO_PLAY_PAGES } from '../../screens/how-to-play.ts';
+import { themeFor } from '../../themes/index.ts';
+import { skinFor } from '../../worlds/index.ts';
 import type { WorldSkin } from '../../worlds/types.ts';
 import { controlName } from '../control-glyphs.ts';
 import { buildAttacksPage } from './attacks-page.ts';
@@ -25,6 +28,7 @@ import { buildRunEnemiesPage } from './run-enemies-page.ts';
 import { buildRunMovePage } from './run-page.ts';
 import { buildRunShieldPage } from './run-shield-page.ts';
 
+/** A lesson drawn by the How to Play scene. */
 export type { Page } from './kit.ts';
 
 /**
@@ -45,8 +49,7 @@ interface MovePage {
 /**
  * The pages a medium has of its own. The move page is required; the crates, enemies and dodge pages
  * replace the shared ones where a medium plays differently (run hits crates from below, stomps
- * enemies instead of dashing into them, and has no dash that dodges a squid, so its page 7 shows a
- * shield stopping one).
+ * enemies and relies on items for defense).
  */
 interface MediumPages {
   move: MovePage;
@@ -57,7 +60,7 @@ interface MediumPages {
 
 /** Each shipped medium's own pages, so shipping a medium without a move page fails to compile. */
 export const MEDIUM_PAGES: Readonly<Record<ShippedMediumId, MediumPages>> = {
-  swim: { move: { heading: 'SWIM AND DASH', build: buildMovePage } },
+  swim: { move: { heading: 'RIDE THE CURRENT', build: buildMovePage } },
   run: {
     move: { heading: 'RUN AND JUMP', build: buildRunMovePage },
     crates: { heading: (_touch, skin) => skin.objects.text.cratesHeading, build: buildRunCratesPage },
@@ -80,11 +83,11 @@ const warnedMedia = new Set<string>();
 
 /** The pages every medium shares unless it overrides them. */
 const SHARED_CRATES: PageSpec = { heading: (_touch, skin) => skin.objects.text.cratesHeading, build: buildClamsPage };
-const SHARED_ENEMIES: PageSpec = { heading: () => 'DASH TO BONK', build: buildEnemiesPage };
+const SHARED_ENEMIES: PageSpec = { heading: () => 'BURST TO BONK', build: buildEnemiesPage };
 const FIRE_PAGE: PageSpec = { heading: (touch) => `${controlName('fire', touch)} FIRES ONE`, build: buildFirePage };
 const PEARLS_PAGE: PageSpec = { heading: (_touch, skin) => skin.objects.text.pearlsHeading, build: buildPearlsPage };
 const ATTACKS_PAGE: PageSpec = { heading: () => 'ATTACKS', build: buildAttacksPage };
-const SHARED_DODGE: PageSpec = { heading: () => 'DASH TO DODGE', build: buildDodgePage };
+const SHARED_DODGE: PageSpec = { heading: () => 'TIME YOUR DODGE', build: buildDodgePage };
 
 /**
  * The pages for `medium`, a course's medium id. Every shipped medium has its own (`MEDIUM_PAGES` is
@@ -118,21 +121,19 @@ export function pageSpecsFor(medium: string): readonly PageSpec[] {
 }
 
 /**
- * Builds every page, hidden. `medium` picks page 1 and any pages it overrides, `touch` draws
+ * Builds every page, hidden. The course picks page 1 and any pages it overrides, `touch` draws
  * on-screen button glyphs instead of key caps, and `character` is whose racer the pictures show.
  *
- * @throws {Error} When the pages here and `HOW_TO_PLAY_PAGES` disagree, since paging would go wrong.
+ * @throws {Error} When course art is missing or the page count disagrees with navigation.
  */
-export function createPages(
-  scene: Phaser.Scene,
-  medium: string,
-  touch: boolean,
-  character: CharacterId,
-  skin: WorldSkin,
-): Page[] {
-  const pages = pageSpecsFor(medium);
+export function createPages(scene: Phaser.Scene, course: Course, touch: boolean, character: CharacterId): Page[] {
+  const world = worldOf(course);
+  const skin = skinFor(course);
+  const terrain = themeFor(course).terrain;
+  const pages = pageSpecsFor(world.medium);
   if (pages.length !== HOW_TO_PLAY_PAGES) {
     throw new Error(`How to Play has ${pages.length} pages built but paging expects ${HOW_TO_PLAY_PAGES}`);
   }
-  return pages.map(({ heading, build }) => createPage(scene, touch, character, skin, heading(touch, skin), build));
+  const art = { touch, character, racer: skin.cast.racers[character], skin, world, terrain };
+  return pages.map(({ heading, build }) => createPage(scene, art, heading(touch, skin), build));
 }

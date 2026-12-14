@@ -1,15 +1,6 @@
-/**
- * The How to Play screen, laid out to UI.md "How to Play": a heading, one of four picture pages
- * (swim and dash, open clams, fire the item you pick, the attack power-ups), a row of page dots and a footer
- * naming the two controls that turn pages. Words are few and short; the pages are the game's own
- * sprites and control glyphs, animated from the runtime's tick (still under reduced motion).
- *
- * The runtime owns the page number and turns it on input; this scene only draws
- * `rt.howToPage`, restarting the page's animation each time it changes.
- */
+/** Draws the current lesson, restarting its animation on each page turn. */
 import Phaser from 'phaser';
 import { levelOf } from '../../logic/courses/index.ts';
-import { mediumIdOf } from '../../logic/worlds/index.ts';
 import { createLabel, type Label } from '../art/font.ts';
 import { UiColour, UiRamp } from '../art/ui/palette.ts';
 import { createPanel } from '../art/ui/panel.ts';
@@ -21,7 +12,6 @@ import { isTouchScreen } from '../touch.ts';
 import { type Backdrop, createBackdrop } from '../view/backdrop.ts';
 import { actionGlyphWidth, createActionGlyph } from '../view/control-glyphs.ts';
 import { createPages, type Page } from '../view/how-to-play/index.ts';
-import { skinFor } from '../worlds/index.ts';
 
 /** UI.md "How to Play" rects, in game px. */
 const HEADING = { x: 160, y: 12 } as const;
@@ -65,7 +55,7 @@ export class HowToPlayScene extends Phaser.Scene {
       outline: true,
       align: 'center',
     });
-    this.pages = createPages(this, mediumIdOf(rt.course), touch, rt.savedCharacter, skinFor(rt.course));
+    this.pages = createPages(this, rt.course, touch, rt.savedCharacter);
     this.dots = this.pages.map((_, index) => addDot(this, index, this.pages.length));
     addFooter(this, touch);
     this.shown = null;
@@ -104,7 +94,7 @@ function addDot(scene: Phaser.Scene, index: number, count: number): Phaser.GameO
   return scene.add.rectangle(first + index * DOTS.pitch, DOTS.y, DOTS.size, DOTS.size, UiRamp.dim);
 }
 
-/** The footer: the fire control and NEXT, the dash control and BACK, laid out as one centred row. */
+/** The footer: the fire control and NEXT, the menu's BACK control, laid out as one centred row. */
 function addFooter(scene: Phaser.Scene, touch: boolean): void {
   createPanel(scene, FOOTER.x, FOOTER.y, FOOTER.w, FOOTER.h, 'inset');
   const pairs = [

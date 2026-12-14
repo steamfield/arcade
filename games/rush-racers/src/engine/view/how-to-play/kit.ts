@@ -6,10 +6,12 @@
  */
 import type Phaser from 'phaser';
 import type { CharacterId } from '../../../logic/types.ts';
+import type { WorldDef } from '../../../logic/worlds/types.ts';
 import { createLabel, type Label, type LabelOptions } from '../../art/font.ts';
-import { Frame, Tex, type TexKey } from '../../art/keys.ts';
+import { Frame } from '../../art/keys.ts';
 import { type IconFrameKey, UiTex } from '../../art/ui/keys.ts';
 import { createPanel } from '../../art/ui/panel.ts';
+import type { TerrainArt } from '../../themes/types.ts';
 import type { WorldSkin } from '../../worlds/types.ts';
 import { type ActionName, createActionGlyph, createMoveGlyph, type Glyph, type MoveGlyph } from '../control-glyphs.ts';
 
@@ -33,14 +35,21 @@ type PageAnimation = (tick: number, reducedMotion: boolean) => void;
 /** Builds the page's objects through `kit` and returns how it moves. */
 export type PageBuilder = (kit: PageKit) => PageAnimation;
 
-/** Adds the things a page is made of, each shown and hidden with the page. */
-export interface PageKit {
+/** The selected course, racer and controls, shared by the seven lessons. */
+interface LessonArt {
+  character: CharacterId;
+  world: WorldDef<string>;
+  terrain: TerrainArt;
   /** True on a touch screen, so glyphs draw as on-screen buttons. */
   readonly touch: boolean;
   /** The world skin the pages draw items, pickups and enemies from (the course's world). */
   skin: WorldSkin;
   /** The texture of the racer the player picked, so the pictures show their own character. */
   readonly racer: string;
+}
+
+/** Adds the things a page is made of, each shown and hidden with the page. */
+export interface PageKit extends LessonArt {
   /** A sprite centred on (x, y), at a whole-number scale. */
   sprite(x: number, y: number, texture: string, frame: string, scale?: number): Phaser.GameObjects.Image;
   /** A HUD icon, 9x9 at `scale`, centred on (x, y). */
@@ -68,22 +77,20 @@ export interface PageKit {
 }
 
 /** Creates a kit for one page. */
-function createPageKit(scene: Phaser.Scene, touch: boolean, character: CharacterId, skin: WorldSkin): PageKit {
+function createPageKit(scene: Phaser.Scene, art: LessonArt): PageKit {
   const owned: Showable[] = [];
   const own = <T extends Showable>(item: T): T => {
     owned.push(item);
     return item;
   };
   return {
-    touch,
-    skin,
-    racer: skin.cast.racers[character],
+    ...art,
     sprite: (x, y, texture, frame, scale = 1) => own(scene.add.image(x, y, texture, frame).setScale(scale)),
     icon: (x, y, frame, scale = 1) => own(scene.add.image(x, y, UiTex.icons, frame).setScale(scale)),
     words: (x, top, text, options = {}) =>
       own(createLabel(scene, x, top, text, { outline: true, align: 'center', ...options })),
-    action: (action, scale = 1) => own(createActionGlyph(scene, action, touch, { scale })),
-    move: () => own(createMoveGlyph(scene, touch)),
+    action: (action, scale = 1) => own(createActionGlyph(scene, action, art.touch, { scale })),
+    move: () => own(createMoveGlyph(scene, art.touch)),
     tiles: (x, y, width, height, texture, frame) =>
       own(scene.add.tileSprite(x, y, width, height, texture, frame).setOrigin(0, 0)),
     well(x, y, width, height) {
@@ -97,15 +104,8 @@ function createPageKit(scene: Phaser.Scene, touch: boolean, character: Character
 }
 
 /** A page from its heading and builder. It starts hidden. */
-export function createPage(
-  scene: Phaser.Scene,
-  touch: boolean,
-  character: CharacterId,
-  skin: WorldSkin,
-  heading: string,
-  build: PageBuilder,
-): Page {
-  const kit = createPageKit(scene, touch, character, skin);
+export function createPage(scene: Phaser.Scene, art: LessonArt, heading: string, build: PageBuilder): Page {
+  const kit = createPageKit(scene, art);
   const animate = build(kit);
   kit.setVisible(false);
   return {
