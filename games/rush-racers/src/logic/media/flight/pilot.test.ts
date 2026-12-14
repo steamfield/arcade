@@ -204,13 +204,13 @@ describe('the flight pilot', () => {
 
   it('takes the puff shortcut on a listed course only with a usable Jet Pack', () => {
     const course = courseFromLevel(PLUGGED_TUNNEL, 'flight', { listed: true, world: 'cloudreach' });
-    function fly(pack: boolean) {
+    function fly(pack: boolean, itemAggression = 1) {
       const { world, log } = racing(course);
       const tess = racerOf(world, 'tess');
       expect(tess.character).not.toBe('baron');
       expect(tess.kickCharges).toBe(0);
       // An earlier slot is ready to fire at the racers behind her. The planned burst must win.
-      tess.profile = { ...tess.profile, itemAggression: 1, reactionTicks: 1 };
+      tess.profile = { ...tess.profile, itemAggression, reactionTicks: 1 };
       placeOnTile(tess, 8, 4);
       giveItems(tess, ['inkSac', null, pack ? { kind: 'jetFin', charges: 1 } : null]);
       step(world, log, 18, IDLE);
@@ -219,20 +219,30 @@ describe('the flight pilot', () => {
         broken: eventsIn(log, 'coral.broken'),
         solid: isSolid(world.level, world.broken, 10, 4),
         through: tess.body.x > 11 * TILE,
+        turningBack: tess.body.x < 8 * TILE,
       };
     }
 
+    expect(fly(true, 0)).toEqual({
+      used: [],
+      broken: [],
+      solid: true,
+      through: false,
+      turningBack: true,
+    });
     expect(fly(false)).toEqual({
       used: [{ type: 'item.used', id: 'tess', slot: 0, kind: 'inkSac', chargesLeft: 2 }],
       broken: [],
       solid: true,
       through: false,
+      turningBack: true,
     });
     expect(fly(true)).toEqual({
       used: [{ type: 'item.used', id: 'tess', slot: 2, kind: 'jetFin', chargesLeft: 0 }],
       broken: [{ type: 'coral.broken', tx: 10, ty: 4, by: 'tess' }],
       solid: false,
       through: true,
+      turningBack: false,
     });
   });
 

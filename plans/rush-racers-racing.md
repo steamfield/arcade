@@ -20,6 +20,7 @@ Keep stepRace, stepWorld and the network protocol. The coordinator owns the inpu
 
 ### Phase 1: Racing and feedback
 Scaffold: 2198adb76e833f77a1371caa9ecc6c39d3f5553b
+Tag: rush-racers-racing-phase-1
 Demo: play the four listed courses with direction, fire, cycle and a defensive B.
 Test cases: buffered flap, cancel, line recovery, safe shark recovery, committed charge and eel escape, invalid pulls and lane placements, no passive burst speed, empty pockets, squash duplicate counter inputs, human and AI parity, online determinism, Easy, dark contrast, HUD and touch.
 
@@ -65,13 +66,27 @@ Ten Normal seeds as Rudy with the same expert steering policy, in seconds. Plain
 | Sunlit Shallows | 153.0 | 150.3 | 149.3 | 150.9 | 9 |
 | Bramble Run | 146.6 | 146.6 | 144.3 | 143.6 | 8 |
 | Thunderhead Pass | 146.0 | 146.1 | 146.1 | 146.0 | 10 |
-| Slingshot Alley | 150.8 | 150.7 | 150.7 | 150.6 | 10 |
+| Slingshot Alley | 150.9 | 150.6 | 150.6 | 150.4 | 10 |
 
 These are medians. Bursts have little effect on the open flight and drift times. A player can save the item for contact or a shortcut. The simulations measure timing. Enjoyment still needs human playtests.
 
 Marked supplies made the extra rival draw excessive on Easy and Normal. Removing the extra draw reduced Nib’s median from 15 to 10.5 uses in the 40-race sample. Easy flight now allows a ten-second pause and recovery to the podium in two of three scripted runs.
 
-The full game check and 120 production smoke cases passed. The first difficulty run exposed excess item use and three flight balance misses. All affected files passed after tuning. Hard uses the existing 30-seed checks per character to validate pace targets. We did not re-estimate every par from 200 seeds per character.
+The full game check and 120 production smoke cases passed. The first difficulty run exposed excess item use and three flight balance misses. All affected files passed after tuning. The normal and hard pack have a fixed pace reference independent of measured par. A displayed or measured time should never change how a rival drives.
+
+### Release review
+
+The independent Astra code review found eight issues. Accepted all eight.
+
+- A warning from behind could take priority over a head-on shot. The nearest ready dodge now wins in either projectile order.
+- A disconnected player could cause false timeouts. Standings follow the same active human slots as the finish rule.
+- The flight pilot still looked for a native dash. It plans a profitable puff route with a ready Jet Pack and selects that slot when lined up. The companion regression checks a non-Baron rival both with and without the pack, including the tile and the actual passage.
+- A steering correction could lay a short current across the track. Item selection and firing now use the same stick direction.
+- The steering-only gate now checks the first actual button input as well as the events. Forcing B failed it on tick 181.
+- The pursuit tests show that a five-tile lead at cruise is vulnerable in flight and a tailwind can carry a flyer to safety.
+- The audio test checks pitch through consecutive rings, a gap and a race restart.
+
+The second review confirmed all eight fixes. It also caught a pilot with item use disabled committing to the puff route. The route now requires a pilot that can spend items. The regression failed with a broken puff and passed with the puff intact and the pilot turning back.
 
 ## Follow-ups
 

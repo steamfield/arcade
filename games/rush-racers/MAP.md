@@ -18,12 +18,12 @@ Three rules hold the layout together. Logic (`src/logic/`) compiles without DOM 
 | `src/logic/level/` | Level parsing (`parse.ts` documents the ASCII format), queries, surfaces, wells and lightning zones. | Add a level glyph or `LevelDef` field. |
 | `src/logic/media/` | The `Medium` interface (`types.ts`), the registry `MEDIA`, and helpers several media share (fall-out, pilot kit, test kit). | Change a seam every medium answers. |
 | `src/logic/media/<id>/` | One medium (swim, run, flight, drift): physics, navigation, pilot and `tuning.ts`. | Change how a world moves. |
-| `src/logic/pickups/` | Clams, loose items, pearls and boost rings. | Change clam rolls or pickups. |
+| `src/logic/pickups/` | Clams, marked supplies, loose items, pearls and boost rings. | Change clam rolls or pickups. |
 | `src/logic/powerups/` | Inventory, charges, item bursts, the drill dash meter, passives and what each item does when fired (`use.ts`). | Change an item. |
 | `src/logic/powerups/cannonball/` | Each world's own Cannonball shot (Boulder, Meteor, Comet) and the registry `shotRules` / `shotStyleOf`. | Change a world's Cannonball. |
 | `src/logic/powerups/twists/` | Each world's reworked item (Mud Pie, Headwind, gravity bomb) and the registry `twistRules` / `twistStyleOf`. | Change a world's reworked item. |
 | `src/logic/setpieces/` | Course set pieces and their parsers: geyser vents, shifting wind zones, drifting asteroids, whirlpools, crumbling branches, cloud cannons and wormholes. | Change a course's set piece. |
-| `src/logic/race/` | Generic movement, separation, coral, flow fields, catch-up, standings and seats. | Change race-wide physics or how a race ends. |
+| `src/logic/race/` | Timed defenses, movement, separation, coral, flow fields, catch-up, standings and seats. | Change race-wide physics or how a race ends. |
 | `src/logic/worlds/` | One `WorldDef` per world (medium, cast names, item and enemy names) and the registry `WORLDS`. | Rename things in a world or add a world. |
 | `src/net/` | Online play's game side: the lockstep session, wire codec, JSON messages, lobby, hash ledger and the client flow. The simulation build id hashes these modules except `client.ts`. | Change a net message or lockstep. |
 | `src/engine/` | Phaser wiring (`game.ts`), the `Runtime` (`runtime.ts`), input, stage sizing, `debugSummary` (`debug.ts`), the local racer and capture stages (`capture-stages.ts`). | Add a launch parameter, a debug readout or a capture stage. |
