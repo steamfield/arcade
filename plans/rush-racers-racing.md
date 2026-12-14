@@ -1,0 +1,49 @@
+# Plan: Rush Racers, a better race
+
+Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
+plan_graph: /Users/riley/.codex/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
+Started: 2026-12-14. Timebox: none. Landing branch: deliver/rush-racers-racing.
+Gate: `pnpm arcade check rush-racers && pnpm arcade test rush-racers @bars && pnpm arcade smoke rush-racers`. Filtered tests: `pnpm arcade test rush-racers <paths>`. Typecheck: `pnpm arcade check rush-racers --skip-tests`.
+Runner: plain commands or rr suite for the full Vitest run.
+Worktree setup: `pnpm install --frozen-lockfile --prefer-offline`.
+
+## Spec
+
+Adopt the accompanying gameplay review, already challenged by Astra. Give racers speed through driving, a useful inventory and readable threats. Protect space handling, squids and Easy. Treat exact tuning, item counts and individual prototype landmarks as playtest candidates. No new worlds, art packs, currencies or input bits. The user delegates approval to the release lead. A rating from people remains a follow-up.
+Error model: an unavailable action preserves inventory and control state. Unknown course, save and network inputs continue through existing validators.
+
+## Contracts (scaffold commit)
+
+Keep stepRace, stepWorld and the network protocol. The coordinator owns the input boundary, AI, speed tuning outside flight, balance, inventory supply, cave, UI, audio, docs and release. The shared Racing contracts test defines initial failing behaviors. All lanes use the existing World, Intent and status interfaces. No dependency between lanes.
+
+## Phases
+
+### Phase 1: Racing and feedback
+Demo: play the four listed courses with direction, fire, cycle and a defensive B.
+Test cases: buffered flap, cancel, line recovery, safe shark recovery, committed charge and eel escape, invalid pulls and lane placements, no passive burst speed, empty pockets, squash duplicate counter inputs, human and AI parity, online determinism, Easy, dark contrast, HUD and touch.
+
+| Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a | M | games/rush-racers/src/logic/media/flight/, games/rush-racers/src/logic/courses/thunderhead-pass.ts, games/rush-racers/src/logic/pickups/rings.ts, games/rush-racers/src/logic/pickups/rings.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | ring lines flyable |
+| b | M | games/rush-racers/src/logic/hazards/enemies/, games/rush-racers/src/logic/courses/sunlit-shallows.ts, games/rush-racers/src/engine/view/enemy-view.ts, games/rush-racers/src/engine/view/enemy-look.ts, games/rush-racers/src/engine/view/enemy-look.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | Reef pursuit and ambush |
+| c | M | games/rush-racers/src/logic/powerups/, games/rush-racers/src/logic/pickups/clams.ts, games/rush-racers/src/logic/pickups/clams.test.ts, games/rush-racers/src/logic/ai/items.ts, games/rush-racers/src/logic/ai/items.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | useful bursts and no waste |
+
+#### Lane a brief
+
+Implement review §3. Tune the listed course for stick-only racing with no manual kick. Keep the raw physics kick interface for now. Flatter glide, forgiving timing, ensure an early second flap buffers once in last four ticks and cancels on Down and interruption. Add tests for real lines and perturbations. Check pilot with no kick. Target 150s by tuning the listed course cruise/winds. Move some balloons onto useful approaches. Keep strong bounces, dives and Easy. Update conflicting flap tests. Mutations include consuming twice, stale buffer, missing the second wave. Coordinator owns external state fields, hash and reset integration if needed.
+
+#### Lane b brief
+
+Implement review §4. Local authored Reef ambush eels and pursuing shark with robust movement, cues, harmless shark recovery, exit and counterplay. Preserve Easy and ordinary enemies. Test the real encounters with stepWorld and prove a readable avoidable hit. Mutations include an unannounced strike, infinite tracking, harmless charge and painful recovery. Keep outside courses stable. Update conflicting recovery expectations only. Coordinator owns dark cave and pace after merge.
+
+#### Lane c brief
+
+Implement review §2 item behavior. No passive fins, a useful deliberate burst preserving drift and vertical control, retain charges on impossible lanes, empty pulls or Meteor, no Easy human copy. Maintain same targeting rules for AI and player. Preserve regular counts unless evidence dictates. Keep existing API. Test through real gameplay, including invalid uses, intentional misses and strong winds. Mutations include losing momentum on diagonal, swallowing a charge and suppressing a valid shot. Migrate contradicted expectations in owned tests. Leave dash meter, course geometry, UI and lantern reveal timing to coordinator.
+
+## Log
+
+Initial four regression checks fail against the reviewed build. Coordinate release as one phase because all four courses share balance gates.
+
+## Follow-ups
+
+Run independent human rating sessions as proposed in the review.
