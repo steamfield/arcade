@@ -25,7 +25,7 @@ import { UiColour, UiRamp } from '../art/ui/palette.ts';
 import { createPanel } from '../art/ui/panel.ts';
 import { centreOnStage } from '../centre-on-stage.ts';
 import type { Runtime, Settings } from '../runtime.ts';
-import { MENU_OPTIONS, type MenuOption } from '../screens/menu.ts';
+import { MENU_OPTIONS, type MenuOption, selectedOption } from '../screens/menu.ts';
 import { baseOffset } from '../stage.ts';
 import { themeFor } from '../themes/index.ts';
 import { isTouchScreen } from '../touch.ts';
@@ -97,7 +97,8 @@ export class TitleScene extends Phaser.Scene {
   private swimmers: { image: Phaser.GameObjects.Image; speed: number; offset: number }[] = [];
   /** The view's width: the swimmers' lane runs across all of it. */
   private laneWidth = 0;
-  private pressA: Label | null = null;
+  private hint: Label | null = null;
+  private touch = false;
   private notice: Label | null = null;
   private levelPips: Phaser.GameObjects.Rectangle[] = [];
   /** Each level's best-time card, for the levels that have a best; one shows at a time. */
@@ -133,9 +134,8 @@ export class TitleScene extends Phaser.Scene {
     }));
     this.menuView = createMenuView(this, MENU, MENU_OPTIONS.title, (option) => optionText(option, rt.settings));
     this.levelPips = addLevelPips(this);
-    this.pressA = isTouchScreen()
-      ? createLabel(this, PRESS_A.x, PRESS_A.top + 3, 'PRESS A', { align: 'center', outline: true })
-      : null;
+    this.touch = isTouchScreen();
+    this.hint = createLabel(this, PRESS_A.x, PRESS_A.top + 3, '', { align: 'center', outline: true });
     this.notice = createLabel(this, NOTICE.x, NOTICE.top + 3, '', { align: 'center', outline: true });
     const save = rt.save ?? NEW_GAME;
     this.bestCards = {};
@@ -158,7 +158,9 @@ export class TitleScene extends Phaser.Scene {
     for (const [index, pip] of this.levelPips.entries())
       pip.setFillStyle(index < level ? UiColour.sun : UiRamp.indigoLight);
     for (const shown of DIFFICULTIES) this.bestCards[shown]?.setVisible(shown === difficulty);
-    this.pressA?.setVisible(reducedMotion || tick % (BLINK.on + BLINK.off) < BLINK.on);
+    const jukebox = this.rt.menu && selectedOption(this.rt.menu) === 'Sound' && !this.rt.settings.muted;
+    const blink = reducedMotion || tick % (BLINK.on + BLINK.off) < BLINK.on;
+    this.hint?.setText(jukebox ? '> JUKEBOX' : 'PRESS A').setVisible(Boolean(jukebox) || (this.touch && blink));
     const notice = this.rt.online.notice;
     this.notice?.setVisible(notice !== null);
     if (notice !== null) this.notice?.setText(notice.toUpperCase());

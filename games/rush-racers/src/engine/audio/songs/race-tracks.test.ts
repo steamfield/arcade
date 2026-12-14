@@ -8,9 +8,7 @@ import type { Song } from '../notation.ts';
 import { RACE_TRACKS, type SongName, songs } from './index.ts';
 
 /**
- * Holds every race track to "Rules for a race track" in `games/rush-racers/MUSIC.md`. Nobody hears
- * a track before it merges, so these measurements stand in for ears; a failure prints the track's
- * report.
+ * Holds every race track to "Rules for a race track" in `games/rush-racers/MUSIC.md`. A failure prints the track report to help find the bar that needs attention.
  */
 const sets = Object.entries(RACE_TRACKS) as [string, readonly SongName[]][];
 const tracks = sets.flatMap(([, names]) => names.map((name) => [name, songs[name] as Song] as const));
@@ -140,16 +138,16 @@ describe.each(sets)('the %s set', (_set, names) => {
   const members = names.map((name) => songs[name] as Song);
   const pairs = members.flatMap((a, i) => members.slice(i + 1).map((b) => [a, b] as const));
 
-  it('has three tracks in three keys, each pair in another meter or at least 8 BPM apart', () => {
-    expect(members).toHaveLength(3);
-    expect(new Set(members.map((song) => song.key?.tonic)).size).toBe(3);
+  it('has five tracks in five keys, each pair in another meter or at least 8 BPM apart', () => {
+    expect(members).toHaveLength(5);
+    expect(new Set(members.map((song) => song.key?.tonic)).size).toBe(5);
     for (const [a, b] of pairs) {
       const apart = a.meter !== b.meter || Math.abs(a.bpm - b.bpm) >= 8;
       expect(apart, `${a.name} and ${b.name} share a meter and sit within 8 BPM`).toBe(true);
     }
   });
 
-  it('keeps the hook of track 1 out of tracks 2 and 3', () => {
+  it('keeps the hook of track 1 out of the other tracks', () => {
     const [first, ...rest] = members;
     if (!first) throw new Error('the set is empty');
     const from = hookBar(first) * first.beatsPerBar;

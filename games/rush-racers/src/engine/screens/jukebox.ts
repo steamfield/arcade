@@ -47,7 +47,7 @@ export type JukeboxLine = { kind: 'heading'; text: string } | { kind: 'track'; i
 export const JUKEBOX_ARM_TICKS = 20;
 
 /** The heading over the songs that belong to no race set. */
-const OTHER_HEADING = 'OTHER SONGS';
+const OTHER_HEADING = 'MENU AND RESULTS';
 
 /** Sharps only: the pixel font draws a lowercase b as a capital, so flats would read as B. */
 const PITCH_CLASS_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
@@ -160,7 +160,7 @@ export function jukeboxLines(tracks: readonly JukeboxTrack[]): JukeboxLine[] {
   const lines: JukeboxLine[] = [];
   let heading: string | null = null;
   tracks.forEach((track, index) => {
-    const text = track.set === null ? OTHER_HEADING : track.set.toUpperCase();
+    const text = track.set === null ? OTHER_HEADING : track.set === 'race' ? 'REEF' : track.set.toUpperCase();
     if (text !== heading) lines.push({ kind: 'heading', text });
     heading = text;
     lines.push({ kind: 'track', index });
@@ -183,9 +183,9 @@ export function firstShownLine(lines: readonly JukeboxLine[], cursor: number, sh
  */
 export function trackDetail(song: Song): string {
   const seconds = Math.round(formOf(song).loopSeconds);
-  const length = song.loopStart === null ? `${seconds} S ONCE` : `${seconds} S LOOP`;
+  const length = song.loopStart === null ? `${seconds}S ONCE` : `${seconds}S LOOP`;
   const key = song.key ? `${PITCH_CLASS_NAMES[song.key.tonic]} ${song.key.mode.toUpperCase()}` : null;
-  return [key, `${song.bpm} BPM`, song.meter, length].filter((part) => part !== null).join('  ');
+  return [key, `${song.bpm} BPM`, song.meter, length].filter((part) => part !== null).join(' ');
 }
 
 function clamp(value: number, low: number, high: number): number {

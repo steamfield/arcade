@@ -43,13 +43,19 @@ export function playNote(
     return;
   }
   const length = note.length * secondsPerBeat;
+  // Give repeated eighths and sixteenths a fresh attack. Keep the full time for
+  // bends, vibrato and chord steps, and let the triangle carry through underneath.
+  const clipped =
+    note.channel !== 'triangle' && note.length <= 0.5 && note.slideTo === undefined && !note.vibrato && !note.arp;
   const base: ToneSpec = {
     wave: note.channel === 'triangle' ? 'triangle' : 'pulse',
     duty: note.duty ?? voice.duty ?? 0.5,
     frequency: midiToHz(note.pitch),
     at: time,
-    length,
-    envelope: voice.envelope,
+    length: clipped ? length - Math.min(0.025, length * 0.12) : length,
+    envelope: clipped
+      ? { ...voice.envelope, release: Math.min(voice.envelope.release, 0.012, length * 0.08) }
+      : voice.envelope,
     level,
     ...(voice.detune ? { detune: voice.detune } : {}),
   };

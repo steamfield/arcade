@@ -478,7 +478,7 @@ export class Runtime {
     if (scene === 'select') this.selectedCharacter = this.savedCharacter;
     if (scene === 'course') this.courseCursor = Math.max(0, this.listedCourses.indexOf(this.course));
     if (scene === 'howToPlay') this.showHowToPlayPage(0);
-    if (scene === 'jukebox') this.jukebox = createJukebox(soundtrackTracks());
+    this.jukebox = scene === 'jukebox' ? createJukebox(soundtrackTracks()) : null;
     const options = scene === 'results' ? this.resultsOptions : MENUS[scene];
     this.menu = options ? createMenu(options) : null;
     if (this.menu && this.returnTo) {
@@ -719,8 +719,13 @@ export class Runtime {
       this.menuArmIn--;
       return;
     }
-    if (!input.justPressed('fire')) return;
     const option = selectedOption(menu);
+    if (this.scene === 'title' && option === 'Sound' && !this.settings.muted && input.justPressed('right')) {
+      this.returnTo = 'Sound';
+      this.goTo('jukebox');
+      return;
+    }
+    if (!input.justPressed('fire')) return;
     this.events.emit({ type: 'menu.selected', option });
     if (option === 'Sound') this.changeSettings({ muted: !this.settings.muted });
     else if (option === 'Motion') this.changeSettings({ reducedMotion: !this.settings.reducedMotion });

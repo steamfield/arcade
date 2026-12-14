@@ -8,6 +8,7 @@ import { parseSong, type Song } from '../notation.ts';
 /** The lose jingle in the game's notation. */
 const loseSource = `
 name: lose
+title: Another Go
 tempo: 132
 time: 3/4
 

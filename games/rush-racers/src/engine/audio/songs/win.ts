@@ -7,6 +7,7 @@ import { parseSong, type Song } from '../notation.ts';
 /** The win jingle in the game's notation. */
 const winSource = `
 name: win
+title: First Place
 tempo: 180
 time: 4/4
 

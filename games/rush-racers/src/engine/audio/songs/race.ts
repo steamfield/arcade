@@ -2,7 +2,7 @@
  * "Reef Rush", track 1 of the Reef set and the game's main theme: G major, 4/4, 144 BPM, a bright
  * swimming bounce.
  *
- * Form: intro (2 bars, drums and bass) | A (8) | A' (8) | B (8) | C (8) | breakdown (4) |
+ * Form: intro (2 bars, a pulse pickup over drums and bass) | A (8) | A' (8) | B (8) | C (8) | breakdown (4) |
  * turnaround (4), looping from the turnaround back to A. The loop is 40 bars, about 67 s.
  *
  * Chords:
@@ -49,6 +49,7 @@ voice noise: level=0.35 attack=0.001 decay=0.08 sustain=0 release=0.02
 
 section: intro
 chords: G | D
+pulse2: r/4 D4/8 G4/8 r/8 B4/8 r/4 | r/8 A4/8 F#4/8 D4/8 r/8 D4/8 F#4/8 A4/8
 triangle: [G2/8 G3/8]x4 | [D3/8 D2/8]x3 E2/8 F#2/8
 noise: k/8 h/8@0.4 s/8 h/8@0.4 k/8 k/8 s/8 h/8@0.4 | k/8 h/8@0.4 s/8 h/8@0.4 s/16 s/16 s/16 s/16 s/8 s/8
 

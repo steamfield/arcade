@@ -138,3 +138,15 @@ describe('playNote', () => {
     });
   });
 });
+
+it('leaves a breath between short whistle notes while keeping bass and slides connected', () => {
+  const eighth = { length: 0.5 };
+  const song = songWith();
+  expect(play(song, note(eighth)).tones[0]).toMatchObject({ length: 0.225, envelope: { release: 0.012 } });
+  for (const fields of [{ channel: 'triangle' as const }, { slideTo: 2 }, { vibrato: true }, { arp: [0, 4, 7] }]) {
+    expect(play(song, note({ ...eighth, ...fields })).tones[0]).toMatchObject({
+      length: 0.25,
+      envelope: VOICE.envelope,
+    });
+  }
+});

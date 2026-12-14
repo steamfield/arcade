@@ -1,5 +1,5 @@
 /**
- * The sound test, reached only by `?scene=jukebox`: a SOUND TEST heading, the soundtrack in one
+ * The jukebox, reached from Sound or by `?scene=jukebox`: a JUKEBOX heading, the soundtrack in one
  * framed list (a heading per race set, the highlighted song in sun, the playing one marked with
  * the section sounding), a detail line for the highlighted song and a footer naming the controls.
  * The list scrolls to keep the cursor in view. The runtime owns the state and acts on presses
@@ -13,6 +13,7 @@ import { centreOnStage } from '../centre-on-stage.ts';
 import type { Runtime } from '../runtime.ts';
 import { firstShownLine, type Jukebox, type JukeboxLine, jukeboxLines, trackDetail } from '../screens/jukebox.ts';
 import { themeFor } from '../themes/index.ts';
+import { isTouchScreen } from '../touch.ts';
 import { type Backdrop, createBackdrop } from '../view/backdrop.ts';
 import { TONE_CSS } from '../view/race-text.ts';
 
@@ -25,7 +26,10 @@ const LINES = { top: 30, pitch: 9, shown: 11, headingX: 56, cursorX: 56, titleX:
 const DETAIL = { x: 50, y: 137, w: 220, h: 15, textY: 141 } as const;
 /** The footer words, centred under the detail line. */
 const FOOTER = { x: 160, y: 160 } as const;
-const FOOTER_TEXT = 'FIRE PLAY  DASH STOP  < > SECTION';
+function controls(touch: boolean, playing: boolean): string {
+  const action = playing ? 'STOP' : 'BACK';
+  return touch ? `A PLAY   B ${action}   < > PART` : `SPACE PLAY   X ${action}   < > PART`;
+}
 /** What the playing row shows before any section of it has been announced. */
 const PLAYING_MARK = 'PLAYING';
 
@@ -44,6 +48,8 @@ export class JukeboxScene extends Phaser.Scene {
   private lines: readonly JukeboxLine[] = [];
   private drawn: LineLabels[] = [];
   private detail: Label | null = null;
+  private footer: Label | null = null;
+  private touch = false;
 
   constructor(rt: Runtime) {
     super('jukebox');
@@ -58,7 +64,7 @@ export class JukeboxScene extends Phaser.Scene {
         return rt.settings.reducedMotion;
       },
     });
-    createLabel(this, HEADING.x, HEADING.y, 'SOUND TEST', {
+    createLabel(this, HEADING.x, HEADING.y, 'JUKEBOX', {
       size: 'display',
       tone: 'sun',
       outline: true,
@@ -67,7 +73,8 @@ export class JukeboxScene extends Phaser.Scene {
     createPanel(this, LIST.x, LIST.y, LIST.w, LIST.h, 'raised');
     createPanel(this, DETAIL.x, DETAIL.y, DETAIL.w, DETAIL.h, 'inset');
     this.detail = createLabel(this, LIST.x + LIST.w / 2, DETAIL.textY, '', { align: 'center' });
-    createLabel(this, FOOTER.x, FOOTER.y, FOOTER_TEXT, { tone: 'foam', outline: true, align: 'center' });
+    this.touch = isTouchScreen();
+    this.footer = createLabel(this, FOOTER.x, FOOTER.y, '', { tone: 'foam', outline: true, align: 'center' });
     this.drawn = Array.from({ length: LINES.shown }, (_, row) => this.addLine(LINES.top + row * LINES.pitch));
     rt.entered('jukebox');
     this.lines = rt.jukebox ? jukeboxLines(rt.jukebox.tracks) : [];
@@ -78,6 +85,7 @@ export class JukeboxScene extends Phaser.Scene {
     this.backdrop?.update(this.rt.step.tick);
     const jukebox = this.rt.jukebox;
     if (!jukebox) return;
+    this.footer?.setText(controls(this.touch, jukebox.playing !== null));
     const first = firstShownLine(this.lines, jukebox.cursor, LINES.shown);
     this.drawn.forEach((labels, row) => {
       syncLine(labels, this.lines[first + row], jukebox);
