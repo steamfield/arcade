@@ -30,6 +30,8 @@ export const RUN_TUNING = {
   kick: 200,
   extra: {
     runSpeed: 100,
+    // Chance per unit of wobble to ease off the stick on a clear straight.
+    hesitation: 0.6,
     gravity: 800,
     cutGravityMul: 3.5,
     maxFall: 320,

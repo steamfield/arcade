@@ -1,26 +1,14 @@
-/**
- * Page 1 on a flying course, FLAP AND SWOOP. The arrows light as the player's racer flies right
- * through open sky: taps of Up flap it higher, holding Up on from a flap glides it down slowly, and
- * holding Down dives it, with a caption naming each move as it plays. Below, the dash control
- * lights and the racer lurches forward into a puff cloud, which pops. Under reduced motion the
- * flyer holds still and one caption beside it lists all three moves.
- */
+/** The flight lesson pairs each wing beat with its input and shows how to pop a puff cloud. */
 import { Frame } from '../../art/keys.ts';
 import type { Direction } from '../control-glyphs.ts';
-import { easeOut, type PageBuilder, stroke } from './kit.ts';
+import { easeOut, type PageBuilder, type PageKit, stroke } from './kit.ts';
 
 const ARROWS_AT = { x: 56, centreY: 54 } as const;
 /** Where the flyer crosses the page: its x from and to, and the y of its centre at zero lift. */
-const FLIGHT = { fromX: 130, toX: 210, levelY: 60 } as const;
-const CAPTION = { x: 168, top: 94 } as const;
+const FLIGHT = { fromX: 130, toX: 210, levelY: 51 } as const;
+const CAPTION = { x: 168, top: 80 } as const;
 /** The reduced-motion caption, in the open sky right of the still flyer. */
-const STILL_CAPTION = { x: 232, top: 42 } as const;
-/** The dash row sits in the safe column, clear of the d-pad and the A/B buttons. */
-const DASH_ROW = { glyphX: 112, centreY: 120, racerX: 172 } as const;
-const DASH = { period: 120, atTick: 30, pressTicks: 12, settleTicks: 18, lurchPx: 14 } as const;
-/** The puff cloud ahead of the dasher: its centre x, when it pops and comes back, and its colour. */
-const PUFF = { x: 204, popAfter: 5, ringTicks: 10, backAfter: 80, colour: 0xf6f0dc } as const;
-
+const STILL_CAPTION = { x: 210, top: 40 } as const;
 const FLAP = 'TAP UP TO FLAP';
 const GLIDE = 'HOLD UP TO GLIDE';
 const DIVE = 'HOLD DOWN TO DIVE';
@@ -67,20 +55,36 @@ function flightAt(t: number): { beat: Beat; lift: number } {
   throw new Error(`Flight page tick ${t} is past its ${FLIGHT_PERIOD}-tick loop`);
 }
 
-/** The racer's lurch in px `since` ticks after a dash: out fast, then back as the speed fades. */
-function lurch(since: number): number {
-  if (since < 0) return 0;
-  if (since < DASH.pressTicks) return DASH.lurchPx * easeOut(since / DASH.pressTicks);
-  const settling = since - DASH.pressTicks;
-  return settling < DASH.settleTicks ? DASH.lurchPx * (1 - settling / DASH.settleTicks) : 0;
+const BURST_AT = 42;
+const POP_AT = BURST_AT + 4;
+const PUFF_X = 220;
+const BURST_Y = 107;
+
+/** A horizontal burst through the same breakable tile as in a race. */
+function addPuffBurst(kit: PageKit) {
+  const pack = kit.skin.objects.itemIcons.jetFin;
+  kit.sprite(115, BURST_Y, pack.texture, pack.frame, 2);
+  const fire = kit.action('fire');
+  fire.setPosition(146 - fire.width / 2, BURST_Y - 8);
+  const puff = kit.sprite(PUFF_X, BURST_Y, kit.terrain.tileset, 'coral');
+  const pop = kit.sprite(PUFF_X, BURST_Y, kit.skin.objects.enemies.marks, Frame.markPop, 2);
+  const flyer = kit.sprite(184, BURST_Y, kit.racer, Frame.a, 2);
+  const wake = kit.bar(0, BURST_Y, 10, 2, 0xf6f0dc);
+  kit.words(168, 126, 'JET PACK POPS PUFFS', { tone: 'sun' });
+  return (tick: number, still: boolean) => {
+    const t = still ? BURST_AT + 2 : tick % 135;
+    const since = t - BURST_AT;
+    const active = since >= 0 && since < 18;
+    const x = 184 + Math.round(40 * easeOut(since / 24));
+    fire.setHighlighted(active);
+    flyer.setFrame(stroke(tick, still)).setX(x);
+    wake.setVisible(active && since >= 2).setX(x - 17);
+    puff.setVisible(t < POP_AT);
+    pop.setVisible(t >= POP_AT && t < POP_AT + 15);
+  };
 }
 
-/** Whether the puff cloud is whole `since` ticks after the dash: before it pops and once it has come back. */
-function puffWhole(since: number): boolean {
-  return since < PUFF.popAfter || since >= PUFF.backAfter;
-}
-
-/** Builds the flight move page: flaps, a glide and a dive, then a dash that pops a puff cloud. */
+/** Shows flapping, gliding and diving above a Jet Pack demonstration. */
 export const buildFlightMovePage: PageBuilder = (kit) => {
   const arrows = kit.move();
   arrows.setPosition(ARROWS_AT.x, ARROWS_AT.centreY - arrows.height / 2);
@@ -88,15 +92,7 @@ export const buildFlightMovePage: PageBuilder = (kit) => {
   const caption = kit.words(CAPTION.x, CAPTION.top, FLAP);
   const stillCaption = kit.words(STILL_CAPTION.x, STILL_CAPTION.top, ALL_MOVES);
 
-  const dash = kit.action('dash', 2);
-  dash.setPosition(DASH_ROW.glyphX, DASH_ROW.centreY - dash.height / 2);
-  const dasher = kit.sprite(DASH_ROW.racerX, DASH_ROW.centreY, kit.racer, Frame.a, 2);
-  const streaks = [-6, 0, 6].map((dy) => kit.bar(0, DASH_ROW.centreY + dy, 10, 1, 0xf6f0dc));
-  const puff = [
-    kit.bar(PUFF.x, DASH_ROW.centreY + 3, 20, 7, PUFF.colour),
-    kit.bar(PUFF.x - 1, DASH_ROW.centreY - 3, 12, 7, PUFF.colour),
-  ];
-  const popRing = kit.sprite(PUFF.x, DASH_ROW.centreY, kit.skin.objects.enemies.marks, Frame.markPop, 2);
+  const burst = addPuffBurst(kit);
 
   return (tick, reducedMotion) => {
     const t = reducedMotion ? STILL_FLIGHT_TICK : tick % FLIGHT_PERIOD;
@@ -107,14 +103,6 @@ export const buildFlightMovePage: PageBuilder = (kit) => {
     caption.setText(beat.caption).setVisible(!reducedMotion);
     stillCaption.setVisible(reducedMotion);
 
-    // Reduced motion holds the dash half out, the cloud just popped.
-    const sinceDash = reducedMotion ? DASH.pressTicks / 2 : (tick % DASH.period) - DASH.atTick;
-    const push = reducedMotion ? DASH.lurchPx / 2 : lurch(sinceDash);
-    dash.setHighlighted(sinceDash >= 0 && sinceDash < DASH.pressTicks);
-    dasher.setPosition(DASH_ROW.racerX + Math.round(push), DASH_ROW.centreY).setFrame(stroke(tick, reducedMotion));
-    for (const streak of streaks) streak.setVisible(push > 1).setX(DASH_ROW.racerX + Math.round(push) - 30);
-    for (const bar of puff) bar.setVisible(puffWhole(sinceDash));
-    const sincePop = sinceDash - PUFF.popAfter;
-    popRing.setVisible(sincePop >= 0 && sincePop < PUFF.ringTicks);
+    burst(tick, reducedMotion);
   };
 };

@@ -7,6 +7,7 @@
 import type { Stamped } from '@arcade/core';
 import Phaser from 'phaser';
 import { courseOf } from '../../logic/courses/index.ts';
+import { centreOf } from '../../logic/racers.ts';
 import type { EnemyKind, Vec, World } from '../../logic/types.ts';
 import { Frame, type FrameKey } from '../art/keys.ts';
 import type { RuntimeEvent } from '../runtime.ts';
@@ -72,7 +73,12 @@ export function createEnemyView(scene: Phaser.Scene, world: World, reducedMotion
         const set = sprites[index];
         const moment = moments[index];
         if (!set || !moment) return;
-        showEnemy(set, enemyLook(enemy, moment, next.tick, reducedMotion, objects.enemies.bodies));
+        const target =
+          enemy.mode === 'windup' && enemy.target ? next.racers.find((racer) => racer.id === enemy.target) : undefined;
+        showEnemy(
+          set,
+          enemyLook(enemy, moment, next.tick, reducedMotion, objects.enemies.bodies, target && centreOf(target)),
+        );
       });
       showBursts(scene, objects, bursts, rings, pearls, next.tick, reducedMotion);
     },

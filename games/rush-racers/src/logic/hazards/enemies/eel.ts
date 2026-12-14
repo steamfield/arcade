@@ -1,15 +1,25 @@
 /**
- * Eels: hide in a wall hole beside their home tile and lunge straight out of it on a fixed cycle.
+ * Eels lunge from a wall on a fixed cycle or when a swimmer approaches a marked hole.
  *
- * Modes: 'hidden' → 'windup' (the warning, EEL.telegraphTicks, `enemy.telegraphed`) → 'lunge'
- * (EEL.lungeTicks: out EEL.lungeTiles and back) → 'hidden', one round every EEL.cycleTicks. Only while
- * lunging can it hit or be bonked. Its centre sits on its home tile centre except mid-lunge. Each eel
- * starts partway through its cycle by an offset worked out from its home tile (`startEel`), so eels
- * near each other lunge out of step. Deterministic: no randomness.
+ * Ordinary eels start out of step and repeat the same cycle. A marked eel waits for a swimmer,
+ * warns once, then sweeps the lane even if the swimmer turns away. Both are dangerous and
+ * vulnerable only during the lunge, and rest in the hole before warning again.
  */
+import { TICK_DT } from '@arcade/core';
 import { LevelError } from '../../level/parse.ts';
 import { cellAt } from '../../level/query.ts';
-import { type Box, type Enemy, type EnemyMode, type Level, TILE, type Vec, type World } from '../../types.ts';
+import { centreOf } from '../../racers.ts';
+import { isDowned } from '../../status.ts';
+import {
+  type Box,
+  type Enemy,
+  type EnemyMode,
+  type Level,
+  type Racer,
+  TILE,
+  type Vec,
+  type World,
+} from '../../types.ts';
 import { EEL } from './tuning.ts';
 
 /** Sides an eel's hole may be on, in the order they are tried, each with the way it lunges from there. */
@@ -20,6 +30,7 @@ const HOLES: readonly { wall: Vec; out: Vec }[] = [
   { wall: { x: 0, y: 1 }, out: { x: 0, y: -1 } },
 ];
 
+const ARRIVAL_SLACK_TICKS = 2;
 const HIDDEN_TICKS = EEL.cycleTicks - EEL.telegraphTicks - EEL.lungeTicks;
 
 /**
@@ -58,11 +69,15 @@ export function eelOutward(level: Level, home: Vec): Vec {
 }
 
 /**
- * Sets a newly made eel to where its start offset, `(home.x * START_TICKS_PER_COL + home.y * START_TICKS_PER_ROW) % EEL.cycleTicks`
- * ticks, falls in its hidden → windup → lunge cycle, and places it there (out of its hole when that is
- * mid-lunge). Emits nothing: an eel that starts in its warning telegraphs at its next one.
+ * Starts an ambush hidden and ready, or places a rhythmic eel at its tile's cycle offset.
+ * An eel that starts in its warning announces its next one.
  */
 export function startEel(eel: Enemy): void {
+  if (eel.tactic === 'ambush') {
+    eel.modeTicks = HIDDEN_TICKS;
+    placeEel(eel);
+    return;
+  }
   const offset = (eel.home.x * START_TICKS_PER_COL + eel.home.y * START_TICKS_PER_ROW) % EEL.cycleTicks;
   if (offset < HIDDEN_TICKS) {
     eel.mode = 'hidden';
@@ -77,17 +92,37 @@ export function startEel(eel: Enemy): void {
   placeEel(eel);
 }
 
+/** Only predict forward swimmers who can still see the entire warning before crossing. */
+function approaching(eel: Enemy, racers: readonly Racer[], warning: number): boolean {
+  const peak = warning + EEL.lungeTicks / 2;
+  for (const racer of racers) {
+    const { vx, vy } = racer.body;
+    if (vx <= 0 || isDowned(racer)) continue;
+    const centre = centreOf(racer);
+    if (centre.x >= eel.at.x - (racer.body.w + EEL.size) / 2) continue;
+    // Aim for the far edge of the head. Both lines lose speed as they leave the current.
+    const arrival = (eel.at.x + EEL.size / 2 - centre.x) / (vx * TICK_DT);
+    if (arrival < peak - ARRIVAL_SLACK_TICKS || arrival > peak) continue;
+    const depth = (centre.y + vy * peak * TICK_DT - eel.at.y) * eel.out.y;
+    if (depth >= -EEL.size / 2 && depth <= EEL.lungeTiles * TILE + EEL.size / 2) return true;
+  }
+  return false;
+}
+
 /**
  * One eel's tick through its cycle. Emits `enemy.telegraphed` as the warning starts.
  *
  * @param index The eel's place in `world.enemies`, for events.
  */
-export function stepEel(world: World, eel: Enemy, index: number): void {
+export function stepEel(world: World, eel: Enemy, index: number, racers: readonly Racer[]): void {
+  const ambush = eel.tactic === 'ambush';
+  const warning = ambush && world.difficulty === 'easy' ? EEL.easyWarning : EEL.telegraphTicks;
   eel.modeTicks += 1;
-  if (eel.mode === 'hidden' && eel.modeTicks >= HIDDEN_TICKS) {
+  if (eel.mode === 'hidden') {
+    if (eel.modeTicks < HIDDEN_TICKS || (ambush && !approaching(eel, racers, warning))) return;
     enter(eel, 'windup');
     world.events.emit({ type: 'enemy.telegraphed', index, kind: 'eel' });
-  } else if (eel.mode === 'windup' && eel.modeTicks >= EEL.telegraphTicks) {
+  } else if (eel.mode === 'windup' && eel.modeTicks >= warning) {
     enter(eel, 'lunge');
   } else if (eel.mode === 'lunge' && eel.modeTicks >= EEL.lungeTicks) {
     enter(eel, 'hidden');

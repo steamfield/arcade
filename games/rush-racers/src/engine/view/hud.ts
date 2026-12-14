@@ -2,14 +2,14 @@
  * The race HUD, built from the UI kit to the rects in UI.md and read from the
  * world each frame, for the local racer (the slot the screen follows). Along the top: the place
  * panel (the local racer's portrait and place numeral, with an arrow and a tone pop when the place changes), the
- * timer, the dash and item well (`hud-well.ts`), and a track-style progress strip
+ * timer, the item well and its action label (`hud-well.ts`), and a track-style progress strip
  * with one head per racer (spread apart when racers bunch, the local racer's never moved
  * unless the strip's end forces it) and the finish flag. Every piece sits clear of the
  * back link and the touch controls.
  *
  * Over the water: the centre splash (`race-text.ts`), a caption line for what
  * the local racer can't see (their own status, a squid locked on, rival bubbles out of view), and
- * the squid warnings in `threat-hud.ts` (an edge arrow, a DASH! prompt). Text
+ * the squid warnings in `threat-hud.ts` (an edge arrow and timed defense prompts). Text
  * over the water is foam or sun and outlined. Motion is timed from the world
  * tick and holds still under reduced motion.
  */
@@ -29,7 +29,7 @@ import type { CastSkin } from '../worlds/cast-skin.ts';
 import { skinFor } from '../worlds/index.ts';
 import { besidePlayerY } from './beside-player.ts';
 import { latchPromptShows } from './hints.ts';
-import { addHudIcon as addIcon, createDashMeter, createWell } from './hud-well.ts';
+import { addHudIcon as addIcon, createActionLabel, createDashMeter, createWell } from './hud-well.ts';
 import { Layer } from './layers.ts';
 import { createRaceSplash, formatRaceTime, ordinal, slideRemaining, TONE_CSS } from './race-text.ts';
 import type { ScreenLayout } from './screen-layout.ts';
@@ -72,18 +72,30 @@ const THREAT_RANGE_TILES = 10;
  * Adds the HUD for `world`'s race to `scene`, pinned to the screen, with each racer's portrait and
  * head drawn from the cast of the course's world.
  */
-export function createHud(scene: Phaser.Scene, world: World, reducedMotion: boolean, layout: ScreenLayout): Hud {
+export function createHud(
+  scene: Phaser.Scene,
+  world: World,
+  reducedMotion: boolean,
+  layout: ScreenLayout,
+  inputDelay = 0,
+): Hud {
   const { cast, objects } = skinFor(courseOf(world));
   const place = createPlacePanel(scene, cast.portraits[localOf(world).character], reducedMotion);
   const timer = createTimer(scene);
   let shownTime = -1;
   const slots = stackMaxFor(localOf(world));
   const well = createWell(scene, slots, objects.itemIcons);
-  const meter = createDashMeter(scene, slots, reducedMotion);
+  const meter = courseOf(world).listed ? createActionLabel(scene, slots) : createDashMeter(scene, slots, reducedMotion);
   const pearls = createPearlCounter(scene, meter.right + HUD_GAP, objects.pickups.pearl);
   const strip = createProgressStrip(scene, world, cast.heads);
   const splash = createRaceSplash(scene, reducedMotion, layout.centreX);
-  const threat = createThreatHud(scene, reducedMotion, (y, height) => besidePlayerY(y, height, layout), layout);
+  const threat = createThreatHud(
+    scene,
+    reducedMotion,
+    (y, height) => besidePlayerY(y, height, layout),
+    layout,
+    inputDelay,
+  );
   const caption = createLabel(scene, layout.centreX, CAPTION_Y, '', {
     tone: 'foam',
     outline: true,

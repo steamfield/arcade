@@ -1,10 +1,14 @@
-import { createRng } from '@arcade/core';
+/** Clam competition and place-weighted item draws. */
+import { createRng, EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
-import { CHARGES } from '../powerups/charges.ts';
+import { DEFAULT_COURSE } from '../courses/index.ts';
+import type { GameEvent } from '../events.ts';
+import { CHARGES, chargesFor } from '../powerups/charges.ts';
 import { CLAM } from '../powerups/tuning.ts';
 import { activeRacers } from '../racers.ts';
-import { eventsIn, giveItems, placeOnTile, raceOn, racerOf } from '../test-world.ts';
+import { courseFromLevel, eventsIn, giveItems, placeOnTile, raceOn, racerOf, step } from '../test-world.ts';
 import { POWER_UP_KINDS, type PowerUpKind } from '../types.ts';
+import { createWorld } from '../world.ts';
 import { clamWeights, openClams, rollClam } from './clams.ts';
 
 /** A clam at tile (5, 2) in open water. */
@@ -47,6 +51,21 @@ describe('opening a clam', () => {
       { type: 'powerup.gained', id: 'player', kind, slot: 0, charges },
     ]);
     expect(world.clams[0]?.closedFor).toBe(CLAM.closedTicks);
+  });
+
+  it('leaves Mimic out of protected human draws and keeps it in competitive races', () => {
+    // This first-place draw lands in the Mimic band even with Easy's extra shield and jet weights.
+    const open = (difficulty: 'easy' | 'normal') => {
+      const log = new EventLog<GameEvent>(100);
+      const world = createWorld(courseFromLevel(CLAM_BOX), log, { seed: 26, difficulty });
+      world.race = { phase: 'racing', raceTick: 0, rivalsDoneAt: null, result: null, endsWhen: 'player' };
+      const player = racerOf(world, 'player');
+      placeOnTile(player, 5, 2);
+      step(world, log);
+      return player.items;
+    };
+    expect(open('normal')).toEqual([{ kind: 'mimic', charges: 1 }, null, null]);
+    expect(open('easy')).toEqual([{ kind: 'homingSquid', charges: 1 }, null, null]);
   });
 
   it('stays shut for 90 ticks under a racer parked on it, then opens again', () => {
@@ -250,3 +269,23 @@ describe('who opens a clam', () => {
     }
   });
 });
+
+it.each(['easy', 'normal'] as const)(
+  'gives a rival a single prize on %s from a race box with marked supplies',
+  (difficulty) => {
+    const log = new EventLog<GameEvent>(100);
+    const w = createWorld(DEFAULT_COURSE, log, { seed: 1, difficulty });
+    const rival = racerOf(w, 'tess');
+    const tile = w.level.clams[0];
+    if (!tile) throw new Error('The first clam is missing');
+    placeOnTile(rival, tile.x, tile.y);
+    openClams(w, activeRacers(w));
+    const opened = log.all().find((e) => e.type === 'clam.opened');
+    if (opened?.type !== 'clam.opened') throw new Error('Rival missed the opening clam');
+    expect(opened.id).toBe('tess');
+    expect(rival.items).toEqual([
+      { kind: opened.kind, charges: chargesFor(opened.kind, rival.place) },
+      ...rival.items.slice(1).map(() => null),
+    ]);
+  },
+);

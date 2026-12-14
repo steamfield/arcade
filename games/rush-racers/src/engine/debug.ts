@@ -4,6 +4,7 @@
  */
 import type { SaveStatus } from '@arcade/save';
 import { hashWorld } from '../logic/hash.ts';
+import { counterFor } from '../logic/race/counter.ts';
 import { bestFor } from '../logic/records.ts';
 import { NEW_GAME } from '../logic/save.ts';
 import type { World } from '../logic/types.ts';
@@ -78,7 +79,11 @@ export function debugSummary(
 
 /** What the squid warnings on the HUD are showing: a squid locked on the local racer, and a squid latched on it. */
 function threatOf(world: World) {
-  return { lockedOn: squidHuntingLocal(world) !== null, latched: localOf(world).status.latched > 0 };
+  return {
+    counter: counterFor(world, localOf(world))?.kind ?? null,
+    lockedOn: squidHuntingLocal(world) !== null,
+    latched: localOf(world).status.latched > 0,
+  };
 }
 
 function sceneDetails(rt: Runtime): Record<string, unknown> {

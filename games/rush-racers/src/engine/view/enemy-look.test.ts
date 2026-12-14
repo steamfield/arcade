@@ -1,3 +1,4 @@
+/** Sprite poses and warnings driven by the enemy state the race view receives. */
 import { describe, expect, it } from 'vitest';
 import { createEnemies } from '../../logic/hazards/enemies/index.ts';
 import { raceOn } from '../../logic/test-world.ts';
@@ -61,11 +62,38 @@ describe('the shark', () => {
     }
   });
 
-  it('recovers after a charge with its mouth shut, still, and no tell', () => {
+  it('rests with its mouth shut and the same dizzy star as a harmless stagger', () => {
     const looks = [0, 10].map((tick) => reefLook(enemy('shark', 'recover'), NONE, tick, false));
     for (const look of looks) {
-      expect(look).toMatchObject({ body: { frame: Frame.a, fill: false, tint: null }, alert: null, dizzy: null });
+      expect(look).toMatchObject({
+        body: { frame: Frame.a, fill: false, tint: null },
+        alert: null,
+        dizzy: { x: expect.any(Number), y: expect.any(Number) },
+      });
     }
+  });
+
+  it('leaves a wake, points at the chosen swimmer and marks the final straight even with motion off', () => {
+    const shark = { ...enemy('shark', 'patrol', { facing: 1 }), tactic: 'pursuit' as const };
+    expect(reefLook(shark, NONE, 0, true).bubbles).toEqual([
+      { x: 72, y: 39 },
+      { x: 64, y: 41 },
+    ]);
+    const warning = enemyLook({ ...shark, mode: 'windup' }, NONE, 0, true, REEF_OBJECTS.enemies.bodies, {
+      x: 120,
+      y: 56,
+    });
+    expect(warning.body?.rotation).toBeCloseTo(Math.atan2(16, 32));
+    const charge = { ...shark, mode: 'charge' as const, vel: { x: 150, y: 0 } };
+    expect(reefLook(charge, NONE, 0, true).alert).toEqual({ x: 88, y: 25 });
+    expect(reefLook({ ...charge, modeTicks: 10 }, NONE, 0, true)).toMatchObject({
+      alert: null,
+      bubbles: [
+        { x: 104, y: 40 },
+        { x: 112, y: 40 },
+      ],
+      body: { frame: Frame.enemyBite },
+    });
   });
 
   it('charges jaws open with no !, and staggers belly-up under a dizzy star', () => {
@@ -118,6 +146,18 @@ describe('the eel', () => {
     expect(early.bubbles).toHaveLength(2);
     for (const bubble of early.bubbles) expect(bubble.y).toBeLessThan(80);
     expect(later.bubbles[0]?.y).toBeLessThan(early.bubbles[0]?.y ?? 0);
+  });
+
+  it('marks the tip of an ambush with a warning beyond the directional bubbles', () => {
+    const ambush = { ...enemy('eel', 'windup'), tactic: 'ambush' as const };
+    expect(reefLook(ambush, NONE, 0, true)).toMatchObject({
+      hole: { eyes: true },
+      alert: { x: 200, y: 40 },
+      bubbles: [
+        { x: 200, y: 75 },
+        { x: 200, y: 68 },
+      ],
+    });
   });
 
   it('keeps its warning bubbles still under reduced motion', () => {

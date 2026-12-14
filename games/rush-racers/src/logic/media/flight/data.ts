@@ -15,8 +15,10 @@ export interface FlightMotion extends ParkingMotion {
    * respawn, since input while fallen is unseen.
    */
   upWasHeld: boolean;
-  /** Ticks until a flap is allowed again; 0 when ready. A press while above 0 is dropped. */
+  /** Ticks until a flap is allowed again; 0 when ready. */
   flapCooldown: number;
+  /** One early Up press and the remaining protection when it was made, to spot a hit before takeoff. */
+  bufferedFlap: { invulnerable: number } | null;
   /** Down was held last tick: the flyer is diving, and letting go carries its fall into forward speed. */
   diving: boolean;
   /** Ticks left in which the last dash pops puff clouds it touches (`flightRamsCoral`); 0 with none. */

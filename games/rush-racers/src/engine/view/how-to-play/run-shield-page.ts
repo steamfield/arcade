@@ -1,6 +1,5 @@
 /**
- * Page 7 on a running course. On foot a dash doesn't dodge a homing attack, so the page shows what
- * does stop one: a held shield. The racer stands on the floor inside its shield bubble (drawn at
+ * Page 7 on a running course. A held shield stops a homing attack. The racer stands on the floor inside its shield bubble (drawn at
  * twice the racer's scale, as in a race) with the shield's icon over it; the homing creature flies
  * in, the bubble pops with a pop ring where they met, and the creature is gone while the racer
  * stands unharmed. Everything sits in the safe column (x 108-228), clear of the d-pad and A/B zones.
@@ -25,8 +24,11 @@ const PERIOD = 150;
 export const buildRunShieldPage: PageBuilder = (kit) => {
   const { attack, itemIcons, enemies } = kit.skin.objects;
   addFloor(kit);
+  kit.words(168, 99, 'HOLD A SAP SHIELD', { tone: 'sun' });
+  kit.words(168, 111, 'OR FIRE COPYCAT');
+  kit.words(168, 125, kit.touch ? 'B IS BACK ONLY' : 'X ONLY GOES BACK');
   const y = racerCentreY(0);
-  kit.sprite(RACER_X, ICON.y, itemIcons.bubbleShield.texture, itemIcons.bubbleShield.frame, ICON.scale);
+  const shield = kit.sprite(RACER_X, ICON.y, itemIcons.bubbleShield.texture, itemIcons.bubbleShield.frame, ICON.scale);
   const racer = kit.sprite(RACER_X, y, kit.racer, Frame.a, 2);
   const bubble = kit.sprite(RACER_X, y, attack.bubble, Frame.a, BUBBLE.scale).setAlpha(BUBBLE.alpha);
   const homer = kit.sprite(HOMER.startX, y, attack.homer, Frame.a, 2);
@@ -44,6 +46,7 @@ export const buildRunShieldPage: PageBuilder = (kit) => {
       .setVisible(!popped);
     const popAge = (t - CONTACT_AT) / POP.ticks;
     const popping = popped && popAge < 1;
+    shield.setVisible(!popped);
     bubble.setVisible(!popped);
     ring.setVisible(popping).setScale(2 + (POP.growPx / 12) * easeOut(popAge));
   };

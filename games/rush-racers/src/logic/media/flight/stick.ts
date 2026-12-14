@@ -7,6 +7,8 @@
  * `dashReachPx`, `cruiseSpeed`, `windDrift`), so they follow its current values, Easy's multipliers,
  * the racer's own `forceMul` (catch-up, a ring's boost) and the air it is in.
  */
+import { TICK_DT } from '@arcade/core';
+import { DASH } from '../../powerups/tuning.ts';
 import { type MoveModifiers, type Racer, TILE } from '../../types.ts';
 import type { MediumTuning } from '../types.ts';
 import { cruiseSpeed, windDrift } from './cruise.ts';
@@ -48,16 +50,23 @@ export interface FlightPilotNumbers {
  *
  * @throws {Error} When `tuning` lacks one of flight's extras, which means the tuning isn't flight's.
  */
-export function flightPilotNumbers(tuning: MediumTuning, mods: MoveModifiers, air: FlightEnv): FlightPilotNumbers {
+export function flightPilotNumbers(
+  tuning: MediumTuning,
+  mods: MoveModifiers,
+  air: FlightEnv,
+  jets = false,
+): FlightPilotNumbers {
   const extra = flightExtra(tuning);
-  const { flapLift, gravity, dashTicks } = extra;
+  const { flapLift, gravity } = extra;
+  const dashTicks = jets ? DASH.ticks : extra.dashTicks;
+  const reach = jets ? tuning.maxSpeed * (dashTicks - 1) * TICK_DT : dashReachPx(tuning, mods);
   return {
     flapLift,
     gravity,
     cruise: cruiseSpeed(extra, mods, air),
     drift: windDrift(extra, air),
     dashTicks,
-    dashReachTiles: Math.max(1, Math.floor(dashReachPx(tuning, mods) / TILE)),
+    dashReachTiles: Math.max(1, Math.floor(reach / TILE)),
   };
 }
 

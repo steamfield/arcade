@@ -8,7 +8,7 @@
  * by touch or by lantern alike, the first in RACER_IDS order gets it.
  */
 import { TICK_DT } from '@arcade/core';
-import { overlapsTile } from '../level/query.ts';
+import { inDark, overlapsTile } from '../level/query.ts';
 import { selectedItem } from '../powerups/inventory.ts';
 import { PASSIVE, PEARL } from '../powerups/tuning.ts';
 import { centreOf, hitbox } from '../racers.ts';
@@ -23,11 +23,24 @@ import { driftPearl, scatterPearls } from './pearl-drift.ts';
  * `pearl.collected {id, index, total}`.
  */
 export function collectPearls(world: World, racers: readonly Racer[]): void {
+  // Only test the span the field can reach, keeping the authored order and ties intact.
+  let left = Infinity,
+    right = -Infinity;
+  for (const { body } of racers) {
+    left = Math.min(left, body.x);
+    right = Math.max(right, body.x + body.w);
+  }
+  const reach = PASSIVE.lanternPearlTiles + 1;
+  const first = left / TILE - reach,
+    last = right / TILE + reach;
   world.level.pearls.forEach((tile, index) => {
+    if (tile.x < first || tile.x > last) return;
     if (world.pearlsTaken.has(index)) return;
     const collector = racers.find((racer) => reaches(racer, tile));
     if (!collector) return;
     world.pearlsTaken.add(index);
+    if (inDark(world.level, collector.body))
+      collector.lightUntil = Math.max(collector.lightUntil ?? 0, world.tick + 72);
     collector.pearls += 1;
     collector.status.boost = PEARL.boostTicks;
     world.events.emit({ type: 'pearl.collected', id: collector.id, index, total: collector.pearls });

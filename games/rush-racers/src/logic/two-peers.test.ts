@@ -89,7 +89,7 @@ describe('two peers stepping the same race from the same inputs', () => {
       const host = runPeer(scriptedInputs);
       const guest = runPeer((tick) => {
         const inputs = scriptedInputs(tick);
-        return tick === differsAt ? { ...inputs, tess: { ...(inputs.tess ?? IDLE), kick: true } } : inputs;
+        return tick === differsAt ? { ...inputs, tess: { ...IDLE, move: { x: -1, y: 0 } } } : inputs;
       });
 
       const checksBefore = differsAt / HASH_EVERY - 1;

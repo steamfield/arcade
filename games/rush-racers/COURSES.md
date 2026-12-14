@@ -32,6 +32,7 @@ export const KELP_FOREST: Course = {
   song: 'kelp',               // a key of songs
   listed: true,               // false: only ?course= and tests reach it; it never gets a best
   parTicks: 3600,             // measured, see below
+  rivalPaceTicks: 3600,       // pace target for Normal and Hard rivals
   // tuning: { drag: 1.1 },   // optional overrides of the medium's numbers (MediumTuning)
   // catchUp: { hard: { max: 1.3 } }, // optional, per difficulty level, see below
 };
@@ -81,7 +82,9 @@ The medium checks the level too: `createWorld` throws `LevelError` (with row and
 
 `parTicks` is a good racer's finish on Hard: the expert bot's mean finish over seeds 1-200 and all eight characters. The difficulty bars and course conformance judge race length against it, so measure it rather than guess.
 
-Measure it with the committed script, from the repo root, with `parTicks` set to a rough guess first:
+On listed courses the pack adjusts to how far the leading human is ahead of or behind the pace set by `rivalPaceTicks`. Set that target before measuring par. A course without a target uses its par, so changing the measurement can change the next race.
+
+Measure par with the committed script, from the repo root, with `parTicks` set to a rough guess first:
 
 ```
 node games/rush-racers/scripts/measure.ts par <course-id>            # 8 characters x 200 seeds on Hard, several minutes
@@ -366,3 +369,7 @@ pnpm arcade test rush-racers src/net src/logic/two-peers.test.ts
 ## A ninth character
 
 Not supported. Eight is built into the select screen: its 4x2 grid fills the space between the back link and the touch zones (UI.md "Select"), so a ninth needs that screen redesigned first. A character also needs a name, look, art and ability wording in every world, a rival profile (`logic/characters.ts`), and three bar files per listed course (`balance/sanity/files.test.ts`).
+
+## Race supplies and encounters
+
+A listed course uses steering, items and timed defense. Keep the raw kick for unlisted movement drills. In a course definition, `supplies` places per-racer items on reachable lines. Use `encounters` to assign a tactic at an existing enemy tile. Leave two open cells in an eel’s strike direction. `pursuitSpeed` scales the homing shot to course pace. Measure both clean steering and item use on the same seeds after adjusting the layout.

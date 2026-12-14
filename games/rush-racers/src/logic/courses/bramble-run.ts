@@ -218,22 +218,10 @@ const LEVEL: LevelDef = {
   ],
 };
 
-/**
- * The expert bot's mean Hard finish (151.3 s) over seeds 1-200 and all eight characters, measured as
- * COURSES.md "parTicks" says: 1600 races, every one finished. Re-measured after adding the Treetops
- * step, widening the Millstream stones and easing the low road through the Rotten Bridges. It was
- * 4119 (68.7 s) before the Millstream, the Hollow Oak and the Rotten Bridges.
- */
-const PAR_TICKS = 9078;
+/** Expert finish on Hard, averaged over all eight characters and seeds 1–200. All 1,600 finished. */
+const PAR_TICKS = 8854;
 
-/**
- * Normal rivals pace themselves seven tiles behind the player here (the table uses two). On foot,
- * `FORCE_SHARE` in `media/run/physics.ts` turns Normal's 0.95 force multiplier into 97.5 % of nominal
- * pace at that gap, with catch-up caps of 78.5-109.4 % before character and item modifiers. On this
- * layout, Onyx's novice won 9 of 10 at nine and eight tiles of lag, and 8 at seven. At seven, the
- * no-dash bot placed top 3 in 8-10 seeds, the expert won all 10 and the novice won 3-8 across the roster.
- */
-const NORMAL_LAG_TILES = 7;
+const NORMAL_LAG_TILES = 0;
 
 /** The zones the race screen calls out, one per part of the list above. */
 const SECTIONS: readonly CourseSection[] = [
@@ -255,7 +243,18 @@ export const BRAMBLE_RUN: ShippedCourse = {
   theme: 'forest',
   song: 'thornwood',
   listed: true,
+  pursuitSpeed: 182,
+  supplies: [
+    { x: 27, y: 12, kind: 'jetFin' },
+    { x: 102, y: 15, kind: 'homingSquid' },
+    { x: 311, y: 15, kind: 'jetFin' },
+    { x: 498, y: 14, kind: 'bubbleShield' },
+    { x: 755, y: 14, kind: 'homingSquid' },
+    { x: 1099, y: 15, kind: 'jetFin' },
+  ],
+  tuning: { extra: { runSpeed: 123, hesitation: 0.75 } },
   parTicks: PAR_TICKS,
+  rivalPaceTicks: 9078,
   sections: SECTIONS,
-  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES } },
+  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES }, hard: { lagTiles: 5 } },
 };

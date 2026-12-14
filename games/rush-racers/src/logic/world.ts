@@ -18,7 +18,7 @@
  * unfinished racers when the medium's racers collide (`racerCollision`: 'solid' along the shallower
  * overlap, 'horizontal' sideways only, 'ghost' not at all); then the phase 3 systems for unfinished
  * racers only: items (cycle, then use, from intents), projectiles and inks, world-specific Cannonball shots and reworked items, squids, riptides, decoys, jellies,
- * enemies, lightning, the course set pieces (vents, shifting wind, asteroids, whirlpools, crumbling branches, cloud cannons, wormholes), contacts (hits), pickups (clams, pearls, rings, loose), status counters and dash recharge; then abilities
+ * enemies, lightning, the course set pieces (vents, shifting wind, asteroids, whirlpools, crumbling branches, cloud cannons, wormholes), contacts (hits), pickups (clams, pearls, rings, loose), status counters and drill dash recharge; then abilities
  * (`onWorldEvents` with the events since the last call, then `tickAbilities`);
  * then progress, finishes, places, race end. Finished racers are out of play:
  * they stay where they crossed the line, nobody bumps them, and they never
@@ -55,6 +55,7 @@ import { openClams, openClamsFromBelow } from './pickups/clams.ts';
 import { updateLoose } from './pickups/loose.ts';
 import { collectLoosePearls, collectPearls } from './pickups/pearls.ts';
 import { passRings } from './pickups/rings.ts';
+import { collectSupplies } from './pickups/supplies.ts';
 import { advanceShots } from './powerups/cannonball/index.ts';
 import { canDash, DASH_METER, rechargeDash, spendDash } from './powerups/dash-meter.ts';
 import { advanceDecoys } from './powerups/decoys.ts';
@@ -65,6 +66,7 @@ import { applyUndertow } from './powerups/undertow.ts';
 import { driveDash, sustainItems, useItems } from './powerups/use.ts';
 import { bounceOffClouds } from './race/bounce.ts';
 import { ramCoral } from './race/coral.ts';
+import { counter } from './race/counter.ts';
 import { buildProgressField } from './race/flowfield.ts';
 import { moveBody, moveRulesFor } from './race/move.ts';
 import { rivalProfileOf, type Seat, seatsFor } from './race/seats.ts';
@@ -173,7 +175,7 @@ export function createWorld(course: Course, events: EventSink<GameEvent>, option
     progress: buildProgressField(level),
     nav,
     broken,
-    racers: seats.map((seat) => createRacer(level, medium, seat)),
+    racers: seats.map((seat) => createRacer(level, medium, seat, course.listed)),
     race: { phase: 'countdown', raceTick: 0, rivalsDoneAt: null, result: null, endsWhen: options.endsWhen ?? 'player' },
     tick: 0,
     rngs,
@@ -188,7 +190,7 @@ export function createWorld(course: Course, events: EventSink<GameEvent>, option
     inks: [],
     bubbles: [],
     jellies: level.jellies.map((home) => ({ home: { ...home }, phase: 0, stunned: 0 })),
-    enemies: createEnemies(level),
+    enemies: createEnemies(level, course.encounters),
     squids: [],
     riptides: [],
     decoys: [],
@@ -279,7 +281,12 @@ function wellProblems(level: Level, medium: Medium): LevelProblem[] {
 }
 
 /** A racer at its start, as `seat` says, with nothing held and the dash meter full. */
-function createRacer(level: Level, medium: Medium, { id, index, character, profile, driver }: Seat): Racer {
+function createRacer(
+  level: Level,
+  medium: Medium,
+  { id, index, character, profile, driver }: Seat,
+  racing: boolean,
+): Racer {
   const start = level.starts[index];
   if (!start) throw new LevelError(`Level has no start ${index + 1}`);
   const body = {
@@ -297,7 +304,7 @@ function createRacer(level: Level, medium: Medium, { id, index, character, profi
     body,
     facing: 1,
     kickCooldown: 0,
-    kickCharges: DASH_METER.charges,
+    kickCharges: racing ? 0 : DASH_METER.charges,
     kickRecharge: 0,
     progress: Number.POSITIVE_INFINITY,
     place: index + 1,
@@ -341,13 +348,17 @@ export function stepRace(world: World, inputs: Partial<Record<RacerId, TickInput
 
   const racing = activeRacers(world);
   const medium = mediumOf(world);
+  // The unlisted movement labs retain their standalone kick drills. Race courses use B for defense.
+  const raceControls = courseById(world.course)?.listed;
   trackGuide(world, inputs.player ?? IDLE);
   // Every racer's intent is asked for even while it can't act, so AI rng draws per tick never vary.
   const intents = racing.map((racer) => controlledIntent(racer, intentFor(world, racer, inputs)));
   racing.forEach((racer, index) => {
-    moveRacer(world, medium, racer, dashGated(racer, intents[index] ?? IDLE), modifiersFor(world, racer), dt);
+    const intent = intents[index] ?? IDLE;
+    if (raceControls && intent.kick) counter(world, racer);
+    moveRacer(world, medium, racer, dashGated(racer, intent), modifiersFor(world, racer), dt);
   });
-  spendKickedDashes(world);
+  if (!raceControls) spendKickedDashes(world);
   if (medium.racerCollision !== 'ghost') {
     const pushAxis = medium.racerCollision === 'horizontal' ? 'x' : 'shallowest';
     separateRacers(racing, world.contacts, world.events, bumpMassFor, (a, b) => onBump(world, a, b), pushAxis);
@@ -375,13 +386,14 @@ export function stepRace(world: World, inputs: Partial<Record<RacerId, TickInput
   // A racer that is out (waiting to be put back after a pit or a black hole) collects nothing.
   const collecting = racing.filter((racer) => racer.status.fallen === 0);
   openClams(world, collecting);
+  collectSupplies(world, collecting);
   collectPearls(world, collecting);
   passRings(world, collecting);
   collectLoosePearls(world, collecting);
   updateLoose(world, collecting, dt);
   for (const racer of racing) {
     tickStatuses(racer);
-    rechargeDash(world, racer);
+    if (!raceControls) rechargeDash(world, racer);
   }
   // splice(0) empties the buffer the event sink appends to, so each event reaches abilities once.
   onWorldEvents(world, world.recentEvents.splice(0));

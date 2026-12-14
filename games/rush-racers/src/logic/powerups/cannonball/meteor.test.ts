@@ -115,29 +115,26 @@ describe('who a meteor marks', () => {
     expect(world.shots.map((shot) => shot.target)).toEqual(['squib']);
   });
 
-  it('fizzles at its owner with nobody to mark, still spending the charge', () => {
-    const { world, log, at, run, fire } = meteorRace();
-    at('player', 10);
+  it('keeps the Meteor ready until a racer comes back into play', () => {
+    const { world, log, run, fire } = meteorRace();
     run(1);
-    const finish: Finish = { tick: 100, place: 1, overshoot: 0 };
+    const finish: Finish = { tick: 1, place: 1, overshoot: 0 };
     racerOf(world, 'tess').finished = finish;
     racerOf(world, 'squib').status.fallen = 30;
     racerOf(world, 'bo').status.fallen = 30;
-    giveItems(racerOf(world, 'player'), ['cannonball']);
-    const owner = racerOf(world, 'player').body;
+    const player = racerOf(world, 'player');
+    giveItems(player, ['cannonball']);
+    fire('player');
+    expect([shotEvents(log), eventsIn(log, 'item.used', 'powerup.lost'), world.shots]).toEqual([[], [], []]);
+    expect([player.items, player.useCooldown]).toEqual([[{ kind: 'cannonball', charges: 1 }, null, null], 0]);
+
+    racerOf(world, 'bo').status.fallen = 0;
     fire('player');
     expect(shotEvents(log)).toEqual([
-      {
-        type: 'shot.ended',
-        owner: 'player',
-        style: 'meteor',
-        reason: 'fizzled',
-        x: owner.x + owner.w / 2,
-        y: owner.y + owner.h / 2,
-      },
+      { type: 'shot.launched', owner: 'player', style: 'meteor', target: 'bo' },
+      { type: 'shot.warned', owner: 'player', style: 'meteor', target: 'bo' },
     ]);
-    expect(world.shots).toEqual([]);
-    expect(racerOf(world, 'player').items.every((item) => item === null)).toBe(true);
+    expect(player.items).toEqual([null, null, null]);
   });
 
   it("never marks a human with an Easy rival's meteor, which goes to the best placed rival instead", () => {

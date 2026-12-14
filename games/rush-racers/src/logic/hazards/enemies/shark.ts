@@ -1,24 +1,17 @@
 /**
- * Sharks: patrol a lane either side of home, wind up on a racer they see ahead, then charge at where
- * it was when the wind-up ended, turning after it mid-charge on levels that allow it. A bonk staggers
- * one (harmless, knocked back along the bonk).
- *
- * Modes: 'patrol' → 'windup' (SHARK.windupTicks, `enemy.telegraphed`) → 'charge' (up to
- * SHARK.chargeTicks, `enemy.charged`, cut short by rock or the surface) → 'recover' (the level's
- * `recoverTicks`, still) → 'patrol'. A wind-up whose target has finished goes straight back to 'patrol'. A bonk from
- * any of them goes to 'stagger' for SHARK.staggerTicks, then 'patrol'. How far it sees and patrols,
- * how long it recovers and how hard it turns mid-charge come from the level's `SharkTuning`
- * (`tuningOf(world).shark`). Deterministic: no randomness.
+ * Sharks patrol, warn for half a second and charge. A missed charge leaves a harmless recovery.
+ * A bonk staggers a shark and knocks it away. Marked patrols use the attack lines in hunt.ts.
  */
 import { TICK_DT } from '@arcade/core';
 import { hasClearSweep } from '../../ai/steer.ts';
 import { tuningOf } from '../../difficulty-level.ts';
-import { boxTouchesAir } from '../../level/query.ts';
+import { boxTouchesAir, tileCentre } from '../../level/query.ts';
 import { length } from '../../num.ts';
 import { centreOf } from '../../racers.ts';
 import { isDowned, isInvulnerable } from '../../status.ts';
 import { type Enemy, type EnemyMode, type Racer, TILE, type Vec, type World } from '../../types.ts';
 import { enemyBox } from './contact.ts';
+import { committed, inHuntingLane, lostPrey, pursuitVelocity } from './hunt.ts';
 import { SHARK } from './tuning.ts';
 
 const ORIGIN: Vec = { x: 0, y: 0 };
@@ -53,14 +46,15 @@ export function staggerShark(shark: Enemy, racer: Racer): void {
  * racer it spots, if any; outside it, it only swims back.
  */
 function patrol(world: World, shark: Enemy, index: number, racers: readonly Racer[]): void {
-  const home = { x: (shark.home.x + 0.5) * TILE, y: (shark.home.y + 0.5) * TILE };
-  const reach = tuningOf(world).shark.patrolTiles * TILE;
+  const home = tileCentre(shark.home);
+  const reach = shark.tactic === 'pursuit' ? TILE : tuningOf(world).shark.patrolTiles * TILE;
   // Away from its lane (after a charge) it swims home before it hunts again, so it guards one stretch.
   const inLane = Math.abs(shark.at.x - home.x) <= reach;
   const spotted = inLane ? spot(world, shark, racers) : null;
   if (spotted) {
     enter(shark, 'windup');
     shark.target = spotted.id;
+    if (shark.tactic) shark.facing = centreOf(spotted).x < shark.at.x ? -1 : 1;
     shark.vel = { x: 0, y: 0 };
     world.events.emit({ type: 'enemy.telegraphed', index, kind: 'shark' });
     return;
@@ -80,8 +74,13 @@ function patrol(world: World, shark: Enemy, index: number, racers: readonly Race
  * left the race by then calls the charge off: back to patrol, nothing emitted.
  */
 function windUp(world: World, shark: Enemy, index: number, racers: readonly Racer[]): void {
-  if (shark.modeTicks < SHARK.windupTicks) return;
   const target = racers.find((racer) => racer.id === shark.target && racer.finished === null);
+  if (shark.tactic === 'pursuit' && (!target || lostPrey(world, shark, target))) {
+    stopCharge(shark);
+    return;
+  }
+  if (shark.tactic && target) shark.facing = centreOf(target).x < shark.at.x ? -1 : 1;
+  if (shark.modeTicks < SHARK.windupTicks) return;
   if (!target) {
     enter(shark, 'patrol');
     shark.target = null;
@@ -89,17 +88,32 @@ function windUp(world: World, shark: Enemy, index: number, racers: readonly Race
   }
   const aim = unitFrom(shark.at, centreOf(target), { x: shark.facing, y: 0 });
   enter(shark, 'charge');
-  shark.vel = { x: aim.x * SHARK.chargeSpeed, y: aim.y * SHARK.chargeSpeed };
-  if (aim.x !== 0) shark.facing = aim.x > 0 ? 1 : -1;
+  shark.vel =
+    shark.tactic === 'pursuit'
+      ? pursuitVelocity(shark, target)
+      : { x: aim.x * SHARK.chargeSpeed, y: aim.y * SHARK.chargeSpeed };
+  if (shark.vel.x !== 0) shark.facing = shark.vel.x > 0 ? 1 : -1;
   world.events.emit({ type: 'enemy.charged', index, kind: 'shark', target: target.id });
 }
 
 /** Moves on, turning toward its target as the level allows, until the charge runs out or rock stops it, then recovers. */
 function charge(world: World, shark: Enemy, racers: readonly Racer[]): void {
-  if (shark.modeTicks <= SHARK.chargeTicks) {
-    steerCharge(world, shark, racers);
-    if (move(world, shark)) return;
-  }
+  if (shark.tactic === 'pursuit') {
+    const target = racers.find((racer) => racer.id === shark.target);
+    if (!target || lostPrey(world, shark, target) || shark.modeTicks > SHARK.pursuitTicks) {
+      stopCharge(shark);
+      return;
+    }
+    if (shark.modeTicks <= SHARK.accelerationTicks) shark.vel = pursuitVelocity(shark, target);
+  } else if (shark.modeTicks > SHARK.chargeTicks) {
+    stopCharge(shark);
+    return;
+  } else if (!committed(shark)) steerCharge(world, shark, racers);
+  if (!move(world, shark)) stopCharge(shark);
+}
+
+function stopCharge(shark: Enemy): void {
+  if (shark.tactic) shark.target = null;
   enter(shark, 'recover');
   shark.vel = { x: 0, y: 0 };
 }
@@ -140,8 +154,7 @@ function stagger(world: World, shark: Enemy): void {
 }
 
 /**
- * The nearest racer it can see: ahead in its facing within the level's `sightTiles`, no further off level
- * than ahead (45 degrees), with a clear sweep from its box, and neither downed nor invulnerable.
+ * Selects the nearest visible swimmer in the patrol's hunting lane.
  * On Easy it never picks the player. Ties go to the earlier racer in tick order.
  */
 function spot(world: World, shark: Enemy, racers: readonly Racer[]): Racer | null {
@@ -152,11 +165,11 @@ function spot(world: World, shark: Enemy, racers: readonly Racer[]): Racer | nul
     if (racer.id === 'player' && world.difficulty === 'easy') continue;
     if (isDowned(racer) || isInvulnerable(racer)) continue;
     const centre = centreOf(racer);
-    const ahead = (centre.x - shark.at.x) * shark.facing;
-    const side = Math.abs(centre.y - shark.at.y);
-    const distance = length(ahead, side);
-    if (ahead <= 0 || side > ahead || distance > sight || distance >= bestDistance) continue;
-    if (!hasClearSweep(world.level, world.broken, enemyBox(shark), centre)) continue;
+    const distance = length(centre.x - shark.at.x, centre.y - shark.at.y);
+    if (distance > sight || distance >= bestDistance || !inHuntingLane(shark, racer)) continue;
+    if (shark.tactic === 'pursuit') {
+      if (lostPrey(world, shark, racer)) continue;
+    } else if (!hasClearSweep(world.level, world.broken, enemyBox(shark), centre)) continue;
     best = racer;
     bestDistance = distance;
   }

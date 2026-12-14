@@ -31,9 +31,10 @@ export function canTouch(enemy: Enemy): boolean {
   return enemy.kind !== 'eel' || enemy.mode === 'lunge';
 }
 
-/** Whether a touching `enemy` hurts: it can touch and isn't staggered. */
+/** Recovering sharks are safe to pass. A marked shark only bites during its announced charge. */
 export function isHarmful(enemy: Enemy): boolean {
-  return canTouch(enemy) && enemy.mode !== 'stagger';
+  if (enemy.kind === 'shark' && enemy.tactic && (enemy.mode === 'patrol' || enemy.mode === 'windup')) return false;
+  return canTouch(enemy) && enemy.mode !== 'stagger' && enemy.mode !== 'recover';
 }
 
 /** The square box `enemy` touches with, centred on it. */

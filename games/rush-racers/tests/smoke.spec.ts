@@ -93,7 +93,7 @@ test('a Slingshot Alley race starts from the menus and drifts 600 ticks', async 
  * when Drift Test gained its wormholes and standings began counting a wormhole as a way through, and
  * again when the world began hashing `whirlpoolRiders` on every course.
  */
-const DRIFT_WELLS_BROWSER_HASH = 1964228244;
+const DRIFT_WELLS_BROWSER_HASH = 776355633;
 
 test('a Drift Test race swings past the planet, is swallowed by the black hole and comes back, to one hash on every browser', async ({
   game,
@@ -176,7 +176,7 @@ test('on Thunderhead Pass a tap of the on-screen Up button flaps @touch', async 
  * world gained `twists`, and again when it gained the long courses' set-piece state, and again when Sunlit gained The
  * Maelstrom and `TOP_ROUTE` was re-recorded through it.
  */
-const TOP_ROUTE_BROWSER_HASH = 1757047396;
+const TOP_ROUTE_BROWSER_HASH = 512231803;
 
 test('a finished race is saved and its best time shows on the title after a reload', async ({ game }) => {
   test.slow(true, 'swims the whole course, about 250 input steps');

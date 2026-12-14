@@ -8,7 +8,7 @@
 import { EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../events.ts';
-import { courseFromLevel, IDLE, placeOnTile, racerOf, step } from '../../test-world.ts';
+import { courseFromLevel, giveItems, IDLE, placeOnTile, racerOf, step } from '../../test-world.ts';
 import { TILE } from '../../types.ts';
 import { createWorld } from '../../world.ts';
 import { effectiveTuning } from '../index.ts';
@@ -96,6 +96,23 @@ describe('the drift pilot', () => {
     expect(tooFast).toEqual([]);
     expect(topSpeed).toBeGreaterThan(cruise * 0.9);
     expect(ticks).toBeLessThan(900);
+  });
+
+  it('saves a lane while correcting sideways drift and spends it once pointed down the straight', () => {
+    const attempt = (vy: number) => {
+      const { world, log, tess } = tessOn(OPEN, { x: 10, y: 5 });
+      const chaser = racerOf(world, 'bo');
+      placeOnTile(chaser, 7, 5);
+      chaser.progress = tess.progress + 3;
+      tess.profile = { ...tess.profile, itemAggression: 1 };
+      tess.body.vx = cruise;
+      tess.body.vy = vy;
+      giveItems(tess, [{ kind: 'riptide', charges: 1 }]);
+      step(world, log, 1, IDLE);
+      return { held: tess.items[0]?.kind, lanes: world.riptides.map((lane) => lane.dir) };
+    };
+    expect(attempt(100)).toEqual({ held: 'riptide', lanes: [] });
+    expect(attempt(0)).toEqual({ held: undefined, lanes: [{ x: 1, y: 0 }] });
   });
 
   it('straightens out within a second of being knocked sideways', () => {

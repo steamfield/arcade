@@ -22,6 +22,7 @@
  * per-tick angle toward the target's side, or snaps onto it once it is within that angle.
  */
 import { hasClearSweep } from '../ai/steer.ts';
+import { courseOf } from '../courses/index.ts';
 import { dodgeTicks, statusTicks } from '../difficulty-level.ts';
 import { isSolid } from '../level/query.ts';
 import { mediumOf } from '../media/index.ts';
@@ -63,11 +64,12 @@ export function launchSquid(world: World, owner: Racer, aim: Vec): void {
   const target = pickSquidTarget(world, owner.id, from, null);
   const point = target ? pointOf(world, target) : null;
   const heading = (point ? directionTo(world, from, point) : null) ?? aim;
+  const speed = courseOf(world).pursuitSpeed ?? SQUID.speed;
   world.squids.push({
     x: from.x,
     y: from.y,
-    vx: heading.x * SQUID.speed,
-    vy: heading.y * SQUID.speed,
+    vx: heading.x * speed,
+    vy: heading.y * speed,
     ttl: SQUID.ttlTicks,
     owner: owner.id,
     target,

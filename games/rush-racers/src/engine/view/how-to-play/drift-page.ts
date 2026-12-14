@@ -163,6 +163,7 @@ export const buildDriftMovePage: PageBuilder = (kit) => {
   const trail = [0, 1, 2].map(() => kit.bar(0, DRIFTER.y, 2, 1, TRAIL.colour));
   const caption = kit.words(CAPTION.x, CAPTION.top, BURN);
   const stillCaption = kit.words(STILL_CAPTION.x, STILL_CAPTION.top, ALL_MOVES);
+  if (kit.character === 'gil') kit.words(168, 112, 'ZIB STEERS BETTER\nSTEEP UP OR DOWN', { tone: 'sun' });
   const planet = planetRows(PLANET.radius).map(({ dy, width }) => {
     const row = kit.bar(PLANET.x, PLANET.y + dy, width, 1, PLANET.colour);
     return { row, x: row.x };

@@ -13,6 +13,7 @@
  */
 import type { EventSink, Rng, Stamped } from '@arcade/core';
 import { courseOf } from '../../logic/courses/index.ts';
+import { RING } from '../../logic/powerups/tuning.ts';
 import { ENEMY_KINDS, type EnemyKind, type HitCause, type RacerId, type World } from '../../logic/types.ts';
 import { localOf } from '../local-racer.ts';
 import type { RuntimeEvent } from '../runtime.ts';
@@ -117,9 +118,11 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
   const announce = (key: string, kind: 'sfx' | 'song') => events.emit({ type: 'audio.played', key, kind });
   const music = createMusicCues({ sequencer, running, announce, localRacer: local, raceSong: options.raceSong });
 
-  const sfx = (key: EffectKey) => {
+  let previousRing = -Infinity;
+  let note = 0;
+  const sfx = (key: EffectKey, transpose?: number) => {
     if (!running()) return;
-    const pitch = STEADY.has(key) ? 1 : 1 + (options.rng.next() * 2 - 1) * PITCH_SPREAD;
+    const pitch = transpose ?? (STEADY.has(key) ? 1 : 1 + (options.rng.next() * 2 - 1) * PITCH_SPREAD);
     const flavour = isItemSfx(key) ? flavourOf(raceWorld()) : NEUTRAL_FLAVOUR;
     try {
       playEffect(synth, options.sfxBus, key, synth.context.currentTime, { pitch, flavour });
@@ -145,15 +148,20 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
       case 'race.countdown':
         return sfx('countdown');
       case 'race.started':
+        previousRing = -Infinity;
         return sfx('go');
       case 'racer.kicked':
         if (event.id === local()) sfx('kick');
         return;
       case 'racer.flapped':
       case 'racer.bounced':
-      case 'ring.passed':
         if (event.id === local()) sfx(OWN_SKY_SFX[event.type]);
         return;
+      case 'ring.passed':
+        if (event.id !== local()) return;
+        note = tick - previousRing <= RING.boostTicks ? Math.min(note + 1, 4) : 0;
+        previousRing = tick;
+        return sfx('ring', [1, 1.125, 1.25, 1.5, 1.667][note]);
       case 'lightning.warned':
         if (stormAudible(event.zone, STORM_WARN_REACH_PX)) sfx('lightning.warn');
         return;

@@ -4,6 +4,7 @@
  * except the guide, which like the rest of Easy's guide is for slot 1. Nothing here draws: `hint-view.ts` shows what these
  * say, and the runtime keeps the latest answer so tests can read it.
  *
+ * In races, the threat HUD owns defense. KICK below applies only in movement drills.
  * Five hints, each a picture-first prompt (see UI.md "Hints"), and never more than one at a time:
  * - PRESS FIRE: the first time an item lands in the inventory, until the player fires one. On Easy
  *   it stays up until then; on other levels (first race only) it gives up after 4 seconds. It shows
@@ -25,13 +26,17 @@
  *
  * Hints run on the first race of a save and on every Easy race; otherwise they stay silent.
  */
+
 import { TICK_DT } from '@arcade/core';
+import { courseOf } from '../../logic/courses/index.ts';
 import { dodgeTicks, tuningOf } from '../../logic/difficulty-level.ts';
 import { guideFor } from '../../logic/guide.ts';
 import { mediumOf } from '../../logic/media/index.ts';
 import { canDash } from '../../logic/powerups/dash-meter.ts';
 import { heldItems, selectedItem, selectedSlot, slotItems } from '../../logic/powerups/inventory.ts';
 import { SQUID } from '../../logic/powerups/tuning.ts';
+import { canFire } from '../../logic/powerups/use.ts';
+import { counterFor } from '../../logic/race/counter.ts';
 import { centreOf, playerOf } from '../../logic/racers.ts';
 import type { Difficulty, PowerUpKind, Racer, Vec, World } from '../../logic/types.ts';
 import { localOf } from '../local-racer.ts';
@@ -121,7 +126,7 @@ export function hintConfig(racesRun: number, difficulty: Difficulty): HintConfig
  * after the world stepped. Hints stay off during the countdown, once the player has finished,
  * and always when the config has them off.
  */
-export function updateHints(memory: HintMemory, world: World, config: HintConfig): HintState {
+export function updateHints(memory: HintMemory, world: World, config: HintConfig, move?: Vec): HintState {
   const local = localOf(world);
   if (local.useCooldown > 0) memory.useLearned = true;
   if (swappedSince(memory.lastSelected, local)) memory.swapLearned = true;
@@ -135,11 +140,14 @@ export function updateHints(memory: HintMemory, world: World, config: HintConfig
   else memory.unusedSince ??= tick;
 
   if (!config.enabled || world.race.phase !== 'racing' || local.finished) return NO_HINTS;
+  if (local.status.stunned || local.status.fallen || local.status.trapped) return NO_HINTS;
+  if (courseOf(world).listed && (squidHuntingLocal(world) || counterFor(world, local))) return NO_HINTS;
+  const suggestUse = selectedItem(local)?.kind !== 'bubbleShield' && canFire(world, local, selectedSlot(local), move);
   const firstHeldAt = memory.firstHeldAt;
   const heldFor = firstHeldAt === null ? 0 : tick - firstHeldAt;
   const pressFireOpen = config.easy || heldFor < PRESS_FIRE_TICKS;
   const pulseAfter = config.easy ? UNUSED_PULSE_TICKS : PRESS_FIRE_TICKS;
-  const pressFire = holding && !memory.useLearned && firstHeldAt !== null && pressFireOpen;
+  const pressFire = suggestUse && holding && !memory.useLearned && firstHeldAt !== null && pressFireOpen;
   const kick = kickIsUseful(world);
   // A latched squid that dashes shake puts the threat HUD's own DASH! prompt in the hint spot.
   const latched = latchPromptShows(world);
@@ -152,7 +160,7 @@ export function updateHints(memory: HintMemory, world: World, config: HintConfig
     pressFire: showPressFire,
     kick,
     swap,
-    pulseItems: pulse && !spotTaken && !swap,
+    pulseItems: suggestUse && pulse && !spotTaken && !swap,
     guide,
   };
 }
@@ -203,6 +211,7 @@ function guideArrow(world: World, dashPrompt: boolean, pressFire: boolean): Vec 
  * while the local racer is out of play (`status.fallen`), when there is nothing to shake.
  */
 export function latchPromptShows(world: World): boolean {
+  if (courseOf(world).listed) return counterFor(world, localOf(world))?.kind === 'shake';
   const { latched, fallen } = localOf(world).status;
   return latched > 0 && fallen === 0 && mediumOf(world).kickRules.shakesLatch;
 }

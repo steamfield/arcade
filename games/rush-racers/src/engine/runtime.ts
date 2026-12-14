@@ -728,8 +728,8 @@ export class Runtime {
     else if (option === 'How to play') this.goTo('howToPlay');
     else if (option === 'Friends') this.goTo('friends');
     else if (option === 'Title') this.goTo('title');
-    else if (option === 'Race' || option === 'Character') {
-      this.selectOpenedFrom = option === 'Character' ? 'results' : 'title';
+    else if (option === 'Race' || option === 'Change course') {
+      this.selectOpenedFrom = option === 'Change course' ? 'results' : 'title';
       this.courseBeforeSelects = this.course;
       this.goTo(this.courseSelectOpens ? 'course' : 'select');
     } else this.startRace();
@@ -775,7 +775,7 @@ export class Runtime {
   private leaveSelects(): void {
     this.course = this.courseBeforeSelects;
     if (this.selectOpenedFrom === 'results') {
-      this.returnTo = 'Character';
+      this.returnTo = 'Change course';
       this.goTo('results');
     } else this.goTo('title');
   }
@@ -872,7 +872,7 @@ export class Runtime {
 
   /** What follows each step of the race world: the hints and the music's sense of how far along the race is. */
   private afterRaceStep(world: World): void {
-    this.hints = updateHints(this.hintMemory, world, this.hintConfig);
+    this.hints = updateHints(this.hintMemory, world, this.hintConfig, input.vector('move'));
     this.audio.onRaceProgress(this.raceFraction);
   }
 

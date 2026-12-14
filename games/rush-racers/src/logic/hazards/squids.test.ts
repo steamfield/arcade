@@ -1,7 +1,8 @@
-import { TICK_DT } from '@arcade/core';
+import { EventLog, TICK_DT } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { downhillPath, openTiles } from '../ai/steer.ts';
-import { DEFAULT_COURSE, levelOf } from '../courses/index.ts';
+import { COURSES, DEFAULT_COURSE, levelOf } from '../courses/index.ts';
+import type { GameEvent } from '../events.ts';
 import { swimNav } from '../media/swim/data.ts';
 import { spawnDecoy } from '../powerups/decoys.ts';
 import { SQUID } from '../powerups/tuning.ts';
@@ -10,6 +11,7 @@ import { updateProgress } from '../race/standings.ts';
 import { activeRacers, centreOf } from '../racers.ts';
 import { eventsIn, giveItems, hold, placeAt, placeOnTile, raceOn, racerOf, step, tileCentre } from '../test-world.ts';
 import type { RacerId, Vec, World } from '../types.ts';
+import { createWorld } from '../world.ts';
 import { advanceSquids } from './squids.ts';
 
 /** Open water, all four racers on the left edge and the finish on the right. */
@@ -301,6 +303,46 @@ describe('a squid on its way', () => {
 
     expect(events(log, 'squid.latched')).toEqual([{ type: 'squid.latched', id: 'tess', by: 'player' }]);
     expect(world.squids).toEqual([]);
+  });
+});
+
+describe('pursuit on Thunderhead Pass', () => {
+  function chase(row: number) {
+    const log = new EventLog<GameEvent>();
+    const world = createWorld(COURSES['thunderhead-pass'], log, { seed: 1, difficulty: 'normal' });
+    world.race.phase = 'racing';
+    const player = racerOf(world, 'player');
+    const tess = racerOf(world, 'tess');
+    placeOnTile(tess, 303, row);
+    placeOnTile(player, 308, row);
+    player.body.vx = 170;
+    updateProgress(world);
+    giveItems(tess, ['homingSquid']);
+    fireItem(world, tess, 0, RIGHT);
+    expect(events(log, 'squid.locked')).toEqual([{ type: 'squid.locked', owner: 'tess', target: 'player' }]);
+    return { world, log, player };
+  }
+
+  it('catches a flyer five tiles ahead at cruise along the shelf', () => {
+    const { world, log, player } = chase(11);
+    step(world, log, 60, hold(RIGHT));
+    expect(player.body.vx).toBe(170);
+    step(world, log, 60, hold(RIGHT));
+    expect(events(log, 'squid.latched', 'squid.lost')).toEqual([{ type: 'squid.latched', id: 'player', by: 'tess' }]);
+  });
+
+  it('lets a flyer escape in the high road tailwind', () => {
+    const { world, log, player } = chase(7);
+    const glide = hold({ x: Math.SQRT1_2, y: -Math.SQRT1_2 });
+    // Flap into the ring line, then release and flap again to stay in the tailwind.
+    step(world, log, 5, hold(RIGHT));
+    for (let tick = 5; tick < SQUID.ttlTicks - 1; tick++) {
+      step(world, log, 1, tick % 115 === 0 ? hold(RIGHT) : glide);
+    }
+    expect(squidOf(world).target).toEqual({ kind: 'racer', id: 'player' });
+    expect(player.body.vx).toBeGreaterThan(squidOf(world).vx);
+    step(world, log, 1, glide);
+    expect(events(log, 'squid.latched', 'squid.lost')).toEqual([{ type: 'squid.lost', owner: 'tess' }]);
   });
 });
 

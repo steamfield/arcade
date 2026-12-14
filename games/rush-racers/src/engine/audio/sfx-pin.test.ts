@@ -90,46 +90,33 @@ describe('the sound of a race on Sunlit Shallows', () => {
   it('plays the same sound effects and songs with enemies on the course, every one audible, and the reef-difficulty course, over three whole races', () => {
     const counts: Record<string, number> = {};
     for (const race of RACES) listen(race, counts);
-    // Re-pinned when the course gained its surface section, cave, 17 eels and a third shark. This
-    // harness hears every enemy; the game's own `enemyAudible` keeps far-off eels quiet.
-    // Re-pinned again when each item kind got its own fire sound: the nine `item.use` fires are now
-    // two Bubble Shields, an Ink Sac, three Jet Fins and three Mimics.
-    // Re-pinned when Sunlit gained geyser vents: they move every racer, so the counts shift and one
-    // of the two Hard expert races now places second. This harness has no race world, so the vents'
-    // own rumble and rush stay silent here (`setpiece-cues.test.ts` covers them).
-    // Re-pinned when Sunlit Shallows gained the Maelstrom, adding pearls and changing how the races play
-    // out: all three races now win, so there is no `song:lose`.
-    // Re-pinned after the Jelly Field steering fix changed bumps, item use and finishing places.
-    // Ending Sunlit's dark zone at column 837 changes the race timing and adds two eel warnings.
+    // Steering provides cruise speed. Three item-driven races now have dodges and no native kicks.
+    // This harness includes distant enemies, which are inaudible in the game.
     expect(counts).toEqual({
-      'sfx:bump': 117,
-      'sfx:coral': 2,
+      'sfx:bump': 6,
+      'sfx:coral': 4,
       'sfx:countdown': 9,
       'sfx:decoy.pop': 3,
       'sfx:decoy.spawn': 3,
-      'sfx:eel.warn': 3305,
-      'sfx:enemy.bite': 1,
-      'sfx:enemy.bonk': 5,
-      'sfx:enemy.defeat': 7,
+      'sfx:eel.warn': 2796,
+      'sfx:enemy.bite': 7,
       'sfx:finish': 3,
-      'sfx:fire.bubbleShield': 1,
-      'sfx:fire.jetFin': 3,
-      'sfx:fire.riptide': 2,
+      'sfx:fire.inkSac': 3,
+      'sfx:fire.jetFin': 5,
+      'sfx:fire.mimic': 1,
       'sfx:go': 3,
-      'sfx:kick': 244,
-      'sfx:pearl': 71,
-      'sfx:pearl.drop': 7,
-      'sfx:place.down': 43,
-      'sfx:place.up': 48,
-      'sfx:riptide': 6,
-      'sfx:shark.windup': 13,
-      'sfx:squid.fire': 14,
-      'sfx:squid.latch': 1,
-      'sfx:squid.lock': 1,
-      'sfx:undertow': 2,
-      'song:lose': 1,
+      'sfx:pearl': 100,
+      'sfx:pearl.drop': 6,
+      'sfx:place.down': 11,
+      'sfx:place.up': 20,
+      'sfx:riptide': 11,
+      'sfx:shark.windup': 10,
+      'sfx:squid.dodge': 8,
+      'sfx:squid.fire': 27,
+      'sfx:squid.lock': 2,
+      'sfx:undertow': 6,
       'song:race': 3,
-      'song:win': 2,
+      'song:win': 3,
     });
     // Three whole races: about 1.5 s alone, several times that while the difficulty bars share the CPU.
   }, 30_000);

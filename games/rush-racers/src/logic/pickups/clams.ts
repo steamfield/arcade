@@ -7,7 +7,8 @@
  * racer doesn't hold, so one draw maps to one kind.
  */
 import type { Rng } from '@arcade/core';
-import { clamBias } from '../difficulty-level.ts';
+import { courseOf } from '../courses/index.ts';
+import { clamBias, tuningOf } from '../difficulty-level.ts';
 import { overlapsTile, tileIndex } from '../level/query.ts';
 import { mediumOf } from '../media/index.ts';
 import { chargesFor } from '../powerups/charges.ts';
@@ -77,7 +78,7 @@ export function openClamsFromBelow(world: World, racer: Racer, contacts: MoveCon
 /**
  * Opens a ready clam for `opener`: `rollClam(world.rngs.pickups, opener.place, held kinds, bias)`,
  * `clam.opened {id, index, kind}`, then `gainItem` with `chargesFor(kind, opener.place)`, and
- * `closedFor = shutTicks`. An opener outside the human slots rolls again while it has an empty slot, up to
+ * `closedFor = shutTicks`. An eligible rival rolls again while it has an empty slot, up to
  * CLAM.rivalRolls rolls in all; a later roll draws from the same stream and shows only as its
  * `powerup.gained`, so `clam.opened` names the first.
  *
@@ -87,7 +88,9 @@ function openClamFor(world: World, clam: Clam, index: number, opener: Racer, shu
   const first = rollFor(world, opener);
   world.events.emit({ type: 'clam.opened', id: opener.id, index, kind: first });
   gainItem(world, opener, first, chargesFor(first, opener.place));
-  const rolls = isHuman(world, opener.id) ? 1 : CLAM.rivalRolls;
+  // Personal supplies already give the pack a reliable second way to stock up.
+  const bonus = world.difficulty === 'hard' || !courseOf(world).supplies?.length;
+  const rolls = bonus && !isHuman(world, opener.id) ? CLAM.rivalRolls : 1;
   for (let roll = 1; roll < rolls && !inventoryFull(opener); roll++) {
     const kind = rollFor(world, opener);
     gainItem(world, opener, kind, chargesFor(kind, opener.place));
@@ -97,8 +100,10 @@ function openClamFor(world: World, clam: Clam, index: number, opener: Racer, shu
 
 /** One clam roll for `racer` from the pickups stream, leaving out the kinds it holds. */
 function rollFor(world: World, racer: Racer): PowerUpKind {
-  const held = heldItems(racer).map((item) => item.kind);
-  return rollClam(world.rngs.pickups, racer.place, held, clamBias(world, racer));
+  const excluded = heldItems(racer).map((item) => item.kind);
+  // A protected human never attracts a rival's lock, so a copy has nothing to divert.
+  if (isHuman(world, racer.id) && !tuningOf(world).rivalsAttackPlayer) excluded.push('mimic');
+  return rollClam(world.rngs.pickups, racer.place, excluded, clamBias(world, racer));
 }
 
 /**

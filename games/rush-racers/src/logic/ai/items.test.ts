@@ -89,3 +89,34 @@ describe('the dash damping on a rival Cannonball', () => {
     expect(firesAt('reef', 'swim', ITEM_USE.jetChanceMul / 2)).toBe(true);
   });
 });
+
+describe('a rival choosing among usable slots', () => {
+  it('saves the pull when the only racer ahead has fallen and fires it once they return', () => {
+    const { world, bo } = rivalWorld('farside', 'drift', null);
+    const player = racerOf(world, 'player');
+    player.status.fallen = 20;
+    racerOf(world, 'tess').progress = bo.progress;
+    racerOf(world, 'squib').progress = bo.progress;
+    giveItems(bo, ['undertow', 'jetFin']);
+
+    expect(chooseItemSlot(world, bo, AIM, 0)).toBe(1);
+    player.status.fallen = 0;
+    expect(chooseItemSlot(world, bo, AIM, 0)).toBe(0);
+  });
+
+  it('judges the snapped lane a chaser can draft, even while aiming diagonally', () => {
+    const { world, bo } = rivalWorld('cloudreach', 'flight', null);
+    const chaser = racerOf(world, 'tess');
+    placeOnTile(chaser, 5, STANDING_ROW);
+    chaser.progress = bo.progress + 3;
+    giveItems(bo, ['riptide']);
+    expect(chooseItemSlot(world, bo, { x: 0, y: -1 }, 0)).toBeNull();
+    expect(chooseItemSlot(world, bo, { x: Math.SQRT1_2, y: -Math.SQRT1_2 }, 0)).toBe(0);
+  });
+
+  it('looks horizontally for room to boost while flapping in a low corridor', () => {
+    const { world, bo } = rivalWorld('cloudreach', 'flight', null);
+    giveItems(bo, ['jetFin']);
+    expect(chooseItemSlot(world, bo, { x: 0, y: -1 }, 0)).toBe(0);
+  });
+});

@@ -191,7 +191,8 @@ describe('the dash', () => {
       const expected = character === 'gil' ? kick * ABILITY.springKick.upMul : kick;
 
       expect(Math.abs(racer.body.vy), character).toBeGreaterThan(expected - TICK_OF_DRAG);
-      expect(Math.abs(racer.body.vy), character).toBeLessThanOrEqual(expected + force * TICK_DT);
+      const thrust = force * (character === 'gil' ? 1.14 : 1);
+      expect(Math.abs(racer.body.vy), character).toBeCloseTo(expected + (thrust - drag) * TICK_DT, 6);
     }
   });
 

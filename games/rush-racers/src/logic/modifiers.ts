@@ -3,8 +3,10 @@
  * base with the course's overrides, its profile, the difficulty level and catch-up, then held
  * power-ups and timed statuses through `powerups/passives.ts`, then its character's ability.
  */
+
 import { abilityModifiers } from './abilities.ts';
 import { catchUpMul } from './ai/rival.ts';
+import { courseOf } from './courses/index.ts';
 import { playerCatchUpMul, rivalCatchUpFor, tuningOf } from './difficulty-level.ts';
 import { effectiveTuning } from './media/index.ts';
 import { withPassives } from './powerups/passives.ts';
@@ -38,5 +40,17 @@ function humanLevelMul(world: World, racer: Racer): number {
 function rivalLevelMul(world: World, racer: Racer): number {
   const tuning = tuningOf(world);
   if (world.race.raceTick < tuning.rivalCatchUpDelayTicks) return tuning.rivalForceMul;
-  return tuning.rivalForceMul * catchUpMul(racer, catchUpTarget(world), rivalCatchUpFor(world));
+  const bounds = rivalCatchUpFor(world);
+  const target = catchUpTarget(world);
+  const course = courseOf(world);
+  if (world.difficulty === 'easy' || !course.listed) return tuning.rivalForceMul * catchUpMul(racer, target, bounds);
+  // Split the field. On Normal a second pack races for the podium. On Hard all three contest the lead.
+  const spacing = world.difficulty === 'normal' ? 12 : 1.5;
+  const spread = racer.id === 'tess' ? 0 : racer.id === 'squib' ? spacing : spacing * 2;
+  // Give clean racing room to open a gap. A slower run has to defend against the chasing pack.
+  const fraction = Math.max(0, 1 - target.progress / world.level.width);
+  const pace = course.rivalPaceTicks ?? course.parTicks;
+  const ahead = (fraction * pace - world.race.raceTick) / 60;
+  const lead = Math.max(world.difficulty === 'normal' ? -3 : -13, Math.min(8, ahead + 2)) * fraction;
+  return tuning.rivalForceMul * catchUpMul(racer, target, { ...bounds, lagTiles: bounds.lagTiles + spread + lead });
 }

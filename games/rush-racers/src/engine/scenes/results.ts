@@ -19,6 +19,7 @@ import { centreOnStage } from '../centre-on-stage.ts';
 import type { RaceOutcome, Runtime } from '../runtime.ts';
 import { themeFor } from '../themes/index.ts';
 import { type Backdrop, createBackdrop } from '../view/backdrop.ts';
+import { highlight } from '../view/highlight.ts';
 import { createMenuView, type MenuView } from '../view/menu-view.ts';
 import { slideRemaining, standingsRow, TONE_CSS } from '../view/race-text.ts';
 import type { CastSkin } from '../worlds/cast-skin.ts';
@@ -47,7 +48,7 @@ const ROWS = { x: 120, y: 77, pitch: 9 } as const;
 /** The local racer's 7x7 head on its row, clear of the d-pad zone (x < 108). */
 const ROW_HEAD_X = 111;
 const RIBBON = { x: 114, y: 113, w: 92, h: 15 } as const;
-const MENU = { centreX: 160, top: 129, width: 76, pitch: 15 } as const;
+const MENU = { centreX: 160, top: 129, width: 94, pitch: 15 } as const;
 
 /**
  * UI.md "Motion": a row every 20 ticks, sliding 8 px in from the left over 6; then the ribbon drops 1 px over
@@ -89,6 +90,8 @@ export class ResultsScene extends Phaser.Scene {
       createLabel(this, RESULTS_COURSE_NAME_AT.x, RESULTS_COURSE_NAME_AT.y, course.name.toUpperCase(), {
         outline: true,
       });
+    const moment = highlight(this.rt.events.all(), this.rt.localRacer);
+    if (moment) createLabel(this, 198, 9, moment, { tone: 'sun', outline: true });
     const { cast } = skinFor(course);
     const { standings } = lastResult.result;
     for (const [index, plinth] of PLINTHS.entries()) {
@@ -156,7 +159,7 @@ function createStandings(
   const rows = standings.map((id, index) => {
     const racer = racerIn(world, id);
     const y = ROWS.y + index * ROWS.pitch;
-    const label = createLabel(scene, ROWS.x, y, standingsRow(racer, index + 1, course), {
+    const label = createLabel(scene, ROWS.x, y, standingsRow(racer, index + 1, course, world), {
       tone: id === local ? 'sun' : 'foam',
       outline: true,
     }).setVisible(false);

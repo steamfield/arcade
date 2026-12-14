@@ -2,7 +2,7 @@
   "id": "rush-racers",
   "slug": "rush-racers",
   "title": "Rush Racers",
-  "pitch": "Race three rivals through reefs and forests, firing the power-up you pick.",
+  "pitch": "Swim, run, fly and drift past three rivals. Save a burst for the finish.",
   "genre": "racing platformer",
   "engine": "phaser",
   "inputs": ["keyboard", "touch"],

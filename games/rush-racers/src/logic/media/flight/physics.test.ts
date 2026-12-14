@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { jumpMulFor } from '../../abilities.ts';
 import { applyHit } from '../../hazards/hits.ts';
 import { centreOf } from '../../racers.ts';
-import { eventsIn, hold, IDLE, step } from '../../test-world.ts';
+import { eventsIn, giveItems, hold, IDLE, step } from '../../test-world.ts';
 import { CHARACTER_IDS, type Intent, TILE, type Vec } from '../../types.ts';
 import { effectiveTuning } from '../index.ts';
 import type { FlightEnv } from './data.ts';
@@ -85,10 +85,36 @@ describe('flap', () => {
     expect(ticksOfRacer(log, 'racer.flapped')).toEqual([0]);
   });
 
-  it(`drops a new press ${flapCooldownTicks - 1} ticks after a flap, inside the cooldown`, () => {
-    const { log } = fly(bareFlyer(), 60, upOn(0, flapCooldownTicks - 1));
+  it('drops a press five ticks before the next flap is ready', () => {
+    const { log } = fly(bareFlyer(), 60, upOn(0, flapCooldownTicks - 5));
 
     expect(ticksOfRacer(log, 'racer.flapped')).toEqual([0]);
+  });
+
+  it('remembers a tap four ticks early and spends it exactly once even after another early tap', () => {
+    const { log } = fly(bareFlyer(), 60, upOn(0, flapCooldownTicks - 4, flapCooldownTicks - 1));
+    expect(ticksOfRacer(log, 'racer.flapped')).toEqual([0, flapCooldownTicks]);
+  });
+
+  it('flaps as soon as ready after an early tap, unless Down or a hit interrupts it', () => {
+    const flaps = (interrupt: 'none' | 'dive' | 'stun' | 'knock') => {
+      const { world, log, player } = flightWorld(OPEN);
+      step(world, log, 1, hold(UP));
+      step(world, log, flapCooldownTicks - 5);
+      step(world, log, 1, hold(UP));
+      if (interrupt === 'stun') applyHit(world, player, 'lightning', null, centreOf(player));
+      if (interrupt === 'knock') {
+        giveItems(player, ['inkSac']);
+        expect(applyHit(world, player, 'urchin', null, centreOf(player))).toBe('knocked');
+      }
+      step(world, log, 1, interrupt === 'dive' ? hold(DOWN) : IDLE);
+      step(world, log, 60);
+      return ticksOfRacer(log, 'racer.flapped');
+    };
+    expect(flaps('none')).toEqual([1, 1 + flapCooldownTicks]);
+    expect(flaps('dive')).toEqual([1]);
+    expect(flaps('stun')).toEqual([1]);
+    expect(flaps('knock')).toEqual([1]);
   });
 
   it(`flaps again on a new press ${flapCooldownTicks} ticks after a flap`, () => {

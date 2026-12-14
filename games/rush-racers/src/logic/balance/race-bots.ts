@@ -42,6 +42,8 @@ export interface Run {
   rivalHitsOnPlayer: number;
   /** Times the player was stunned. */
   playerStuns: number;
+  /** First input beyond steering from the external driver, or null for a stick-only run. */
+  firstButtonTick: number | null;
   /** Times the player dashed (`racer.kicked`) or fired an item (`item.used`). */
   playerActions: { dashes: number; uses: number };
   /**
@@ -111,9 +113,14 @@ function raceOnce(
     world.racers.map((racer) => [racer.id, { best: Number.POSITIVE_INFINITY, since: 0, longest: 0 }]),
   );
   const drive = botDriver(world, bot);
+  let firstButtonTick: number | null = null;
   // Countdown plus the race limit, with room to spare; the race ends itself well before this.
   for (let i = 0; i < RACE_LIMIT_TICKS + 1000 && world.race.phase !== 'finished'; i++) {
-    stepWorld(world, drive(world), TICK_DT);
+    const input = drive(world);
+    if (input.kick || input.kickHeld || input.use || input.useSlot !== undefined || input.cycle !== 0) {
+      firstButtonTick ??= world.tick;
+    }
+    stepWorld(world, input, TICK_DT);
     countStalls(world, stalls);
   }
   const finish = Object.fromEntries(world.racers.map((r) => [r.id, r.finished?.tick ?? null])) as Run['finish'];
@@ -143,6 +150,7 @@ function raceOnce(
     playerPlace,
     rivalHitsOnPlayer,
     playerStuns,
+    firstButtonTick,
     playerActions,
     longestStall,
     rivalItems,

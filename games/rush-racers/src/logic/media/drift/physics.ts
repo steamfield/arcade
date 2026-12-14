@@ -43,7 +43,8 @@ export function applyDriftIntent(
   const stick = unitStick(intent.move);
   const cruise = driftCruise(extras, mods.forceMul, surroundings.inDust);
   if (intent.move.x !== 0) racer.facing = intent.move.x > 0 ? 1 : -1;
-  thrust(body, stick, tuning.force * mods.forceMul * dt, cruise);
+  const steering = racer.character === 'gil' && Math.abs(stick.y) >= 0.7 ? 1.14 : 1;
+  thrust(body, stick, tuning.force * mods.forceMul * steering * dt, cruise);
   if (racer.status.fallen === 0) blow(body, surroundings, extras.windForce * dt);
   if (feelsPull(racer)) fall(body, surroundings.pull, dt);
   slow(body, dragLoss(body, { extras, tuning, mods, env: surroundings, stick, cruise }, dt));

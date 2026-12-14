@@ -18,10 +18,9 @@ export const PLAYER_PROFILE: RivalProfile = {
 
 /**
  * Bots that drive the player's racer in tests, to measure difficulty with the player's physics.
- * An expert kicks well, steers clean and uses items. The no-dash bot steers like the expert but
- * never dashes or fires: a player who holds forward and steers well (the difficulty harness strips
- * every dash from it, `balance/bot-driver.ts`). A novice steers loosely, reacts late, never
- * uses items, and kicks now and then: about once every 2.3 s on the course, measured.
+ * The expert steers precisely, defends and uses items. The steering-only bot takes the
+ * same lines with all button input stripped by `balance/bot-driver.ts`. The novice steers
+ * loosely and reacts late. Only the movement drills use kick skill for acceleration.
  */
 export const BOT_PROFILES = {
   expert: { ...PLAYER_PROFILE, kickSkill: 0.95, wobble: 0.04, reactionTicks: 2, itemAggression: 0.8 },

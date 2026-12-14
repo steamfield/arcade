@@ -10,9 +10,11 @@
  * hold 45. Under reduced motion they appear in place. Everything is timed from
  * the world tick, so a capture at tick N always shows the same frame.
  */
+
 import { TICK_HZ } from '@arcade/core';
 import type Phaser from 'phaser';
 import type { Course } from '../../logic/courses/types.ts';
+import { activeHumans } from '../../logic/racers.ts';
 import {
   type CharacterId,
   DIFFICULTIES,
@@ -29,6 +31,7 @@ import { localOf } from '../local-racer.ts';
 import { FINAL_STRETCH_AT, raceProgress } from '../race-progress.ts';
 import { Layer } from './layers.ts';
 import type { Rect } from './screen-layout.ts';
+import { squidHuntingLocal } from './threat-math.ts';
 
 /** Logic ticks as a race time, e.g. 1234 ticks reads "0:20.56". Rounds down to the hundredth. */
 export function formatRaceTime(ticks: number): string {
@@ -77,8 +80,10 @@ export function standingsRow(
   racer: { character: CharacterId; finished: { tick: number } | null },
   place: number,
   course: Pick<Course, 'id' | 'world'>,
+  world?: World,
 ): string {
-  const time = racer.finished ? formatRaceTime(racer.finished.tick) : NO_TIME_TEXT;
+  const trailing = world?.race.endsWhen === 'player' && activeHumans(world).every((human) => human.finished);
+  const time = racer.finished ? formatRaceTime(racer.finished.tick) : trailing ? 'BEHIND' : NO_TIME_TEXT;
   const name = racerShortName(racer.character, course).toUpperCase();
   return `${ordinal(place).toUpperCase().padEnd(4)}${name.padEnd(7)}${time.padStart(7)}`;
 }
@@ -217,6 +222,13 @@ export function createRaceSplash(scene: Phaser.Scene, reducedMotion: boolean, ce
   });
   // The local racer's distance to the finish at the first sync, which is the start line.
   let startProgress: number | null = null;
+  const stretch = createLabel(scene, centreX, 44, 'FINAL STRETCH', {
+    align: 'center',
+    tone: 'sun',
+    outline: true,
+    fixed: true,
+    depth: Layer.hud,
+  }).setVisible(false);
   const moments: SplashMoments = { stretchAt: null, endedAt: null };
   // Reused every frame, so the splash allocates nothing per frame.
   const frame: SplashFrame = { text: '', tone: 'foam', dx: 0, dy: 0 };
@@ -237,6 +249,16 @@ export function createRaceSplash(scene: Phaser.Scene, reducedMotion: boolean, ce
       clock.race = world.race;
       clock.localFinished = local.finished !== null;
       splashFrame(clock, moments, reducedMotion, frame);
+      const final = frame.text === 'FINAL STRETCH';
+      stretch.setVisible(
+        final &&
+          !squidHuntingLocal(world) &&
+          !local.status.stunned &&
+          !local.status.trapped &&
+          !local.status.latched &&
+          !local.status.slowed,
+      );
+      if (final) frame.text = '';
       label.setColor(TONE_CSS[frame.tone]).setOffset(frame.dx, frame.dy).setText(frame.text);
       return frame.text !== '';
     },

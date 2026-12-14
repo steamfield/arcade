@@ -13,11 +13,10 @@ export const STACK_MAX = 3;
 export const USE_COOLDOWN_TICKS = 20;
 
 /**
- * Jet Fins boost: velocity held at `speed` along the input (or facing) for `ticks` ticks, counting
- * the firing tick, ignoring drag. The firing tick sets velocity after the body has moved, so the
- * dash moves the body on `ticks - 1` ticks.
+ * Jet Fins hold `speed` underwater and the medium's top speed on foot and in flight.
+ * In space `impulse` applies once. The firing tick counts but the first move is next tick.
  */
-export const DASH = { ticks: 24, speed: 200 } as const;
+export const DASH = { ticks: 24, speed: 200, impulse: 90 } as const;
 
 /**
  * Cannonball: a dash like Jet Fins' but longer and faster, inflated and invulnerable for its whole
@@ -110,8 +109,6 @@ export const MIMIC = { ttlTicks: 300, lockRangeMul: 0.5, speed: 80, size: 12 } a
 
 /** Passive effects of the selected item and of statuses on swimming and bumping. */
 export const PASSIVE = {
-  jetForceMul: 1.15,
-  jetKickCooldownTicks: 22,
   /** Pearl boost. */
   boostForceMul: 1.2,
   /** Inside another racer's ink. */
@@ -134,13 +131,7 @@ export const PASSIVE = {
  */
 export const CLAM = {
   closedTicks: 90,
-  /**
-   * Rolls a rival gets from one clam while it has an empty slot (the player gets one). Rivals follow
-   * the racing line, open about two clams a race and fire nearly all they get, so supply limits
-   * their item use; two rolls lift every character's median as a Normal rival from about 4 to 6-9.5
-   * uses a race (`balance/rival-items.ts`) without clams reopening sooner, which would let a racer
-   * camp one, or moving clams. Three rolls overshot the 10-use ceiling (Nib 14, Rook 12).
-   */
+  /** Hard rivals and rivals on courses without personal supplies can draw twice if space permits. */
   rivalRolls: 2,
   /** Undertow only rolls for racers in this place or worse (3rd or 4th). */
   undertowMinPlace: 3,

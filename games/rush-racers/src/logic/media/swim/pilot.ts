@@ -69,7 +69,11 @@ export function steerSwimmer(
   const ai = racer.ai;
   if (!ai) throw new Error(`swim.steer needs AI memory, but racer '${racer.id}' has none (a human drives it)`);
   const memory = swimPilot(ai.pilot);
-  const blind = inDark(world.level, racer.body) && !racerSeesInDark(racer) && !playerHasLanternLight(world, racer);
+  const blind =
+    inDark(world.level, racer.body) &&
+    (racer.lightUntil ?? 0) <= world.tick &&
+    !racerSeesInDark(racer) &&
+    !playerHasLanternLight(world, racer);
   replanAim(world, racer, memory, blind ? DARK_STEERING.reactionMul : 1);
   stepWobble(memory, racer.profile.wobble * (blind ? DARK_STEERING.wobbleMul : 1), draws.wobble);
   const wobbled = wobbledAim(memory);
