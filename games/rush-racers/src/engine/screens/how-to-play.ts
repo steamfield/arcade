@@ -4,8 +4,8 @@
  */
 
 /**
- * Pages in How to Play: swim and dash, clams and charges, fire and swap, pearls, bonking enemies,
- * the attack power-ups, dodging a squid.
+ * Pages in How to Play: movement, clams and charges, fire and swap, pearls, bonking enemies,
+ * the attack power-ups, defending against attacks.
  */
 export const HOW_TO_PLAY_PAGES = 7;
 
@@ -16,7 +16,7 @@ export type PagePress = 'fire' | 'dash' | 'right' | 'left';
 type PageOutcome = { kind: 'page'; page: number } | { kind: 'leave' };
 
 /**
- * The outcome of `press` on page `page` (0-based). Fire (A) and right go forward, dash (B) and
+ * The outcome of `press` on page `page` (0-based). Fire (A) and right go forward, Back (B) and
  * left go back. Left and right stop at the first and last page; only B on the first page and A on
  * the last page leave, so a stray d-pad press never throws a child out of the screen.
  */
