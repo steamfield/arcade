@@ -16,11 +16,13 @@
  * rival back, since that loss isn't the rival's steering. A recovering rival never fires an item.
  */
 import type { Rng } from '@arcade/core';
+import { courseById } from '../courses/index.ts';
 import type { CatchUpBounds } from '../difficulty-level.ts';
 import { mediumOf } from '../media/index.ts';
 import type { AiDraws, Medium } from '../media/types.ts';
 import { modifiersFor } from '../modifiers.ts';
 import { canDash } from '../powerups/dash-meter.ts';
+import { counterFor } from '../race/counter.ts';
 import { isRival } from '../racers.ts';
 import type { AiMemory, Intent, Racer, World } from '../types.ts';
 import { aboutToBonk } from './avoid.ts';
@@ -52,6 +54,13 @@ export function rivalIntent(world: World, racer: Racer, rng: Rng): Intent {
   const forceRecover = progressStalled(world, racer, memory);
   const steering = mediumOf(world).steer(world, racer, modifiersFor(world, racer), draws, forceRecover);
   const slot = steering.recovering ? null : chooseItemSlot(world, racer, steering.aim, draws.item);
+  if (courseById(world.course)?.listed) {
+    const chance = Math.min(0.35, 0.3 / racer.profile.reactionTicks);
+    const action = !steering.recovering && draws.kick < chance ? counterFor(world, racer) : null;
+    const intent: Intent = { move: steering.move, kick: !!action && action.kind !== 'incoming', use: false, cycle: 0 };
+    if (slot !== null) intent.useSlot = slot;
+    return intent;
+  }
   const bonks = !steering.recovering && !steering.kick && canDash(racer) && aboutToBonk(world, racer, steering.move);
   const intent: Intent = {
     move: steering.move,

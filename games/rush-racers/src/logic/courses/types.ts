@@ -5,7 +5,7 @@
  */
 import type { CatchUpBounds } from '../difficulty-level.ts';
 import type { MediumTuning } from '../media/types.ts';
-import type { Difficulty, LevelDef } from '../types.ts';
+import type { Difficulty, LevelDef, PowerUpKind } from '../types.ts';
 import type { ShippedWorldId } from '../worlds/types.ts';
 
 /** Shipped courses. Grows with each course: 'kelp-forest', 'thunderhead-pass', ... */
@@ -55,6 +55,9 @@ export interface Course<World extends string = string> {
    * each one. Engine-facing data: logic never reads it and it is not part of any hash. Leave out for none.
    */
   sections?: readonly CourseSection[];
+  /** Visible, one-charge pickups. Unlike a mystery box, each is available once per racer. */
+  pursuitSpeed?: number;
+  supplies?: readonly { x: number; y: number; kind: PowerUpKind }[];
 }
 
 /**

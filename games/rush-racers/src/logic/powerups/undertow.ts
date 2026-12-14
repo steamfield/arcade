@@ -22,6 +22,7 @@ export function fireUndertow(world: World, user: Racer): void {
     (racer) => racer.id !== user.id && racer.progress < user.progress && mayAttack(world, user.id, racer.id),
   );
   for (const racer of pulled) {
+    racer.resistedPull = false;
     racer.status.undertow = UNDERTOW.ticks;
     racer.undertowGapTiles = user.progress - racer.progress;
   }

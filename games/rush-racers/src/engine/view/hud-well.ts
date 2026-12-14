@@ -6,9 +6,11 @@
  * its slot until it is used up or knocked loose. Beside it sits the dash meter: a small panel of
  * pips, one per dash charge, that is not a slot (no icon, no frame, no digit).
  */
+
 import type Phaser from 'phaser';
 import { DASH_METER, dashCharges } from '../../logic/powerups/dash-meter.ts';
-import { selectedItem, selectedSlot, slotItems } from '../../logic/powerups/inventory.ts';
+import { holds, selectedItem, selectedSlot, slotItems } from '../../logic/powerups/inventory.ts';
+import { USE_COOLDOWN_TICKS } from '../../logic/powerups/tuning.ts';
 import type { HeldItem, World } from '../../logic/types.ts';
 import { createLabel, type Label } from '../art/font.ts';
 import { Frame, Tex } from '../art/keys.ts';
@@ -17,6 +19,7 @@ import { UiColour, UiRamp } from '../art/ui/palette.ts';
 import { createPanel } from '../art/ui/panel.ts';
 import { localOf } from '../local-racer.ts';
 import type { ObjectSkin } from '../worlds/object-skin.ts';
+import { itemAction } from './item-action.ts';
 import { Layer } from './layers.ts';
 
 /** HUD icons are 9x9. */
@@ -84,7 +87,11 @@ export function createWell(
 ): { sync(world: World): void } {
   const layout = wellLayout(slots);
   createPanel(scene, WELL.x, WELL.y, layout.width, WELL.h, 'inset', { fixed: true, depth: Layer.hud });
-  const dash = addHudIcon(scene, DASH_X, WELL_ICON_Y, IconFrame.dash);
+  const shield = addHudIcon(scene, DASH_X, WELL_ICON_Y, IconFrame.bubbleShield);
+  const cooldown = scene.add
+    .graphics()
+    .setScrollFactor(0)
+    .setDepth(Layer.hud + 0.2);
   const views = layout.slotX.map((slotX) => createSlot(scene, slotX));
   const frame = scene.add.graphics().setScrollFactor(0).setDepth(Layer.hud);
   let framedSlot = -1;
@@ -92,7 +99,15 @@ export function createWell(
   return {
     sync(world) {
       const local = localOf(world);
-      dash.setAlpha(local.kickCooldown === 0 ? 1 : NOT_READY_ALPHA);
+      shield
+        .setVisible(holds(local, 'bubbleShield'))
+        .setTexture(itemIcons.bubbleShield.texture, itemIcons.bubbleShield.frame);
+      cooldown.clear();
+      const slotX = layout.slotX[selectedSlot(local)];
+      if (local.useCooldown && slotX !== undefined) {
+        const height = Math.ceil((ICON_SIZE * local.useCooldown) / USE_COOLDOWN_TICKS);
+        cooldown.fillStyle(UiColour.ink, 0.65).fillRect(slotX, WELL_ICON_Y + ICON_SIZE - height, ICON_SIZE, height);
+      }
       const items = slotItems(local);
       for (const [slot, view] of views.entries()) syncSlot(view, items[slot] ?? null, itemIcons);
       const selected = selectedItem(local) ? selectedSlot(local) : -1;
@@ -201,6 +216,25 @@ export function createDashMeter(
           .setAlpha(frame === Frame.pipReady ? 1 : SPENT_PIP_ALPHA)
           .setScale(pipScale(track, pip, world.tick, reducedMotion));
       });
+    },
+  };
+}
+
+/** A short verb beside the selected item, in the old meter's row. */
+export function createActionLabel(scene: Phaser.Scene, slots: number) {
+  const x = WELL.x + wellLayout(slots).width + 4;
+  const width = 38;
+  createPanel(scene, x, WELL.y, width, WELL.h, 'inset', { fixed: true, depth: Layer.hud });
+  const verb = createLabel(scene, x + width / 2, WELL_ICON_Y + 4, '', {
+    tone: 'sun',
+    align: 'center',
+    fixed: true,
+    depth: Layer.hud + 0.1,
+  });
+  return {
+    right: x + width,
+    sync(world: World) {
+      verb.setText(itemAction(world, localOf(world)) || 'EMPTY');
     },
   };
 }

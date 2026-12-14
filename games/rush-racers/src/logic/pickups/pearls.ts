@@ -8,7 +8,7 @@
  * by touch or by lantern alike, the first in RACER_IDS order gets it.
  */
 import { TICK_DT } from '@arcade/core';
-import { overlapsTile } from '../level/query.ts';
+import { inDark, overlapsTile } from '../level/query.ts';
 import { selectedItem } from '../powerups/inventory.ts';
 import { PASSIVE, PEARL } from '../powerups/tuning.ts';
 import { centreOf, hitbox } from '../racers.ts';
@@ -28,6 +28,8 @@ export function collectPearls(world: World, racers: readonly Racer[]): void {
     const collector = racers.find((racer) => reaches(racer, tile));
     if (!collector) return;
     world.pearlsTaken.add(index);
+    if (inDark(world.level, collector.body))
+      collector.lightUntil = Math.max(collector.lightUntil ?? 0, world.tick + 72);
     collector.pearls += 1;
     collector.status.boost = PEARL.boostTicks;
     world.events.emit({ type: 'pearl.collected', id: collector.id, index, total: collector.pearls });

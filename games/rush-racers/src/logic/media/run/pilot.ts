@@ -45,13 +45,13 @@ const HOP_REACH_PX = 10;
  * loose steering on land, where a direction is all the stick sets. The novice's 0.5 lets go on 30 %
  * of those ticks; the expert's 0.04 on about 2 %.
  */
-const HESITATE_PER_WOBBLE = 0.6;
+const HESITATE_PER_WOBBLE = 0.78;
 /**
  * The most often a runner lets go of the stick, per tick. Past about 44 % ground friction (900)
  * outweighs running acceleration (700) and a runner could never get back up to pace, so the
  * toddler's wobble of 1 is held here: loose, not stopped.
  */
-const HESITATE_MAX = 0.35;
+const HESITATE_MAX = 0.4;
 /** Walk links after the current one that must follow before a runner may hesitate: room to get back up to speed. */
 const HESITATE_CLEAR_LINKS = 2;
 

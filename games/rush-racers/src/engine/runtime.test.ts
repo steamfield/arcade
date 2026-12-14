@@ -656,7 +656,7 @@ describe('changing character from the results screen', () => {
   it('offers Race again, Character and Title', async () => {
     const { rt } = titleRuntime(await realStore(), { listedCourses: [DEFAULT_COURSE] });
     onResults(rt);
-    expect([rt.scene, rt.menu?.options]).toEqual(['results', ['Race again', 'Character', 'Title']]);
+    expect([rt.scene, rt.menu?.options]).toEqual(['results', ['Race again', 'Change course', 'Title']]);
   });
 
   it('opens select on the current pick, and the next race runs as the pick moved to', async () => {
@@ -692,7 +692,7 @@ describe('changing character from the results screen', () => {
     rt.step.advance(ARMED);
     press(rt, 'dash');
     expect([rt.scene, rt.lastResult === null, rt.world === null]).toEqual(['results', false, false]);
-    expect(rt.menu && selectedOption(rt.menu)).toBe('Character');
+    expect(rt.menu && selectedOption(rt.menu)).toBe('Change course');
   });
 
   it('races the finished course again after another is picked on course select and backed out of', async () => {
@@ -768,12 +768,12 @@ describe('race controls', () => {
     ]);
   });
 
-  it('kicks on dash without firing an item', async () => {
+  it('keeps defense separate from speed and item use', async () => {
     const rt = await racing();
 
     press(rt, 'dash');
 
-    expect(rt.events.all().filter((event) => event.type === 'racer.kicked')).toHaveLength(1);
+    expect(rt.events.all().filter((event) => event.type === 'racer.kicked')).toEqual([]);
     expect(itemEvents(rt)).toEqual([]);
   });
 });
@@ -971,7 +971,7 @@ describe('an online race', () => {
     }
     input.inject('right', false);
     expect(rt.scene).toBe('results');
-    expect(rt.menu?.options).toEqual(['Race again', 'Character', 'Title']);
+    expect(rt.menu?.options).toEqual(['Race again', 'Change course', 'Title']);
     await settled(rt);
     expect(rt.save?.races).toBe(1);
   });

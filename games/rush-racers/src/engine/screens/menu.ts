@@ -13,13 +13,13 @@ export type MenuOption =
   | 'Sound'
   | 'Motion'
   | 'Race again'
-  | 'Character'
+  | 'Change course'
   | 'Title';
 
 /** The options each menu screen offers, top to bottom. */
 export const MENU_OPTIONS = {
   title: ['Race', 'Friends', 'How to play', 'Difficulty', 'Sound', 'Motion'],
-  results: ['Race again', 'Character', 'Title'],
+  results: ['Race again', 'Change course', 'Title'],
   /** After an online race: Race again goes back to the room, Title leaves it. The room picks characters. */
   onlineResults: ['Race again', 'Title'],
 } as const satisfies Record<string, readonly MenuOption[]>;

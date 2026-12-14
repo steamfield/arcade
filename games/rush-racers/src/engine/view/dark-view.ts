@@ -67,7 +67,20 @@ export function createDarkView(scene: Phaser.Scene, world: World, tint: DarkTint
   if (zones.length === 0) return { sync() {} };
   // Every pool texture up front, so the first lantern pickup in the dark doesn't hitch.
   const lightKeys = new Map(reachableRadii().map((radius) => [radius, ensureLightTexture(scene, radius)]));
+  const revealKey = ensureLightTexture(scene, 76);
+  const pearlKey = ensureLightTexture(scene, 11);
+  const beacons = world.level.pearls.filter((tile) => zones.some(([start, end]) => tile.x >= start && tile.x <= end));
   const squidKey = ensureLightTexture(scene, SQUID_LIGHT_RADIUS);
+  const trail = scene.add.graphics().setDepth(GLINT_DEPTH);
+  // A steady point remains when another racer has collected the light.
+  for (const { x, y } of beacons) {
+    const cx = x * TILE + TILE / 2,
+      cy = y * TILE + TILE / 2;
+    trail
+      .fillStyle(0x62f3ea, 0.85)
+      .fillRect(cx - 2, cy + 5, 5, 1)
+      .fillRect(cx - 1, cy + 6, 3, 1);
+  }
   addGlints(scene, world, zones, skinFor(courseOf(world)).objects.glints);
   const camera = scene.cameras.main;
   const { width, height } = camera;
@@ -118,6 +131,25 @@ export function createDarkView(scene: Phaser.Scene, world: World, tint: DarkTint
         }
       }
       if (!seesThrough) {
+        // Collecting a lit trail marker or firing the lantern opens the next bend for this driver.
+        const driver = localOf(current);
+        if ((driver.lightUntil ?? 0) > current.tick) {
+          const { x, y, w, h, vx, vy } = driver.body;
+          const reach = Math.max(50, Math.min(84, Math.abs(vx) * 0.65));
+          const forward = driver.facing * reach;
+          veil.stamp(
+            revealKey,
+            undefined,
+            Math.round(x + w / 2 + forward) - left,
+            Math.round(y + h / 2 + leadOffset(vy)) - top,
+            ERASE_STAMP,
+          );
+        }
+        for (const tile of beacons) {
+          const x = tile.x * TILE + TILE / 2 - left;
+          if (x >= -12 && x < width + 12)
+            veil.stamp(pearlKey, undefined, x, tile.y * TILE + TILE / 2 - top, ERASE_STAMP);
+        }
         const rivalReach = lightRadius(false, false);
         for (let index = 0; index < current.decoys.length; index++) {
           const decoy = current.decoys[index];

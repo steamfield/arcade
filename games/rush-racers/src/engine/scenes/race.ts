@@ -7,10 +7,13 @@
  * Event-driven visuals, and the section callout's view of the racer's progress, arrive through the
  * runtime's per-tick listener. Ticking, input and the move to results all happen in the runtime.
  */
+
 import { TICK_HZ } from '@arcade/core';
 import Phaser from 'phaser';
 import { courseOf } from '../../logic/courses/index.ts';
+import { mediumOf } from '../../logic/media/index.ts';
 import { selectedItem } from '../../logic/powerups/inventory.ts';
+import { counterFor } from '../../logic/race/counter.ts';
 import type { World } from '../../logic/types.ts';
 import { createFx } from '../fx/index.ts';
 import { localIdOf, localOf } from '../local-racer.ts';
@@ -77,7 +80,7 @@ export class RaceScene extends Phaser.Scene {
     // The pickup and hazard views draw the course objects from world state, so the level's inert stand-ins go.
     for (const stand of Object.values(level.placeholders).flat()) stand.destroy();
     createWellView(this, world.level);
-    const pickups = createPickupView(this, world.level, skin, reducedMotion);
+    const pickups = createPickupView(this, world, skin, reducedMotion);
     const hazards = createHazardView(this, world.level, skin, reducedMotion);
     const rings = createRingView(this, world, reducedMotion);
     const lightning = createLightningView(this, world, reducedMotion);
@@ -91,7 +94,12 @@ export class RaceScene extends Phaser.Scene {
     const themeLayers = theme.extraLayers?.(this, world, reducedMotion) ?? [];
     const dark = createDarkView(this, world, theme.dark, reducedMotion);
     const layout = screenLayout(this.scale);
-    const hud = createHud(this, world, reducedMotion, layout);
+    const inputDelay = this.rt.online.view?.race?.inputDelay ?? 0;
+    const hud = createHud(this, world, reducedMotion, layout, inputDelay);
+    const defend = course.listed
+      ? document.querySelector<HTMLButtonElement>('[data-testid="touch-overlay"] button[data-action="dash"]')
+      : null;
+    if (defend && !mediumOf(world).kickRules.dodgesSquid) defend.style.visibility = 'hidden';
     const intro = createCourseIntro(this, course, this.scale.width);
     const sectionCallout = createSectionCallout(this, world, reducedMotion);
     const hints = createHintView(
@@ -131,6 +139,11 @@ export class RaceScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       stopListening();
       fireIcon.destroy();
+      if (defend) {
+        defend.style.removeProperty('visibility');
+        defend.style.removeProperty('opacity');
+        defend.style.removeProperty('box-shadow');
+      }
     });
 
     const sync = (current: World) => {
@@ -152,6 +165,11 @@ export class RaceScene extends Phaser.Scene {
       sectionCallout.sync(current);
       hints.sync(current, this.rt.hints, this.cameras.main.worldView);
       guide.sync(current, this.rt.hints.guide, this.cameras.main.worldView);
+      if (defend) {
+        const action = counterFor(current, localOf(current), inputDelay);
+        defend.style.opacity = action ? '1' : '0.55';
+        defend.style.boxShadow = action && action.kind !== 'incoming' ? '0 0 0 4px #ffc53a' : '';
+      }
       fireIcon.sync(selectedItem(localOf(current))?.kind ?? null);
       fx.sync(current);
       // After the camera moved, so the darkness lines up with this frame's scroll.

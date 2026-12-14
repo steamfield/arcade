@@ -75,7 +75,11 @@ export function steerDrifter(
   const ai = racer.ai;
   if (!ai) throw new Error(`drift.steer needs AI memory, but racer '${racer.id}' has none (a human drives it)`);
   const memory = driftPilot(ai.pilot);
-  const blind = inDark(world.level, racer.body) && !racerSeesInDark(racer) && !playerHasLanternLight(world, racer);
+  const blind =
+    inDark(world.level, racer.body) &&
+    (racer.lightUntil ?? 0) <= world.tick &&
+    !racerSeesInDark(racer) &&
+    !playerHasLanternLight(world, racer);
   const route = routeFor(racer);
   replanAim(world, racer, memory, route, blind ? DARK_STEERING.reactionMul : 1);
   stepWobble(memory, racer.profile.wobble * (blind ? DARK_STEERING.wobbleMul : 1), draws.wobble);

@@ -4,9 +4,12 @@
  * (drawn where logic has them) and loose power-ups that glow, drift and blink out before they expire. Loose sprites come from a pool
  * that grows only when more are in play than ever before, so steady play allocates nothing.
  */
+
 import type Phaser from 'phaser';
-import { type Level, TILE, type World } from '../../logic/types.ts';
+import { courseOf } from '../../logic/courses/index.ts';
+import { TILE, type World } from '../../logic/types.ts';
 import { Frame } from '../art/keys.ts';
+import { localOf } from '../local-racer.ts';
 import type { ObjectSkin } from '../worlds/object-skin.ts';
 import type { WorldSkin } from '../worlds/types.ts';
 import { Layer } from './layers.ts';
@@ -35,10 +38,11 @@ interface LooseSprite {
  */
 export function createPickupView(
   scene: Phaser.Scene,
-  level: Level,
+  race: World,
   skin: WorldSkin,
   reducedMotion: boolean,
 ): PickupView {
+  const { level } = race;
   const { objects } = skin;
   const { pickups: pickupArt, itemTextures } = objects;
   const clams = level.clams.map((tile) =>
@@ -47,11 +51,22 @@ export function createPickupView(
   const pearls = level.pearls.map((tile) =>
     scene.add.image(centre(tile.x), centre(tile.y), pickupArt.pearl, Frame.a).setDepth(Layer.objects),
   );
+  const supplies = courseOf(race).supplies?.map(({ x, y, kind }) => {
+    const { glow, icon } = addLooseSprite(scene, objects);
+    glow.setPosition(centre(x), centre(y)).setScale(1.45);
+    icon.setPosition(centre(x), centre(y)).setTexture(itemTextures[kind], Frame.a);
+    return { glow, icon };
+  });
   const loose: LooseSprite[] = [];
   const loosePearls: Phaser.GameObjects.Image[] = [];
 
   return {
     sync(world, tick) {
+      supplies?.forEach(({ icon, glow }, index) => {
+        const claimed = localOf(world).claimedSupplies?.has(index);
+        icon.setVisible(!claimed);
+        glow.setVisible(!claimed).setAlpha(reducedMotion ? 0.85 : 0.78 + 0.2 * Math.sin(tick / 10));
+      });
       world.clams.forEach(({ closedFor }, index) => {
         clams[index]?.setFrame(closedFor > 0 ? Frame.clamClosed : Frame.clamOpen);
       });

@@ -233,7 +233,7 @@ const PAR_TICKS = 9078;
  * layout, Onyx's novice won 9 of 10 at nine and eight tiles of lag, and 8 at seven. At seven, the
  * no-dash bot placed top 3 in 8-10 seeds, the expert won all 10 and the novice won 3-8 across the roster.
  */
-const NORMAL_LAG_TILES = 7;
+const NORMAL_LAG_TILES = 0;
 
 /** The zones the race screen calls out, one per part of the list above. */
 const SECTIONS: readonly CourseSection[] = [
@@ -255,7 +255,17 @@ export const BRAMBLE_RUN: ShippedCourse = {
   theme: 'forest',
   song: 'thornwood',
   listed: true,
+  pursuitSpeed: 182,
+  supplies: [
+    { x: 27, y: 12, kind: 'jetFin' },
+    { x: 102, y: 15, kind: 'homingSquid' },
+    { x: 311, y: 15, kind: 'jetFin' },
+    { x: 498, y: 14, kind: 'bubbleShield' },
+    { x: 755, y: 14, kind: 'homingSquid' },
+    { x: 1099, y: 15, kind: 'jetFin' },
+  ],
+  tuning: { extra: { runSpeed: 123 } },
   parTicks: PAR_TICKS,
   sections: SECTIONS,
-  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES } },
+  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES }, hard: { lagTiles: 1 } },
 };

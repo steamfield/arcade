@@ -11,6 +11,7 @@
  * place change arrow (y 34-43), left of the centred caption line, and above y 52, where the hints
  * beside the player and the guide arrow begin. Racer tags are drawn in the world and can pass under it.
  */
+
 import type Phaser from 'phaser';
 import { courseOf } from '../../logic/courses/index.ts';
 import type { CourseSection } from '../../logic/courses/types.ts';
@@ -20,6 +21,7 @@ import { createLabel } from '../art/font.ts';
 import { localOf } from '../local-racer.ts';
 import { Layer } from './layers.ts';
 import { slideRemaining } from './race-text.ts';
+import { squidHuntingLocal } from './threat-math.ts';
 
 /** How long a callout is on screen, easing included: about 2 s. */
 export const CALLOUT_TICKS = 120;
@@ -115,7 +117,10 @@ export function createSectionCallout(scene: Phaser.Scene, world: World, reducedM
     step: (current) => tracker.step(current),
     sync(current) {
       const { text, dx } = tracker.frame(current.tick);
-      label.setVisible(text !== '');
+      const status = localOf(current).status;
+      label.setVisible(
+        text !== '' && !status.stunned && !status.latched && !status.trapped && !squidHuntingLocal(current),
+      );
       if (text !== '') label.setText(text).setOffset(dx, 0);
     },
   };

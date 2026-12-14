@@ -30,7 +30,7 @@ export default scenario({
     expect(summary).toMatchObject({ scene: 'race', phase: 'countdown', character: 'streak' });
     const { racers } = state as { racers: { id: string; character: string }[] };
     expect(racers.find((racer) => racer.id === 'player')?.character).toBe('streak');
-    expect(events.filter((e) => e.type === 'menu.selected').map((e) => e.option)).toEqual(['Race', 'Character']);
+    expect(events.filter((e) => e.type === 'menu.selected').map((e) => e.option)).toEqual(['Race', 'Change course']);
     expect(events.filter((e) => e.type === 'scene.started').map((e) => e.scene)).toEqual([
       'title',
       'course',

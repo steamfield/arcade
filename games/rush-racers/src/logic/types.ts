@@ -557,6 +557,12 @@ export interface Racer {
   facing: 1 | -1;
   /** Ticks until the next kick is allowed; 0 means ready. */
   kickCooldown: number;
+  /** A fresh pull permits one counter. */
+  resistedPull?: boolean;
+  /** Indices of the course's personal supplies already taken. */
+  claimedSupplies?: Set<number>;
+  /** The race tick through which this racer can see ahead in darkness. */
+  lightUntil?: number;
   /** Dashes (kicks) left on the meter, 0..DASH_METER.charges. A kick needs one (`powerups/dash-meter.ts`). */
   kickCharges: number;
   /** Ticks toward the next dash charge while the meter is below full. */

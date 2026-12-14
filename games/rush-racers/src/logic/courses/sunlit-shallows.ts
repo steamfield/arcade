@@ -141,7 +141,7 @@ const PAR_TICKS = 9271;
  * With the lit cave exit and this override, novice top-three counts are 19/30, 20/30 and 21/30
  * respectively. Streak and Nib's experts win 30/30 each, against 13 and 9 no-dash wins.
  */
-const NORMAL_CATCH_UP = { lagTiles: 2, max: 1.15 };
+const NORMAL_CATCH_UP = { lagTiles: 4, max: 1.15 };
 
 /** The zones the race screen calls out, from the section list above; the cave starts with its dark zone. */
 const SECTIONS: readonly CourseSection[] = [
@@ -163,7 +163,16 @@ export const SUNLIT_SHALLOWS: ShippedCourse = {
   theme: 'ocean',
   song: 'race',
   listed: true,
+  supplies: [
+    { x: 34, y: 4, kind: 'jetFin' },
+    { x: 128, y: 7, kind: 'jetFin' },
+    { x: 241, y: 13, kind: 'homingSquid' },
+    { x: 472, y: 9, kind: 'bubbleShield' },
+    { x: 601, y: 8, kind: 'homingSquid' },
+    { x: 789, y: 7, kind: 'glowLantern' },
+  ],
+  tuning: { force: 289 },
   parTicks: PAR_TICKS,
   sections: SECTIONS,
-  catchUp: { normal: NORMAL_CATCH_UP },
+  catchUp: { normal: NORMAL_CATCH_UP, hard: { lagTiles: 5 } },
 };

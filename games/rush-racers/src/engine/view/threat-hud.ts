@@ -9,7 +9,10 @@
  * reads world state only; the arrow blinks at 3 Hz, the WCAG ceiling, and shows steadily under
  * reduced motion.
  */
+
 import type Phaser from 'phaser';
+import { courseOf } from '../../logic/courses/index.ts';
+import { counterFor } from '../../logic/race/counter.ts';
 import type { World } from '../../logic/types.ts';
 import { createLabel } from '../art/font.ts';
 import { IconFrame, UiTex } from '../art/ui/keys.ts';
@@ -38,7 +41,15 @@ interface PromptText {
 }
 
 /** What the DASH! prompt says: a latched squid that dashes shake wants dashes, and on a touch screen says which button. */
-export function promptText(world: World, touch: boolean): PromptText {
+export function promptText(world: World, touch: boolean, inputDelay = 0): PromptText {
+  if (courseOf(world).listed) {
+    const action = world.race.phase === 'racing' ? counterFor(world, localOf(world), inputDelay) : null;
+    if (!action || action.kind === 'incoming') return { headline: '', hint: '' };
+    return {
+      headline: action.kind === 'shake' ? 'SHAKE!' : action.kind === 'dodge' ? 'DODGE!' : 'BREAK!',
+      hint: touch ? 'PRESS B' : 'PRESS X',
+    };
+  }
   const latched = latchPromptShows(world);
   return { headline: latched ? 'DASH!' : '', hint: latched && touch ? 'PRESS B' : '' };
 }
@@ -67,6 +78,7 @@ export function createThreatHud(
   reducedMotion: boolean,
   anchorY: (playerY: number, height: number) => number,
   layout: ScreenLayout,
+  inputDelay = 0,
 ): ThreatHud {
   const arrow = scene.add
     .image(0, 0, UiTex.icons, IconFrame.warnArrow)
@@ -101,7 +113,9 @@ export function createThreatHud(
         arrow.setPosition(Math.round(marker.x), Math.round(marker.y)).setRotation(marker.angle);
       }
 
-      const text = promptText(world, touch);
+      const text = promptText(world, touch, inputDelay);
+      if (squid && text.headline === 'DODGE!') arrow.setVisible(true).setTint(0xffc53a);
+      else arrow.clearTint();
       const pulse = !reducedMotion && Math.floor(world.tick / PROMPT_PULSE_TICKS) % 2 === 1;
       prompt.setText(text.headline).setColor(TONE_CSS[pulse ? 'foam' : 'sun']);
       touchHint.setText(text.hint);

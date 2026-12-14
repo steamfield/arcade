@@ -19,14 +19,16 @@ Keep stepRace, stepWorld and the network protocol. The coordinator owns the inpu
 ## Phases
 
 ### Phase 1: Racing and feedback
+Scaffold: 2198adb76e833f77a1371caa9ecc6c39d3f5553b
 Demo: play the four listed courses with direction, fire, cycle and a defensive B.
 Test cases: buffered flap, cancel, line recovery, safe shark recovery, committed charge and eel escape, invalid pulls and lane placements, no passive burst speed, empty pockets, squash duplicate counter inputs, human and AI parity, online determinism, Easy, dark contrast, HUD and touch.
 
 | Lane | Size | Owns files | Reads | Tests | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | M | games/rush-racers/src/logic/media/flight/, games/rush-racers/src/logic/courses/thunderhead-pass.ts, games/rush-racers/src/logic/pickups/rings.ts, games/rush-racers/src/logic/pickups/rings.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | ring lines flyable |
-| b | M | games/rush-racers/src/logic/hazards/enemies/, games/rush-racers/src/logic/courses/sunlit-shallows.ts, games/rush-racers/src/engine/view/enemy-view.ts, games/rush-racers/src/engine/view/enemy-look.ts, games/rush-racers/src/engine/view/enemy-look.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | Reef pursuit and ambush |
-| c | M | games/rush-racers/src/logic/powerups/, games/rush-racers/src/logic/pickups/clams.ts, games/rush-racers/src/logic/pickups/clams.test.ts, games/rush-racers/src/logic/ai/items.ts, games/rush-racers/src/logic/ai/items.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | opus | pending | | useful bursts and no waste |
+| a | M | games/rush-racers/src/logic/media/flight/, games/rush-racers/src/logic/courses/thunderhead-pass.ts, games/rush-racers/src/logic/pickups/rings.ts, games/rush-racers/src/logic/pickups/rings.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | running | deliver/racing-1a | ring lines flyable |
+| b | M | games/rush-racers/src/logic/hazards/enemies/, games/rush-racers/src/logic/courses/sunlit-shallows.ts, games/rush-racers/src/engine/view/enemy-view.ts, games/rush-racers/src/engine/view/enemy-look.ts, games/rush-racers/src/engine/view/enemy-look.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | running | deliver/racing-1b | Reef pursuit and ambush |
+| c | M | games/rush-racers/src/logic/powerups/, games/rush-racers/src/logic/pickups/clams.ts, games/rush-racers/src/logic/pickups/clams.test.ts, games/rush-racers/src/logic/ai/items.ts, games/rush-racers/src/logic/ai/items.test.ts | contracts | games/rush-racers/src/logic/racing-contracts.test.ts | astra | running | t3/rush-racers-item-behavior | useful bursts and no waste |
+| d | M | games/rush-racers/src/engine/view/how-to-play/, games/rush-racers/src/engine/screens/how-to-play.ts, games/rush-racers/src/engine/screens/how-to-play.test.ts, games/rush-racers/src/engine/scenes/how-to-play.ts, games/rush-racers/src/engine/worlds/reef/cast.ts, games/rush-racers/src/engine/worlds/reef/cast.test.ts, games/rush-racers/src/engine/worlds/farside/cast.ts, games/rush-racers/scenarios/how-to-play.ts | contracts | | astra | running | deliver/racing-1d | accurate lessons |
 
 #### Lane a brief
 
@@ -39,6 +41,10 @@ Implement review §4. Local authored Reef ambush eels and pursuing shark with ro
 #### Lane c brief
 
 Implement review §2 item behavior. No passive fins, a useful deliberate burst preserving drift and vertical control, retain charges on impossible lanes, empty pulls or Meteor, no Easy human copy. Maintain same targeting rules for AI and player. Preserve regular counts unless evidence dictates. Keep existing API. Test through real gameplay, including invalid uses, intentional misses and strong winds. Mutations include losing momentum on diagonal, swallowing a charge and suppressing a valid shot. Migrate contradicted expectations in owned tests. Leave dash meter, course geometry, UI and lantern reveal timing to coordinator.
+
+#### Lane d brief
+
+Teach item bursts and timed defense in all How to Play text, demos and corresponding cast descriptions. Cover keyboard and touch, no on-foot B or passive fins, flight puff via Jet Pack, Gil and Zib steep steering. Mutations include stale movement arrows, passive text and lesson order. Check scenario and see frames.
 
 ## Log
 

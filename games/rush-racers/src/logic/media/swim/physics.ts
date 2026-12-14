@@ -67,7 +67,11 @@ export function applyIntent(
   updateFacing(racer, intent.move.x);
 
   if (surroundings.inAir) fly(racer.body, direction, tuning, extras, mods, dt);
-  else swim(racer.body, direction, surroundings, tuning, extras, mods, dt);
+  else {
+    const stroke =
+      racer.character === 'gil' && direction.y <= -0.7 ? { ...direction, y: direction.y * 1.18 } : direction;
+    swim(racer.body, stroke, surroundings, tuning, extras, mods, dt);
+  }
 
   // There is nothing to push off in the air, so a kick only fires underwater.
   const kicks = intent.kick && racer.kickCooldown === 0 && !surroundings.inAir;

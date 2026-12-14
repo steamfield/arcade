@@ -105,7 +105,7 @@ export function dashReachPx(tuning: MediumTuning, mods: MoveModifiers): number {
 
 /** True while the racer's last dash still pops puff clouds it touches: flight's `ramsCoral`. */
 export function flightRamsCoral(racer: Racer): boolean {
-  return flightMotion(racer.motion).dashWindow > 0;
+  return racer.status.dashing > 0 || flightMotion(racer.motion).dashWindow > 0;
 }
 
 /** The extras flight reads from `tuning.extra`. */

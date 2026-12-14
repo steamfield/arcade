@@ -46,6 +46,7 @@ export function resolveContacts(world: World, racers: readonly Racer[]): void {
  * Mimic decoy that close (`popDecoy`). Called by `use.ts`.
  */
 export function flashAround(world: World, racer: Racer): void {
+  racer.lightUntil = world.tick + 120;
   world.events.emit({ type: 'flash.fired', id: racer.id });
   const from = centreOf(racer);
   const range = FLASH.rangeTiles * TILE;
