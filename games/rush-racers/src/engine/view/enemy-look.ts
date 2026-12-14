@@ -13,6 +13,9 @@
  * squashes: the tell is a steady warm tint and the `!`, and a defeat is the pop alone. Every timing
  * counts world ticks, so captures repeat. No Phaser here, so it runs under Node in tests.
  */
+import type { CourseEnemy } from '../../logic/hazards/enemies/encounters.ts';
+import { committed } from '../../logic/hazards/enemies/hunt.ts';
+import { EEL } from '../../logic/hazards/enemies/tuning.ts';
 import { type Enemy, TILE, type Vec } from '../../logic/types.ts';
 import { Frame, type FrameKey } from '../art/keys.ts';
 import type { EnemyArt } from '../worlds/object-skin.ts';
@@ -40,15 +43,15 @@ interface BodyLook {
 /** Everything drawn for one enemy this tick; a null part is hidden. */
 export interface EnemyLook {
   body: BodyLook | null;
-  /** The `!` over a shark winding up. */
+  /** The `!` over a targeting shark or at the end of an ambush sweep. */
   alert: Vec | null;
   /** An eel's hole in the reef wall, with eyes in it during the warning. */
   hole: (Vec & { eyes: boolean }) | null;
   /** An eel's body from the wall to the back of its head: centre, length in px and rotation. */
   eelBody: (Vec & { length: number; rotation: number }) | null;
-  /** Bubbles rising out of an eel's hole during its warning. */
+  /** An eel's warning bubbles or a shark's wake and charge line. */
   bubbles: Vec[];
-  /** The dizzy star over a staggered enemy. */
+  /** A star over a harmless, resting or staggered enemy. */
   dizzy: Vec | null;
 }
 
@@ -109,11 +112,12 @@ const STILL_BUBBLES_PX = [5, 12] as const;
  * the world skin's body texture per enemy kind.
  */
 export function enemyLook(
-  enemy: Enemy,
+  enemy: CourseEnemy,
   moments: EnemyMoments,
   tick: number,
   reducedMotion: boolean,
   bodies: EnemyArt['bodies'],
+  target?: Vec,
 ): EnemyLook {
   const look: EnemyLook = { body: null, alert: null, hole: null, eelBody: null, bubbles: [], dizzy: null };
   const texture = bodies[enemy.kind];
@@ -121,11 +125,13 @@ export function enemyLook(
     look.body = flattened(enemy, texture, moments.defeatedAt, tick, reducedMotion);
     return look;
   }
-  if (enemy.kind === 'shark') sharkLook(look, enemy, texture, tick, reducedMotion);
-  else if (enemy.kind === 'crab') crabLook(look, enemy, texture, tick, reducedMotion);
+  if (enemy.kind === 'shark') {
+    sharkLook(look, enemy, texture, tick, reducedMotion);
+    if (enemy.tactic && look.body) showHunt(look, look.body, enemy, target);
+  } else if (enemy.kind === 'crab') crabLook(look, enemy, texture, tick, reducedMotion);
   else eelLook(look, enemy, texture, reducedMotion);
   if (look.body) squash(look.body, moments.bonkedAt, tick, reducedMotion);
-  if (enemy.mode === 'stagger') look.dizzy = dizzyStar(enemy.at, tick, reducedMotion);
+  if (enemy.mode === 'stagger' || enemy.mode === 'recover') look.dizzy = dizzyStar(enemy.at, tick, reducedMotion);
   return look;
 }
 
@@ -186,6 +192,24 @@ function sharkLook(look: EnemyLook, enemy: Enemy, texture: string, tick: number,
   look.body = body;
 }
 
+/** While the jaws can still turn the alert stays up. At commitment the wake points down the fixed line. */
+function showHunt(look: EnemyLook, body: BodyLook, shark: CourseEnemy, target?: Vec): void {
+  const { x, y } = shark.at;
+  const locked = committed(shark);
+  if (shark.mode === 'charge') {
+    body.rotation = Math.atan2(shark.facing * shark.vel.y, Math.abs(shark.vel.x));
+    if (!locked) look.alert = { x: body.x, y: body.y - ALERT_RISE_PX };
+  } else if (shark.mode === 'windup' && target) {
+    body.rotation = Math.atan2(shark.facing * (target.y - y), Math.abs(target.x - x));
+  } else if (shark.mode !== 'patrol') return;
+  if (!locked && shark.tactic !== 'pursuit') return;
+  const sign = shark.facing * (locked ? 1 : -1);
+  look.bubbles = [TILE, TILE + BUBBLE_SPACING_PX].map((distance, i) => ({
+    x: Math.round(x + sign * distance * Math.cos(body.rotation)),
+    y: Math.round(y + sign * distance * Math.sin(body.rotation) + (locked ? 0 : i * 2 - 1)),
+  }));
+}
+
 function crabLook(look: EnemyLook, enemy: Enemy, texture: string, tick: number, reducedMotion: boolean): void {
   const walking = enemy.vel.x !== 0 && !reducedMotion;
   const frame = enemy.mode === 'stagger' ? Frame.enemyStagger : stroke(tick, CRAB_STROKE_TICKS, !walking);
@@ -198,7 +222,7 @@ function crabLook(look: EnemyLook, enemy: Enemy, texture: string, tick: number, 
  * The eel's hole always, in the wall behind its lunge direction `enemy.out`; eyes and bubbles while
  * it warns (`windup`); head and body while it is out.
  */
-function eelLook(look: EnemyLook, enemy: Enemy, texture: string, reducedMotion: boolean): void {
+function eelLook(look: EnemyLook, enemy: CourseEnemy, texture: string, reducedMotion: boolean): void {
   const { out } = enemy;
   const home = { x: (enemy.home.x + 0.5) * TILE, y: (enemy.home.y + 0.5) * TILE };
   const mouth = { x: home.x - (out.x * TILE) / 2, y: home.y - (out.y * TILE) / 2 };
@@ -208,6 +232,9 @@ function eelLook(look: EnemyLook, enemy: Enemy, texture: string, reducedMotion: 
     y: Math.round(mouth.y - out.y * HOLE_SINK_PX),
     eyes: warning,
   };
+  if (warning && enemy.tactic === 'ambush') {
+    look.alert = { x: home.x + out.x * TILE * EEL.lungeTiles, y: home.y + out.y * TILE * EEL.lungeTiles };
+  }
   if (warning) look.bubbles = warningBubbles(mouth, out, enemy.modeTicks, reducedMotion);
   if (enemy.mode !== 'lunge' && enemy.mode !== 'stagger') return;
 
@@ -300,5 +327,3 @@ function facingRotation(dir: Vec): number {
   if (dir.y < 0) return -Math.PI / 2;
   return 0;
 }
-
-/** One enemy's sprites, made once. */

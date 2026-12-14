@@ -1,6 +1,5 @@
 /**
- * Enemy tuning. Data only. Durations are ticks (1/60 s), speeds px/s, sizes px. A swimmer cruises at
- * about 70 px/s (swim force / drag), which the speeds here are measured against.
+ * Enemy tuning. Durations are ticks (1/60 s), speeds px/s, sizes px.
  */
 
 /** Shared by every kind. */
@@ -21,9 +20,12 @@ export const SHARK = {
   patrolSpeed: 24,
   /** The tell before a charge: 0.5 s, matching the engine's flash and `!`. */
   windupTicks: 30,
-  /** Twice cruise, so a racer that ignores the tell is caught, and one that moves off the line is not. */
+  /** Ordinary charge and hall interception speed. */
   chargeSpeed: 140,
   chargeTicks: 36,
+  /** A pursuit can only turn during the initial acceleration. */
+  pursuitTicks: 48,
+  accelerationTicks: 8,
   /** Harmless and knocked back after a bonk. */
   staggerTicks: 36,
   staggerSpeed: 100,
@@ -39,6 +41,8 @@ export const EEL = {
   /** One full cycle: hidden, then the warning, then the lunge out and back. */
   cycleTicks: 150,
   telegraphTicks: 36,
+  /** Extra time for Easy swimmers to turn away from an ambush. */
+  easyWarning: 48,
   /** Out and back, half each way. Only while lunging can it hit or be bonked. */
   lungeTicks: 24,
   /** How far its centre reaches out of the hole at the peak, in tiles. */
