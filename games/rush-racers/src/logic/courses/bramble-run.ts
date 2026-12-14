@@ -267,5 +267,5 @@ export const BRAMBLE_RUN: ShippedCourse = {
   tuning: { extra: { runSpeed: 123 } },
   parTicks: PAR_TICKS,
   sections: SECTIONS,
-  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES }, hard: { lagTiles: 1 } },
+  catchUp: { normal: { lagTiles: NORMAL_LAG_TILES }, hard: { lagTiles: 5 } },
 };

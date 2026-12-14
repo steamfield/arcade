@@ -22,7 +22,7 @@ function incoming(world: World, racer: Racer, lead: number): Counter | null {
     const distance = Math.sqrt(x * x + y * y);
     if (approach <= 0 || distance >= best) continue;
     const closing = approach / distance;
-    const range = (dodgeTicks(world) * SQUID.speed + lead * closing) * TICK_DT;
+    const range = (dodgeTicks(world) * Math.max(SQUID.speed, closing) + lead * closing) * TICK_DT;
     if (distance > range + closing * 18 * TICK_DT) continue;
     closest = squid;
     best = distance;

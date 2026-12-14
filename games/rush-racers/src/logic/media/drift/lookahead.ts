@@ -41,6 +41,11 @@ export function freeDistanceAlong(world: World, body: Box, dir: Vec, maxPx: numb
   const halfW = body.w / 2 - EDGE_INSET_PX;
   const halfH = body.h / 2 - EDGE_INSET_PX;
   const from = centreOf(body);
+  // A two-pixel step often covers exactly the previous four tiles. Check their horizons only once.
+  let lastLeft = -1,
+    lastRight = -1,
+    lastTop = -1,
+    lastBottom = -1;
   for (let travelled = SWEEP_STEP_PX; travelled <= maxPx; travelled += SWEEP_STEP_PX) {
     const x = from.x + dir.x * travelled;
     const y = from.y + dir.y * travelled;
@@ -48,6 +53,11 @@ export function freeDistanceAlong(world: World, body: Box, dir: Vec, maxPx: numb
     const right = Math.floor((x + halfW) / TILE);
     const top = Math.floor((y - halfH) / TILE);
     const bottom = Math.floor((y + halfH) / TILE);
+    if (left === lastLeft && right === lastRight && top === lastTop && bottom === lastBottom) continue;
+    lastLeft = left;
+    lastRight = right;
+    lastTop = top;
+    lastBottom = bottom;
     if (!(open(left, top) && open(right, top) && open(left, bottom) && open(right, bottom))) {
       return travelled - SWEEP_STEP_PX;
     }

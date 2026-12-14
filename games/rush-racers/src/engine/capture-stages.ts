@@ -75,6 +75,7 @@ type StageName = (typeof STAGES)[number];
  * the inventory.
  */
 const STAGED_ITEMS: Partial<Record<StageName, readonly PowerUpKind[]>> = {
+  enemies: ['jetFin'],
   'icons-a': ['homingSquid', 'riptide', 'undertow'],
   'icons-b': ['mimic', 'cannonball'],
   'icons-c': ['undertow'],

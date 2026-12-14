@@ -128,7 +128,7 @@ const LEVEL: LevelDef = {
  * COURSES.md "parTicks" says. All 1600 expert runs finished with the cave exit lit.
  * The previous 7920 ticks covered seeds 1-30 before The Maelstrom added 160 columns.
  */
-const PAR_TICKS = 9271;
+const PAR_TICKS = 8950;
 
 /**
  * Normal rivals are held back until they are 2 tiles behind the leading player and gain up to 15%
@@ -171,8 +171,8 @@ export const SUNLIT_SHALLOWS: ShippedCourse = {
     { x: 601, y: 8, kind: 'homingSquid' },
     { x: 789, y: 7, kind: 'glowLantern' },
   ],
-  tuning: { force: 289 },
+  tuning: { force: 284 },
   parTicks: PAR_TICKS,
   sections: SECTIONS,
-  catchUp: { normal: NORMAL_CATCH_UP, hard: { lagTiles: 5 } },
+  catchUp: { normal: NORMAL_CATCH_UP, hard: { lagTiles: 6 } },
 };

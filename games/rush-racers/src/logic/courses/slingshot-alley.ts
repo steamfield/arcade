@@ -365,5 +365,5 @@ export const SLINGSHOT_ALLEY: ShippedCourse = {
   sections: SECTIONS,
   // Dust slows this course enough to keep its par near 150 s after the stalls were fixed.
   tuning: { extra: { dustCruiseMul: 0.45 } },
-  catchUp: { hard: { lagTiles: 6 }, normal: { lagTiles: NORMAL_LAG_TILES }, easy: { min: EASY_CATCH_UP_MIN } },
+  catchUp: { hard: { lagTiles: 9 }, normal: { lagTiles: NORMAL_LAG_TILES }, easy: { min: EASY_CATCH_UP_MIN } },
 };

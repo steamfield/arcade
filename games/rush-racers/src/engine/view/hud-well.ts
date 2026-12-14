@@ -1,9 +1,9 @@
 /**
- * The HUD's dash and item well (UI.md "Race HUD"): the dash icon, dimmed while the dash recharges,
+ * The inventory shows shield coverage,
  * then one slot per inventory place (three, or four for Nib). A held item shows its icon with its
  * charges as one digit at the slot's lower right; the selected slot wears a 1 px gold frame; an
  * empty slot shows a dim socket dot, so the slot count reads. Slots never move: an item stays in
- * its slot until it is used up or knocked loose. Beside it sits the dash meter: a small panel of
+ * its slot until it is used up or knocked loose. Movement drills also show a small panel of
  * pips, one per dash charge, that is not a slot (no icon, no frame, no digit).
  */
 
@@ -17,6 +17,7 @@ import { Frame, Tex } from '../art/keys.ts';
 import { IconFrame, type IconFrameKey, UiTex } from '../art/ui/keys.ts';
 import { UiColour, UiRamp } from '../art/ui/palette.ts';
 import { createPanel } from '../art/ui/panel.ts';
+import { input } from '../input.ts';
 import { localOf } from '../local-racer.ts';
 import type { ObjectSkin } from '../worlds/object-skin.ts';
 import { itemAction } from './item-action.ts';
@@ -27,7 +28,7 @@ const ICON_SIZE = 9;
 /** The well's left edge, top and height; its width follows the slot count (see `wellLayout`). */
 export const WELL = { x: 66, y: 23, h: 17 } as const;
 const WELL_ICON_Y = 27;
-const DASH_X = 70;
+const SHIELD_X = 70;
 /**
  * Slots sit this far apart, left edge to left edge: a 9 px icon, its charge digit tucked against
  * its lower right (overlapping the icon's last column), and a gap clear of the digit's outline.
@@ -52,13 +53,13 @@ interface WellLayout {
 }
 
 /**
- * The well for `slots` item slots: the dash icon, then one slot per inventory place, each a pitch
+ * The well for `slots` item slots: the shield indicator, then one slot per inventory place, each a pitch
  * further right, and the panel just wide enough to frame the last. Three slots end at x 136;
  * Nib's four end at x 152, still under the progress strip and clear of every safe zone.
  */
 export function wellLayout(slots: number): WellLayout {
-  const slotX = Array.from({ length: slots }, (_, index) => DASH_X + WELL_PITCH * (index + 1));
-  const last = slotX.at(-1) ?? DASH_X;
+  const slotX = Array.from({ length: slots }, (_, index) => SHIELD_X + WELL_PITCH * (index + 1));
+  const last = slotX.at(-1) ?? SHIELD_X;
   return { width: last + WELL_END - WELL.x, slotX };
 }
 
@@ -87,7 +88,8 @@ export function createWell(
 ): { sync(world: World): void } {
   const layout = wellLayout(slots);
   createPanel(scene, WELL.x, WELL.y, layout.width, WELL.h, 'inset', { fixed: true, depth: Layer.hud });
-  const shield = addHudIcon(scene, DASH_X, WELL_ICON_Y, IconFrame.bubbleShield);
+  const shield = addHudIcon(scene, SHIELD_X, WELL_ICON_Y, IconFrame.bubbleShield);
+  const emptyShield = addHudIcon(scene, SHIELD_X, WELL_ICON_Y, IconFrame.bubbleShield).setAlpha(0.32);
   const cooldown = scene.add
     .graphics()
     .setScrollFactor(0)
@@ -99,6 +101,7 @@ export function createWell(
   return {
     sync(world) {
       const local = localOf(world);
+      emptyShield.setVisible(!holds(local, 'bubbleShield'));
       shield
         .setVisible(holds(local, 'bubbleShield'))
         .setTexture(itemIcons.bubbleShield.texture, itemIcons.bubbleShield.frame);
@@ -234,7 +237,7 @@ export function createActionLabel(scene: Phaser.Scene, slots: number) {
   return {
     right: x + width,
     sync(world: World) {
-      verb.setText(itemAction(world, localOf(world)) || 'EMPTY');
+      verb.setText(itemAction(world, localOf(world), input.vector('move')) || 'EMPTY');
     },
   };
 }

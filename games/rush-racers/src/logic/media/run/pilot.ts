@@ -42,10 +42,10 @@ const HOP_CLOSING_SPEED = 15;
 const HOP_REACH_PX = 10;
 /**
  * Chance per tick, per unit of profile wobble, that a runner on flat ground lets go of the stick:
- * loose steering on land, where a direction is all the stick sets. The novice's 0.5 lets go on 30 %
+ * loose steering on land, where a direction is all the stick sets. The novice's 0.5 lets go on 37.5 %
  * of those ticks; the expert's 0.04 on about 2 %.
  */
-const HESITATE_PER_WOBBLE = 0.78;
+const HESITATE_PER_WOBBLE = 0.75;
 /**
  * The most often a runner lets go of the stick, per tick. Past about 44 % ground friction (900)
  * outweighs running acceleration (700) and a runner could never get back up to pace, so the

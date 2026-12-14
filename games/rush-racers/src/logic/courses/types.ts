@@ -55,8 +55,9 @@ export interface Course<World extends string = string> {
    * each one. Engine-facing data: logic never reads it and it is not part of any hash. Leave out for none.
    */
   sections?: readonly CourseSection[];
-  /** Visible, one-charge pickups. Unlike a mystery box, each is available once per racer. */
+  /** Speed in px/s for chasers on courses with high cruise speeds. */
   pursuitSpeed?: number;
+  /** Visible, one-charge pickups. Unlike a mystery box, each is available once per racer. */
   supplies?: readonly { x: number; y: number; kind: PowerUpKind }[];
 }
 
