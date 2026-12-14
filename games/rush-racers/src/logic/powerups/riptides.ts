@@ -6,29 +6,26 @@
  * the one who laid it drafts it.
  */
 import { mayAttack } from '../difficulty-level.ts';
-import { isSolid } from '../level/query.ts';
+import { blocksBody, tileOf } from '../level/query.ts';
+import { moveRulesFor } from '../race/move.ts';
 import { centreOf } from '../racers.ts';
 import { type Body, type Racer, type RacerId, type Riptide, TILE, type Vec, type World } from '../types.ts';
 import { selectedItem } from './inventory.ts';
 import { RIPTIDE } from './tuning.ts';
 
 /**
- * Lays a lane from `racer`'s centre along `aim` (snapped to its dominant axis, horizontal on a tie),
- * `RIPTIDE.widthTiles` wide and up to `RIPTIDE.lengthTiles` long, cut short at the first solid tile on
- * its centre line, lasting RIPTIDE.ttlTicks. Emits `riptide.spawned`. Does nothing, emitting
- * nothing, when a solid tile is right at the racer's centre.
- *
- * @param aim Unit direction.
+ * The lane a press would lay, snapped to its stronger axis, or null without a full tile of room.
+ * @throws {Error} When the world's medium is unknown.
  */
-export function layRiptide(world: World, racer: Racer, aim: Vec): void {
+export function riptideLane(world: World, racer: Racer, aim: Vec): Riptide | null {
   const dir: Vec =
-    Math.abs(aim.x) >= Math.abs(aim.y) ? { x: Math.sign(aim.x) || 1, y: 0 } : { x: 0, y: Math.sign(aim.y) };
+    Math.abs(aim.x) >= Math.abs(aim.y) ? { x: Math.sign(aim.x) || racer.facing, y: 0 } : { x: 0, y: Math.sign(aim.y) };
   const origin = centreOf(racer);
-  const length = clearLength(world, origin, dir, RIPTIDE.lengthTiles * TILE);
-  if (length <= 0) return;
+  const length = clearLength(world, origin, dir);
+  if (length < TILE) return null;
   const width = RIPTIDE.widthTiles * TILE;
   const along = dir.x !== 0;
-  world.riptides.push({
+  return {
     x: along ? (dir.x > 0 ? origin.x : origin.x - length) : origin.x - width / 2,
     y: along ? origin.y - width / 2 : dir.y > 0 ? origin.y : origin.y - length,
     w: along ? length : width,
@@ -36,20 +33,35 @@ export function layRiptide(world: World, racer: Racer, aim: Vec): void {
     dir,
     ttl: RIPTIDE.ttlTicks,
     owner: racer.id,
-  });
+  };
+}
+
+/**
+ * Lays the previewed lane and emits its spawn only when there's room for it.
+ * @throws {Error} When the world's medium is unknown.
+ */
+export function layRiptide(world: World, racer: Racer, aim: Vec): void {
+  const lane = riptideLane(world, racer, aim);
+  if (!lane) return;
+  world.riptides.push(lane);
   world.events.emit({ type: 'riptide.spawned', owner: racer.id });
 }
 
-/** Pixels from `origin` along the unit axis `dir` before the first solid tile, at most `max`. */
-function clearLength(world: World, origin: Vec, dir: Vec, max: number): number {
-  const { level, broken } = world;
-  const step = TILE / 2;
-  for (let travelled = 0; travelled <= max; travelled += step) {
-    const x = origin.x + dir.x * travelled;
-    const y = origin.y + dir.y * travelled;
-    if (isSolid(level, broken, Math.floor(x / TILE), Math.floor(y / TILE))) return Math.max(0, travelled - step);
+/** Walks the centre line to the near face of the first wall, including solid crates. */
+function clearLength(world: World, origin: Vec, dir: Vec): number {
+  const tile = tileOf(origin);
+  const rules = moveRulesFor(world);
+  const axis = dir.x === 0 ? 'y' : 'x';
+  const sign = dir[axis];
+  const limit = RIPTIDE.lengthTiles * TILE;
+  for (let i = 0; i <= RIPTIDE.lengthTiles; i++) {
+    if (blocksBody(world.level, world.broken, rules, tile.x, tile.y)) {
+      const face = (tile[axis] + (sign < 0 ? 1 : 0)) * TILE;
+      return (face - origin[axis]) * sign;
+    }
+    tile[axis] += sign;
   }
-  return max;
+  return limit;
 }
 
 /** The riptides slot of `stepWorld`: takes a tick off every lane and removes those that ran out. */

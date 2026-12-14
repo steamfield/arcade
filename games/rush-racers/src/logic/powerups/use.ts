@@ -4,7 +4,7 @@
  *
  * Per-kind effects of `fireItem` (tuning in `powerups/tuning.ts`). "Aim" is the unit input, or
  * facing when there is none.
- * - jetFin: a boost. `status.dashing = DASH.ticks` at DASH.speed along the aim, held by `driveDash`.
+ * - jetFin: a burst along the stick or facing, with a single impulse in space (`fireJets`).
  * - cannonball: a dash of CANNONBALL.ticks at CANNONBALL.speed, inflated and immune to hits for its
  *   whole length (`status.cannonball`, see `isInvulnerable`), so it breaks coral and hits the racers
  *   it touches and no hit ends it.
@@ -24,31 +24,48 @@
  */
 import { flashAround } from '../hazards/contacts.ts';
 import { launchSquid } from '../hazards/squids.ts';
-import { bodyTiles, isAirAt } from '../level/query.ts';
-import { mediumOf } from '../media/index.ts';
+import { bodyTiles } from '../level/query.ts';
 import { length } from '../num.ts';
 import { breakCoral } from '../race/coral.ts';
 import { centreOf, hitbox } from '../racers.ts';
 import type { Intent, PowerUpKind, Racer, Vec, World } from '../types.ts';
+import { fireCannonballDash, fireJets } from './bursts.ts';
 import { shotRules, shotStyleOf } from './cannonball/index.ts';
+import { meteorTarget } from './cannonball/meteor.ts';
 import { spawnDecoy } from './decoys.ts';
 import { cycleSelection, itemAt, selectedSlot, selectSlot, spendCharge } from './inventory.ts';
-import { layRiptide } from './riptides.ts';
-import { BUBBLE, CANNONBALL, DASH, INFLATE, INK, USE_COOLDOWN_TICKS } from './tuning.ts';
+import { layRiptide, riptideLane } from './riptides.ts';
+import { BUBBLE, INFLATE, INK, USE_COOLDOWN_TICKS } from './tuning.ts';
 import { twistRules, twistStyleOf } from './twists/index.ts';
-import { fireUndertow } from './undertow.ts';
+import { fireUndertow, undertowTargets } from './undertow.ts';
+
+/** Applies the active burst during the race movement step. */
+export { driveDash } from './bursts.ts';
 
 /**
- * True when `fireItem` would fire `slot` now: the slot holds an item, the racer is in play (not
- * `status.fallen`, which also covers the tick a black hole swallows it, after its intent was read),
- * the use cooldown is 0, and it isn't a dash (Jet Fins, or a Cannonball in a world with no shot
- * style) while a dash is running. A shot-style Cannonball never dashes, so it fires mid-dash.
+ * Whether this press can fire before changing selection or spending a charge.
+ * A lane needs room and a pull or Meteor needs a target. Blind shots are legal.
+ * With no stick supplied, the lane follows facing.
+ * @throws {Error} When an item requires an unknown course, medium or world.
  */
-export function canFire(world: World, racer: Racer, slot: number): boolean {
+export function canFire(world: World, racer: Racer, slot: number, move: Vec = { x: racer.facing, y: 0 }): boolean {
   const item = itemAt(racer, slot);
   if (!item || racer.status.fallen > 0 || racer.useCooldown > 0) return false;
-  const startsDash = item.kind === 'jetFin' || (item.kind === 'cannonball' && shotStyleOf(world) === null);
-  return !(startsDash && racer.status.dashing > 0);
+  switch (item.kind) {
+    case 'jetFin':
+      return racer.status.dashing === 0;
+    case 'cannonball': {
+      const style = shotStyleOf(world);
+      if (style === null) return racer.status.dashing === 0;
+      return style !== 'meteor' || meteorTarget(world, racer) !== null;
+    }
+    case 'riptide':
+      return riptideLane(world, racer, move) !== null;
+    case 'undertow':
+      return twistStyleOf(world, item.kind) !== null || undertowTargets(world, racer).length > 0;
+    default:
+      return true;
+  }
 }
 
 /**
@@ -76,7 +93,7 @@ export function useItems(world: World, racers: readonly Racer[], intents: readon
  */
 export function fireItem(world: World, racer: Racer, slot: number, move: Vec): boolean {
   const item = itemAt(racer, slot);
-  if (!item || !canFire(world, racer, slot)) return false;
+  if (!item || !canFire(world, racer, slot, move)) return false;
   selectSlot(world, racer, slot);
   racer.useCooldown = USE_COOLDOWN_TICKS;
   world.events.emit({ type: 'item.used', id: racer.id, kind: item.kind, slot, chargesLeft: item.charges - 1 });
@@ -94,7 +111,7 @@ function applyEffect(world: World, racer: Racer, kind: PowerUpKind, aim: Vec): v
   }
   switch (kind) {
     case 'jetFin':
-      startDash(world, racer, aim, DASH);
+      fireJets(world, racer, aim);
       return;
     case 'cannonball':
       fireCannonball(world, racer, aim);
@@ -126,23 +143,6 @@ function applyEffect(world: World, racer: Racer, kind: PowerUpKind, aim: Vec): v
   }
 }
 
-/**
- * Holds a dashing racer's velocity at `dashSpeed` along `dashDir`, overriding swimming and drag, on
- * both axes or, where the medium says so (`effects.dashAxes`), horizontally only so its gravity
- * keeps working. A racer whose centre is in the air above a surface dashes horizontally only too, so
- * the air's gravity brings it back down. Called in `stepWorld` after swimming and before the body
- * moves. Leaves velocity alone when not dashing (the dash ran out or a hit ended it).
- *
- * @throws {Error} When the world names a medium that is neither shipped nor registered.
- */
-export function driveDash(world: World, racer: Racer): void {
-  if (racer.status.dashing === 0) return;
-  racer.body.vx = racer.dashDir.x * racer.dashSpeed;
-  const centre = centreOf(racer);
-  const holdsBothAxes = mediumOf(world).effects.dashAxes === 'both' && !isAirAt(world.level, centre.x, centre.y);
-  if (holdsBothAxes) racer.body.vy = racer.dashDir.y * racer.dashSpeed;
-}
-
 /** The per-tick side of items, run right after `useItems`: inflated racers break the coral their hitbox touches. */
 export function sustainItems(world: World, racers: readonly Racer[]): void {
   for (const racer of racers) {
@@ -156,22 +156,13 @@ function aimOf(racer: Racer, move: Vec): Vec {
   return size === 0 ? { x: racer.facing, y: 0 } : { x: move.x / size, y: move.y / size };
 }
 
-function startDash(world: World, racer: Racer, aim: Vec, dash: { ticks: number; speed: number }): void {
-  racer.status.dashing = dash.ticks;
-  racer.dashDir = { ...aim };
-  racer.dashSpeed = dash.speed;
-  driveDash(world, racer);
-}
-
 function fireCannonball(world: World, racer: Racer, aim: Vec): void {
   const style = shotStyleOf(world);
   if (style) {
     shotRules(style).fire(world, racer, aim);
     return;
   }
-  startDash(world, racer, aim, CANNONBALL);
-  racer.status.inflated = Math.max(racer.status.inflated, CANNONBALL.ticks);
-  racer.status.cannonball = CANNONBALL.ticks;
+  fireCannonballDash(world, racer, aim);
 }
 
 function fireBubble(world: World, racer: Racer, aim: Vec): void {

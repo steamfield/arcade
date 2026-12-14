@@ -13,11 +13,10 @@ export const STACK_MAX = 3;
 export const USE_COOLDOWN_TICKS = 20;
 
 /**
- * Jet Fins boost: velocity held at `speed` along the input (or facing) for `ticks` ticks, counting
- * the firing tick, ignoring drag. The firing tick sets velocity after the body has moved, so the
- * dash moves the body on `ticks - 1` ticks.
+ * Jet Fins hold `speed` underwater and the medium's top speed on foot and in flight.
+ * In space `impulse` applies once. The firing tick counts but the first move is next tick.
  */
-export const DASH = { ticks: 24, speed: 200 } as const;
+export const DASH = { ticks: 24, speed: 200, impulse: 90 } as const;
 
 /**
  * Cannonball: a dash like Jet Fins' but longer and faster, inflated and invulnerable for its whole
@@ -110,8 +109,6 @@ export const MIMIC = { ttlTicks: 300, lockRangeMul: 0.5, speed: 80, size: 12 } a
 
 /** Passive effects of the selected item and of statuses on swimming and bumping. */
 export const PASSIVE = {
-  jetForceMul: 1.15,
-  jetKickCooldownTicks: 22,
   /** Pearl boost. */
   boostForceMul: 1.2,
   /** Inside another racer's ink. */

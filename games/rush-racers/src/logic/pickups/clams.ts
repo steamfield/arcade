@@ -7,7 +7,7 @@
  * racer doesn't hold, so one draw maps to one kind.
  */
 import type { Rng } from '@arcade/core';
-import { clamBias } from '../difficulty-level.ts';
+import { clamBias, tuningOf } from '../difficulty-level.ts';
 import { overlapsTile, tileIndex } from '../level/query.ts';
 import { mediumOf } from '../media/index.ts';
 import { chargesFor } from '../powerups/charges.ts';
@@ -97,8 +97,10 @@ function openClamFor(world: World, clam: Clam, index: number, opener: Racer, shu
 
 /** One clam roll for `racer` from the pickups stream, leaving out the kinds it holds. */
 function rollFor(world: World, racer: Racer): PowerUpKind {
-  const held = heldItems(racer).map((item) => item.kind);
-  return rollClam(world.rngs.pickups, racer.place, held, clamBias(world, racer));
+  const excluded = heldItems(racer).map((item) => item.kind);
+  // A protected human never attracts a rival's lock, so a copy has nothing to divert.
+  if (isHuman(world, racer.id) && !tuningOf(world).rivalsAttackPlayer) excluded.push('mimic');
+  return rollClam(world.rngs.pickups, racer.place, excluded, clamBias(world, racer));
 }
 
 /**

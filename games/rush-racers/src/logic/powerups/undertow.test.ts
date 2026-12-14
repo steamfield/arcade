@@ -1,3 +1,4 @@
+/** Who gets pulled and how a pull changes a race. */
 import { TICK_DT } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import { updateProgress } from '../race/standings.ts';
@@ -63,15 +64,26 @@ describe('firing an Undertow', () => {
     ]);
   });
 
-  it('is used up with nobody to pull, when the user leads', () => {
+  it('keeps a pull with nobody ahead and lets the next slot fire immediately', () => {
     const { world, log } = pool({ player: 20, tess: 10, squib: 8, bo: 6 });
     const player = racerOf(world, 'player');
-    giveItems(player, ['undertow']);
+    giveItems(player, ['undertow', 'homingSquid']);
 
-    fireItem(world, player, 0, RIGHT);
+    step(world, log, 1, hold(RIGHT, { use: true }));
+    expect(eventsIn(log, 'undertow.fired', 'item.used', 'powerup.lost')).toEqual([]);
+    expect([player.items, player.selected, player.useCooldown]).toEqual([
+      [{ kind: 'undertow', charges: 1 }, { kind: 'homingSquid', charges: 1 }, null],
+      0,
+      0,
+    ]);
 
-    expect(eventsIn(log, 'undertow.fired')).toEqual([{ type: 'undertow.fired', id: 'player', pulled: [] }]);
-    expect(player.items).toEqual([null, null, null]);
+    step(world, log, 1, hold(RIGHT, { cycle: 1, use: true }));
+    expect(eventsIn(log, 'item.used')).toEqual([
+      { type: 'item.used', id: 'player', slot: 1, kind: 'homingSquid', chargesLeft: 0 },
+    ]);
+    expect(world.squids).toMatchObject([{ owner: 'player', target: null, vy: 0 }]);
+    expect(world.squids[0]?.vx).toBeGreaterThan(0);
+    expect(player.items).toEqual([{ kind: 'undertow', charges: 1 }, null, null]);
   });
 
   it('leaves racers who have finished alone', () => {

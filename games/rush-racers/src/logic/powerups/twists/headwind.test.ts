@@ -68,9 +68,11 @@ function headwindRace(difficulty: Difficulty = 'hard', ascii = SKY) {
 const twistEvents = (log: EventLog<GameEvent>) => eventsIn(log, 'twist.launched', 'twist.landed', 'twist.ended');
 
 describe('how a Headwind front sweeps', () => {
-  it('replaces the Undertow, sweeping toward +x at its speed from just ahead of its owner', () => {
+  it('replaces the Undertow with a forward shot even when nobody is ahead', () => {
     const { world, log, at, run, fire } = headwindRace();
     at('player', 9);
+    run(1);
+    expect(racerOf(world, 'player').place).toBe(1);
     fire();
     const ownerX = centreOf(racerOf(world, 'player')).x;
     const halfWidth = (HEADWIND_TUNING.widthTiles * TILE) / 2;

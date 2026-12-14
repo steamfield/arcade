@@ -1,6 +1,8 @@
+/** Lane placement and currents felt by passing racers. */
 import { describe, expect, it } from 'vitest';
+import { laneWorld } from '../media/test-kit.ts';
 import { centreOf } from '../racers.ts';
-import { eventsIn, giveItems, IDLE, placeOnTile, raceOn, racerOf, step, tileCentre } from '../test-world.ts';
+import { eventsIn, giveItems, hold, IDLE, placeOnTile, raceOn, racerOf, step, tileCentre } from '../test-world.ts';
 import { advanceRiptides, feltCurrent, riptideCurrentAt } from './riptides.ts';
 import { fireItem } from './use.ts';
 
@@ -77,14 +79,71 @@ describe('laying a lane', () => {
     expect((lane?.x ?? 0) + (lane?.w ?? 0)).toBeGreaterThan(9 * 16 - 8 - 1);
   });
 
-  it('lays nothing with a wall right in front', () => {
+  it('keeps all three unavailable items until the lane points away from the wall', () => {
     const { world, log, player } = holdingRiptide();
     placeOnTile(player, 8, 2);
-
-    fireItem(world, player, 0, RIGHT);
+    giveItems(player, ['undertow', 'riptide', 'jetFin']);
+    for (const other of world.racers) {
+      if (other !== player) other.status.stunned = 100;
+    }
+    step(world, log, 1, hold(RIGHT, { useSlot: 2 }));
+    // Cooldown is over, but the swimmer still has four ticks of boost against the wall.
+    step(world, log, 19, hold(RIGHT));
+    for (const useSlot of [0, 1, 2]) step(world, log, 1, hold(RIGHT, { useSlot }));
 
     expect(world.riptides).toEqual([]);
-    expect(eventsIn(log, 'riptide.spawned')).toEqual([]);
+    const launch = [
+      { type: 'item.selected', id: 'player', slot: 2, kind: 'jetFin' },
+      { type: 'item.used', id: 'player', slot: 2, kind: 'jetFin', chargesLeft: 2 },
+    ];
+    expect(eventsIn(log, 'item.selected', 'item.used', 'riptide.spawned', 'undertow.fired')).toEqual(launch);
+    expect([player.selected, player.useCooldown, player.items]).toEqual([
+      2,
+      0,
+      [
+        { kind: 'undertow', charges: 1 },
+        { kind: 'riptide', charges: 2 },
+        { kind: 'jetFin', charges: 2 },
+      ],
+    ]);
+
+    step(world, log, 1, hold({ x: -1, y: 0 }, { useSlot: 1 }));
+    expect(eventsIn(log, 'item.selected', 'item.used', 'riptide.spawned')).toEqual([
+      ...launch,
+      { type: 'item.selected', id: 'player', slot: 1, kind: 'riptide' },
+      { type: 'item.used', id: 'player', slot: 1, kind: 'riptide', chargesLeft: 1 },
+      { type: 'riptide.spawned', owner: 'player' },
+    ]);
+    expect(world.riptides[0]?.dir).toEqual({ x: -1, y: 0 });
+  });
+
+  it('rejects even a partial tile of space on the left, but accepts one whole tile', () => {
+    const { world, log, player } = holdingRiptide();
+    placeOnTile(player, 10, 2);
+    const left = { x: -1, y: 0 };
+    expect(fireItem(world, player, 0, left)).toBe(false);
+    expect(eventsIn(log)).toEqual([]);
+    player.body.x += 8;
+    expect(fireItem(world, player, 0, left)).toBe(true);
+    expect(world.riptides).toEqual([{ x: 160, y: 24, w: 16, h: 32, dir: left, owner: 'player', ttl: 180 }]);
+  });
+
+  it('keeps a Tailwind when a solid crate fills the first tile', () => {
+    const { world, log, player } = laneWorld('run', [
+      '............F',
+      '............F',
+      '............F',
+      '.1?.........F',
+      '#############',
+    ]);
+    giveItems(player, ['riptide']);
+    step(world, log, 1, hold(RIGHT, { use: true }));
+    expect([world.riptides, player.items, player.useCooldown]).toEqual([
+      [],
+      [{ kind: 'riptide', charges: 2 }, null, null],
+      0,
+    ]);
+    expect(eventsIn(log, 'item.used', 'riptide.spawned')).toEqual([]);
   });
 
   it('fades after 180 ticks', () => {

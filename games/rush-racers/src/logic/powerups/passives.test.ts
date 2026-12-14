@@ -1,3 +1,4 @@
+/** Selected items and temporary statuses in a race. */
 import { describe, expect, it } from 'vitest';
 import { racerSeesInDark } from '../abilities.ts';
 import { lockRangePx } from '../hazards/squid-target.ts';
@@ -8,7 +9,7 @@ import { activeRacers } from '../racers.ts';
 import { eventsIn, giveItems, placeAt, placeOnTile, raceOn, racerOf, step, tileCentre } from '../test-world.ts';
 import { type PowerUpKind, TILE, type World } from '../types.ts';
 import { bumpMass } from './passives.ts';
-import { MIMIC, SQUID } from './tuning.ts';
+import { SQUID } from './tuning.ts';
 
 const BOX = `
   ############
@@ -35,11 +36,11 @@ function playerIn(ascii = BOX) {
 }
 
 describe('Jet Fins', () => {
-  it('swims with 15% more force and kicks again after 22 ticks', () => {
+  it('keeps ordinary swim force and kick cooldown while selected', () => {
     const { world, player } = playerIn();
     giveItems(player, ['jetFin']);
 
-    expect(modifiersFor(world, player)).toEqual({ ...SWIM_TUNING.base, forceMul: 1.15, kickCooldownTicks: 22 });
+    expect(modifiersFor(world, player)).toEqual(SWIM_TUNING.base);
   });
 });
 
@@ -59,14 +60,14 @@ describe('passives come from the selected item only', () => {
     expect(eventsIn(log)).toEqual([]);
   });
 
-  it('applies once that item is selected', () => {
-    const { world, player } = playerIn();
+  it('shortens lock range only after switching from Jet Fins to Mimic', () => {
+    const { player } = playerIn();
     giveItems(player, ['inkSac', 'jetFin', 'mimic'], 1);
-    const jet = modifiersFor(world, player).forceMul;
+    const before = lockRangePx(player);
     giveItems(player, ['inkSac', 'jetFin', 'mimic'], 2);
 
-    expect(jet).toBeCloseTo(1.15, 9);
-    expect(lockRangePx(player)).toBe(SQUID.lockTiles * TILE * MIMIC.lockRangeMul);
+    expect(before).toBe(SQUID.lockTiles * TILE);
+    expect(lockRangePx(player)).toBe(before / 2);
   });
 });
 
@@ -76,9 +77,9 @@ describe('Being latched by a squid', () => {
     player.status.latched = 100;
     giveItems(player, ['jetFin']);
 
-    expect(modifiersFor(world, player).forceMul).toBeCloseTo(1.15 * SQUID.latchedForceMul, 9);
+    expect(modifiersFor(world, player).forceMul).toBeCloseTo(SQUID.latchedForceMul, 9);
     player.status.latched = 0;
-    expect(modifiersFor(world, player).forceMul).toBeCloseTo(1.15, 9);
+    expect(modifiersFor(world, player).forceMul).toBeCloseTo(1, 9);
   });
 });
 
@@ -150,7 +151,7 @@ describe('Bubble Shield', () => {
 });
 
 describe('statuses', () => {
-  it('scale swim force: boost by 1.2, ink by 0.5, inflation by 0.8, together with Jet Fins', () => {
+  it('scale swim force: boost by 1.2, ink by 0.5, inflation by 0.8, even with Jet Fins', () => {
     const { world, player } = playerIn();
     const forceWith = (status: Partial<typeof player.status>, kinds: PowerUpKind[] = []) => {
       giveItems(player, kinds);
@@ -161,6 +162,6 @@ describe('statuses', () => {
     expect(forceWith({ boost: 5 })).toBeCloseTo(1.2, 9);
     expect(forceWith({ slowed: 5 })).toBeCloseTo(0.5, 9);
     expect(forceWith({ inflated: 5 })).toBeCloseTo(0.8, 9);
-    expect(forceWith({ boost: 5 }, ['jetFin'])).toBeCloseTo(1.15 * 1.2, 9);
+    expect(forceWith({ boost: 5 }, ['jetFin'])).toBeCloseTo(1.2, 9);
   });
 });
