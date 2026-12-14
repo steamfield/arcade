@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { measureText, TEXT_FACE } from '../art/ui/typeface.ts';
 import { RACE_TRACKS, songs } from '../audio/songs/index.ts';
 import {
   createJukebox,
@@ -7,9 +8,11 @@ import {
   type Jukebox,
   type JukeboxOutcome,
   type JukeboxPress,
+  jukeboxLines,
   pressJukebox,
   selectedTrack,
   soundtrackTracks,
+  trackDetail,
 } from './jukebox.ts';
 
 /** A sound test over the real soundtrack, past its arming ticks. */
@@ -151,4 +154,19 @@ describe('stepping through sections', () => {
 
     expect(pressAll(jukebox, ['left', 'right'])).toEqual([{ kind: 'stay' }, { kind: 'stay' }]);
   });
+});
+
+it('uses world names and fits the key, tempo, meter and length inside the jukebox readout', () => {
+  const tracks = soundtrackTracks();
+  expect(jukeboxLines(tracks).flatMap((line) => (line.kind === 'heading' ? [line.text] : []))).toEqual([
+    'REEF',
+    'THORNWOOD',
+    'CLOUDREACH',
+    'FARSIDE',
+    'MENU AND RESULTS',
+  ]);
+  for (const { song } of tracks) {
+    const detail = trackDetail(song);
+    expect(measureText(TEXT_FACE, detail).width, detail).toBeLessThanOrEqual(208);
+  }
 });

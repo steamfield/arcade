@@ -30,6 +30,8 @@ export interface MusicCueOptions {
 
 /** The music state machine. */
 export interface MusicCues {
+  /** Key source for pickup notes, including when the context is still suspended. */
+  readonly raceTrack: SongName | null;
   /** Updates the music the screen wants from `event`: scene changes, the race starting and finishing. */
   onEvent(event: RuntimeEvent): void;
   /** Starts or stops the wanted music, then announces what the sequencer reached and moves a jingle on to the results loop. */
@@ -131,6 +133,7 @@ export function createMusicCues(options: MusicCueOptions): MusicCues {
     fromBeat = 0;
     restart = false;
     if (scene === 'title') wanted = 'title';
+    else if (scene === 'jukebox') wanted = null;
     else if (scene === 'race') {
       wanted = null;
       raceTrack = null;
@@ -141,6 +144,9 @@ export function createMusicCues(options: MusicCueOptions): MusicCues {
   };
 
   return {
+    get raceTrack() {
+      return raceTrack;
+    },
     onEvent(event) {
       switch (event.type) {
         case 'scene.started':

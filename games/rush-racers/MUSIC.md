@@ -4,24 +4,34 @@ How the race music is written, what every race track must meet, and the research
 
 ## The soundtrack
 
-Each course names a set (`Course.song`), and each set has three race tracks (`RACE_TRACKS` in `songs/index.ts`). A course plays the next track of its set each race. Track 1 of a set carries the world's hook; tracks 2 and 3 are their own tunes in the same world.
+Each course names a set (`Course.song`), and each set has five race tracks (`RACE_TRACKS` in `songs/index.ts`). A course plays the next track of its set each race. Track 1 of a set carries the world's hook; tracks 2 through 5 are their own tunes in the same world.
 
 | Set | Track | Title | Key | Meter, tempo | Character |
 | --- | --- | --- | --- | --- | --- |
 | `race` (Reef) | `race` | Reef Rush | G major | 4/4, 144 | bright swimming bounce; the game's main hook, quoted by the title, win, lose and results music |
 | | `reef-2` | Tidepool Hop | C major with lydian touches | 6/8, 132 | lilting and playful, round 50% lead, rolling arpeggios, light drums |
-| | `reef-3` | Riptide | E minor | 4/4, 160 | the fast one: octave bass, bVI-bVII-i, a major-key release in the B section |
+| | `reef-3` | Riptide | E minor | 4/4, 160 | octave bass, bVI-bVII-i, a major-key release in the B section |
+| | `reef-4` | Marlin Shuffle | A mixolydian | 4/4, 132 | offbeat whistle, short answers and a bass that pushes into the next bar |
+| | `reef-5` | Undertow Run | D minor | 4/4, 176 | a gallop in octaves breaks into a half-time glide |
 | `thornwood` | `thornwood` | Hollow Chase | D dorian | 6/8, 156 | a jig through the trees |
 | | `thornwood-2` | Bramble Stomp | G mixolydian | 4/4, 138 | heavy-footed, tom-led kit, I-bVII, call and response between the pulses |
 | | `thornwood-3` | Moth Lantern Reel | A dorian | 4/4, 172 | a quick reel, running eighths and sixteenths, drone fifths in the bass |
+| | `thornwood-4` | Millstream Skip | F mixolydian | 12/8, 180 | two whistles trade a skipping tune over a walking bass |
+| | `thornwood-5` | Foxfire Run | E minor | 4/4, 150 | two taps and a leap of a sixth against a 3+3+2 rhythm |
 | `cloudreach` | `cloudreach` | Updraft | F lydian | 4/4, 132 | a lifting chase over a steady pulse |
 | | `cloudreach-2` | Thermal | Bb major | 4/4, 152 | soaring long notes over fast arpeggios, bVI-bVII-I lifts |
 | | `cloudreach-3` | Stormfront | D minor | 4/4, 164 | the thunderhead: urgent, a harmonic-minor dominant, crashes, a calm eye in the middle |
+| | `cloudreach-4` | Kite Strings | A major | 6/8, 150 | a dip and a soaring answer a step higher |
+| | `cloudreach-5` | Barrel Roll | E mixolydian | 4/4, 180 | the lead rests on beat three for an octave jump in the bass |
 | `farside` | `farside` | Far Light | E lydian | 4/4, 88 | a slow float |
 | | `farside-2` | Slingshot | B dorian | 4/4, 118 | a steady pulsing bass, thin 12.5% lead, long echo tails, slides |
 | | `farside-3` | Event Horizon | F# minor | 4/4, 126 | uneasy: pedal bass, suspended fourths, whole-tone touches, tension that never quite resolves |
+| | `farside-4` | Photon Dash | C minor | 4/4, 180 | two pings, a dive and a syncopated climb |
+| | `farside-5` | Satellite Swing | D major | 12/8, 150 | a climbing shuffle with a borrowed minor fourth chord on the way home |
 
-The key, meter, tempo and character of tracks 2 and 3 are a starting point. A composer may change them when the tune asks for it, as long as the set rules below hold and the file's header comment says what the track is.
+The title theme *Starting Line* introduces the B A B D whistle from *Reef Rush* at 124 BPM. Confirming a menu choice plays those four notes in miniature. After *First Place* or *Another Go*, the results screen answers with *Victory Float*, a 12/8 swing version of the same tune.
+
+Short pulse notes leave a sliver of silence before the next attack. Slides, vibrato, arpeggios and triangle bass keep their full lengths. Pearl and ring chains climb through five pitches from the current song’s scale. Pearls can reach the octave on a sixth pickup. A gap over 36 ticks restarts the pearl line, and the end of a ring boost resets the ring line.
 
 ## Rules for a race track
 
@@ -52,8 +62,8 @@ Sound
 - Levels: lead the loudest pulse (about 0.5), harmony about two thirds of it, an echo half or less, triangle 0.6 to 0.7, drums 0.3. The summed peak stays at or under 2.0.
 
 A set
-- The three tracks of a set have three different tonics, and each pair differs in meter or by at least 8 BPM.
-- Tracks 2 and 3 never state track 1's hook exactly. They carry the world's motif instead: three to five notes of track 1's hook (its interval shape and rhythm) placed somewhere new, such as the bass, the counter-line or the turnaround. Say where in the header comment.
+- The five tracks of a set have five different tonics, and each pair differs in meter or by at least 8 BPM.
+- Tracks 2 through 5 never state track 1's hook exactly. They carry the world's motif instead: three to five notes of track 1's hook (its interval shape and rhythm) placed somewhere new, such as the bass, the counter-line or the turnaround. Say where in the header comment.
 - Every track is original. Genre idioms are fine; no melody, bass line or arrangement from an existing game.
 
 ## Working on a track
@@ -66,7 +76,7 @@ To read a track's report, run the conformance test for it; a failing rule prints
 
     pnpm arcade test rush-racers src/engine/audio/songs/race-tracks.test.ts -t <track name>
 
-To hear it: `pnpm arcade dev rush-racers`, then `/games/rush-racers/?scene=jukebox`.
+To listen, highlight Sound On at the title and press Right. For local development, run `pnpm arcade dev rush-racers` and open `/games/rush-racers/?scene=jukebox`.
 
 To check its mix without speakers, render it: `node games/rush-racers/scripts/render-songs.ts <track name>` writes a WAV under `games/rush-racers/.arcade/songs/` and prints its peak and RMS. The synth scales the mix at its master gain so the loudest bar of a song sits just under 0.9, and soft-clips only what goes above that, so a peak over 0.9 or an RMS far from the other tracks' (about 0.2) means the voice levels need another look.
 

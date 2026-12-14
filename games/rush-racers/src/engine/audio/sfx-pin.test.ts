@@ -51,7 +51,10 @@ const RACES = [
 function listen(options: (typeof RACES)[number], counts: Record<string, number>): void {
   const race = new EventLog<GameEvent>(100_000);
   const world = createWorld(DEFAULT_COURSE, race, { ...options });
-  for (let i = 0; i < 20_000 && world.race.phase !== 'finished'; i++) stepWorld(world, IDLE, TICK_DT);
+  for (let i = 0; i < 20_000 && world.race.phase !== 'finished'; i++) {
+    race.tick = i;
+    stepWorld(world, IDLE, TICK_DT);
+  }
 
   const heard = new EventLog<RuntimeEvent>(100_000);
   const adapter = createAdapter({
@@ -72,7 +75,8 @@ function listen(options: (typeof RACES)[number], counts: Record<string, number>)
   const drain = (events: readonly RuntimeEvent[]) =>
     adapter.onEvents(events.map((event): Stamped<RuntimeEvent> => ({ ...event, tick: 0, seq: seq++ })));
   drain([{ type: 'scene.started', scene: 'race' }]);
-  drain(race.all());
+  // Preserve the pickup spacing so clusters play as they do in the race.
+  adapter.onEvents(race.all());
   drain([{ type: 'scene.started', scene: 'results' }]);
 
   for (const event of heard.all()) {
@@ -99,21 +103,25 @@ describe('the sound of a race on Sunlit Shallows', () => {
       'sfx:decoy.pop': 3,
       'sfx:decoy.spawn': 3,
       'sfx:eel.warn': 2796,
-      'sfx:enemy.bite': 7,
+      'sfx:enemy.bite': 6,
       'sfx:finish': 3,
       'sfx:fire.inkSac': 3,
       'sfx:fire.jetFin': 5,
       'sfx:fire.mimic': 1,
       'sfx:go': 3,
+      'sfx:item.select': 3,
       'sfx:pearl': 100,
       'sfx:pearl.drop': 6,
       'sfx:place.down': 11,
       'sfx:place.up': 20,
+      'sfx:powerup.gain': 23,
+      'sfx:powerup.lost': 7,
       'sfx:riptide': 11,
       'sfx:shark.windup': 10,
+      'sfx:shield.pop': 4,
       'sfx:squid.dodge': 8,
       'sfx:squid.fire': 27,
-      'sfx:squid.lock': 2,
+      'sfx:squid.lock': 8,
       'sfx:undertow': 6,
       'song:race': 3,
       'song:win': 3,

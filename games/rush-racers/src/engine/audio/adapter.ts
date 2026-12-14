@@ -26,7 +26,7 @@ import { createMusicCues } from './music-cues.ts';
 import type { Sequencer } from './sequencer.ts';
 import { setPieceCue } from './setpiece-cues.ts';
 import type { SfxKey } from './sfx.ts';
-import type { SongName } from './songs/index.ts';
+import { type SongName, songs } from './songs/index.ts';
 import type { Synth } from './synth.ts';
 import { flavourFor, NEUTRAL_FLAVOUR, type WorldFlavour } from './world-flavour.ts';
 
@@ -65,7 +65,15 @@ export interface AdapterOptions {
 /** Random pitch spread for effects: ±5%. */
 const PITCH_SPREAD = 0.05;
 /** Musical cues that must stay in tune with each other, so they skip the random pitch. */
-const STEADY: ReadonlySet<EffectKey> = new Set<SfxKey>(['countdown', 'go']);
+const STEADY: ReadonlySet<EffectKey> = new Set<SfxKey>([
+  'countdown',
+  'go',
+  'menu.confirm',
+  'powerup.gain',
+  'shield.pop',
+  'squid.lock',
+  'squid.dodge',
+]);
 
 /** A storm zone's warning is heard within about a screen, like a rival's attack. */
 const STORM_WARN_REACH_PX = HEARING_PX;
@@ -97,6 +105,19 @@ function flavourOf(world: World | null): WorldFlavour {
   return world ? flavourFor(courseOf(world)) : NEUTRAL_FLAVOUR;
 }
 
+// Choose five steps from the track's own scale, then land on the octave.
+// Minor melodies skip the second and sixth. In harmonic minor avoid the leading tone too.
+function pickupPitches(track: SongName | null): number[] {
+  const key = songs[track ?? 'race'].key;
+  if (!key) return [1];
+  const { tonic, scale, mode } = key;
+  const minor = scale[2] === (tonic + 3) % 12;
+  const degrees = minor ? [0, 2, 3, 4, mode === 'harmonic-minor' ? 5 : 6] : [0, 1, 2, 4, 5];
+  // Both chimes are written in G. Move them onto the track’s tonic.
+  const notes = degrees.map((index) => ((scale[index] ?? tonic) - tonic + 12) % 12);
+  return [...notes, 12].map((step) => 2 ** ((tonic - 7 + step) / 12));
+}
+
 /** Builds the event-to-sound half of the `AudioPort`, and the sound test's auditions. */
 export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvents' | 'onRaceProgress' | 'audition'> {
   const { synth, sequencer, events } = options;
@@ -118,8 +139,11 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
   const announce = (key: string, kind: 'sfx' | 'song') => events.emit({ type: 'audio.played', key, kind });
   const music = createMusicCues({ sequencer, running, announce, localRacer: local, raceSong: options.raceSong });
 
+  let previousPearl = -Infinity;
+  let pearl = 0;
+  let pitches = pickupPitches(null);
   let previousRing = -Infinity;
-  let note = 0;
+  let ringNote = 0;
   const sfx = (key: EffectKey, transpose?: number) => {
     if (!running()) return;
     const pitch = transpose ?? (STEADY.has(key) ? 1 : 1 + (options.rng.next() * 2 - 1) * PITCH_SPREAD);
@@ -148,6 +172,8 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
       case 'race.countdown':
         return sfx('countdown');
       case 'race.started':
+        previousPearl = -Infinity;
+        pitches = pickupPitches(music.raceTrack);
         previousRing = -Infinity;
         return sfx('go');
       case 'racer.kicked':
@@ -159,9 +185,9 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
         return;
       case 'ring.passed':
         if (event.id !== local()) return;
-        note = tick - previousRing <= RING.boostTicks ? Math.min(note + 1, 4) : 0;
+        ringNote = tick - previousRing <= RING.boostTicks ? Math.min(ringNote + 1, 4) : 0;
         previousRing = tick;
-        return sfx('ring', [1, 1.125, 1.25, 1.5, 1.667][note]);
+        return sfx('ring', pitches[ringNote] ?? 1);
       case 'lightning.warned':
         if (stormAudible(event.zone, STORM_WARN_REACH_PX)) sfx('lightning.warn');
         return;
@@ -171,10 +197,25 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
         return sfx('lightning.strike');
       case 'pearl.collected':
       case 'loosePearl.collected':
-        if (event.id === local()) sfx('pearl');
-        return;
+        // A cluster of loose pearls is one pluck. A pause over 0.6 seconds ends the phrase.
+        if (event.id !== local() || tick - previousPearl < 3) return;
+        pearl = tick - previousPearl <= 36 ? Math.min(pearl + 1, pitches.length - 1) : 0;
+        previousPearl = tick;
+        return sfx('pearl', pitches[pearl] ?? 1);
       case 'pearls.dropped':
         if (event.id === local()) sfx('pearl.drop');
+        return;
+      case 'powerup.gained':
+        if (event.id === local()) sfx('powerup.gain');
+        return;
+      case 'item.selected':
+        if (event.id === local()) sfx('item.select');
+        return;
+      case 'powerup.lost':
+        if (event.id === local() && event.cause === 'hit') sfx('powerup.lost');
+        return;
+      case 'shield.popped':
+        if (event.id === local()) sfx('shield.pop');
         return;
       case 'item.used':
         if (event.id === local()) sfx(itemSfxKey(event.kind));
@@ -228,7 +269,14 @@ export function createAdapter(options: AdapterOptions): Pick<AudioPort, 'onEvent
   return {
     onEvents(drained: readonly Stamped<RuntimeEvent>[]) {
       strikeHeard = false;
-      for (const event of drained) onEvent(event, event.tick);
+      for (const [index, event] of drained.entries()) {
+        // sufferHit emits shield.popped immediately after the hit it absorbed.
+        if (event.type === 'racer.hit') {
+          const next = drained[index + 1];
+          if (next?.type === 'shield.popped' && next.tick === event.tick && next.id === event.id) continue;
+        }
+        onEvent(event, event.tick);
+      }
       hearLocalMotion();
       music.sync();
     },

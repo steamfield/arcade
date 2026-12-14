@@ -19,6 +19,8 @@ export type SfxKey =
   | 'finish'
   | 'coral'
   | 'clam'
+  | 'item.select'
+  | 'shield.pop'
   | 'powerup.gain'
   | 'powerup.lost'
   | 'squid.fire'
@@ -123,7 +125,7 @@ export const hiss = (
   extra: Partial<NoisePart> = {},
 ): Part => ({ wave: 'noise', filter, frequency, offset, length, level, ...extra });
 
-/** Rising four-note arpeggio, 45 ms a step. */
+/** A run of equal-length pulse notes. */
 const arpeggio = (notes: number[], step: number, level: number, duty: Duty): Part[] =>
   notes.map((note, i) => pulse(note, i * step, step, level, { duty }));
 
@@ -142,8 +144,19 @@ const SFX: Record<SfxKey, readonly Part[]> = {
   ],
   coral: [hiss('bandpass', 1800, 0, 0.05, 0.5), hiss('bandpass', 1100, 0.06, 0.07, 0.45)],
   clam: [pulse(67, 0, 0.12, 0.35, { duty: 0.25, slide: 12 }), pulse(79, 0.12, 0.08, 0.3, { duty: 0.25 })],
-  'powerup.gain': arpeggio([72, 76, 79, 84], 0.045, 0.35, 0.25),
-  'powerup.lost': [pulse(79, 0, 0.25, 0.35, { slide: -12 })],
+  'powerup.gain': [
+    tri(55, 0, 0.11, 0.4, { slide: 12 }),
+    ...arpeggio([67, 74, 79], 0.038, 0.28, 0.25),
+    pulse(83, 0.14, 0.115, 0.26, { duty: 0.5 }),
+  ],
+  'powerup.lost': [pulse(74, 0, 0.055, 0.24), tri(67, 0.05, 0.15, 0.46, { slide: -12 })],
+  'item.select': [tri(64, 0, 0.04, 0.38), pulse(76, 0.025, 0.04, 0.18, { duty: 0.25 })],
+  'shield.pop': [
+    tri(71, 0, 0.09, 0.55, { slide: -22 }),
+    hiss('bandpass', 3100, 0, 0.045, 0.28, { sweepTo: 900 }),
+    pulse(86, 0.034, 0.055, 0.21, { duty: 0.125 }),
+    pulse(79, 0.091, 0.11, 0.18, { duty: 0.25 }),
+  ],
   // A squid fired: a quick rising hiss.
   'squid.fire': [
     hiss('bandpass', 700, 0, 0.14, 0.3, { sweepTo: 2600 }),
@@ -157,10 +170,12 @@ const SFX: Record<SfxKey, readonly Part[]> = {
   ],
   // Latched: a wet slap, then a low squelch.
   'squid.latch': [hiss('lowpass', 1500, 0, 0.07, 0.5), tri(50, 0, 0.18, 0.5, { slide: -9 })],
-  // A dodge: a bright whoosh past.
+  // A dodge: the falling whistle passes and a short rising answer confirms the escape.
   'squid.dodge': [
     hiss('highpass', 1800, 0, 0.18, 0.3, { sweepTo: 600 }),
     pulse(88, 0, 0.08, 0.2, { duty: 0.25, slide: -5 }),
+    tri(74, 0.09, 0.07, 0.4),
+    pulse(81, 0.15, 0.085, 0.23, { duty: 0.5 }),
   ],
   // Shaken off: a relieved little pair of notes going up.
   'squid.shake': [pulse(67, 0, 0.06, 0.35, { duty: 0.25 }), pulse(74, 0.06, 0.12, 0.35, { duty: 0.25 })],
@@ -184,7 +199,7 @@ const SFX: Record<SfxKey, readonly Part[]> = {
   'decoy.pop': [hiss('bandpass', 3500, 0, 0.06, 0.45), pulse(88, 0, 0.1, 0.3, { duty: 0.125, slide: -12 })],
   hit: [hiss('lowpass', 2000, 0, 0.08, 0.5), pulse(64, 0, 0.12, 0.35, { slide: -7 })],
   stun: [pulse(76, 0, 0.35, 0.25, { duty: 0.25, vibrato: true }), pulse(71, 0, 0.35, 0.15, { duty: 0.25 })],
-  pearl: [pulse(84, 0, 0.05, 0.3, { duty: 0.125 }), pulse(91, 0.04, 0.1, 0.3, { duty: 0.125 })],
+  pearl: [tri(67, 0, 0.083, 0.41), pulse(79, 0.014, 0.08, 0.21, { duty: 0.25 })],
   // Pearls knocked loose: a quick falling run of five ticks, like beads hitting a floor.
   'pearl.drop': [
     pulse(91, 0, 0.04, 0.25, { duty: 0.125 }),
@@ -194,7 +209,8 @@ const SFX: Record<SfxKey, readonly Part[]> = {
     pulse(84, 0.16, 0.06, 0.18, { duty: 0.125 }),
   ],
   'menu.move': [pulse(81, 0, 0.03, 0.25, { duty: 0.125 })],
-  'menu.confirm': [pulse(76, 0, 0.05, 0.3, { duty: 0.25 }), pulse(83, 0.05, 0.1, 0.3, { duty: 0.25 })],
+  // B A B D, the opening of Starting Line, squeezed into a button press.
+  'menu.confirm': [...arpeggio([71, 69, 71], 0.036, 0.22, 0.25), pulse(74, 0.108, 0.084, 0.25)],
   // A shark winding up: a low growl swelling under a rising warning whine, as long as its tell.
   'shark.windup': [
     tri(33, 0, 0.42, 0.55, { slide: 5, envelope: env(0.08, 0.1, 0.8, 0.08) }),

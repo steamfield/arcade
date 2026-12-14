@@ -1056,7 +1056,7 @@ describe('race tracks', () => {
   const warnings = () => logged.filter((entry) => entry.level === 'warn').map((entry) => entry.message);
 
   it('plays the next track of the course set each race', async () => {
-    expect(await tracksRaced(3)).toEqual([first, second, third]);
+    expect(await tracksRaced(6)).toEqual([first, second, third, 'reef-4', 'reef-5', first]);
   });
 
   it('starts the rotation at the save race count', async () => {
@@ -1067,12 +1067,32 @@ describe('race tracks', () => {
     expect(await tracksRaced(3, { search: '?track=2' })).toEqual([second, second, second]);
   });
 
+  it('can pin either new tune after a save or a restart', async () => {
+    expect(await tracksRaced(2, { search: '?track=4', save: { ...NEW_GAME, races: 3 } })).toEqual(['reef-4', 'reef-4']);
+    expect(await tracksRaced(2, { search: '?track=5' })).toEqual(['reef-5', 'reef-5']);
+  });
+
   it('wraps a ?track= past the end of the set round to its first track', async () => {
-    expect(await tracksRaced(2, { search: '?track=4' })).toEqual([first, first]);
+    expect(await tracksRaced(2, { search: '?track=6' })).toEqual([first, first]);
   });
 
   it.each(['0', '-1', '2.5', 'abc', ''])('warns once about ?track=%s and keeps rotating', async (value) => {
     expect(await tracksRaced(3, { search: `?track=${value}` })).toEqual([first, second, third]);
     expect(warnings()).toEqual([`?track=${value} is not a track number (1, 2, 3 and so on), so race tracks rotate`]);
   });
+});
+
+it('opens the jukebox from Sound, returns to that row and respects mute', async () => {
+  const { rt } = titleRuntime(await realStore());
+  for (let row = 0; row < SOUND_ROW; row++) press(rt, 'down');
+  press(rt, 'right');
+  expect(rt.scene).toBe('jukebox');
+  rt.step.advance(20);
+  press(rt, 'dash');
+  expect([rt.scene, rt.menu?.selected]).toEqual(['title', SOUND_ROW]);
+  rt.step.advance(20);
+  press(rt, 'fire');
+  press(rt, 'right');
+  expect([rt.scene, rt.settings.muted]).toEqual(['title', true]);
+  await settled(rt);
 });

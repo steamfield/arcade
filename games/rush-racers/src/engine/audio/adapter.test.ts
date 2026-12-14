@@ -239,7 +239,7 @@ describe('the adapter and the sky set pieces', () => {
 
 describe('the adapter schedules each effect through the synth', () => {
   /** Records the tones and noise scheduled by each drain, in whole Hz. */
-  function recorder() {
+  function recorder(song: 'race' | 'reef-5' | 'cloudreach-3' = 'race') {
     const calls: string[] = [];
     const synth: Synth = {
       ...runningSynth(),
@@ -260,7 +260,7 @@ describe('the adapter schedules each effect through the synth', () => {
       onError(error) {
         throw error;
       },
-      raceSong: () => 'race',
+      raceSong: () => song,
     });
     return (tick: number, ...events: RuntimeEvent[]) => {
       adapter.onEvents(events.map((event, seq) => ({ ...event, tick, seq })));
@@ -268,17 +268,44 @@ describe('the adapter schedules each effect through the synth', () => {
     };
   }
 
+  it('plays one pluck per cluster and climbs in the race key until a gap or a restart', () => {
+    const drain = recorder();
+    const pearl = { type: 'pearl.collected', id: 'player', index: 0, total: 1 } as const;
+    const loose = { type: 'loosePearl.collected', id: 'player', total: 2 } as const;
+    drain(0, { type: 'race.started' });
+    expect(drain(10, pearl, loose)).toEqual(['tone 392', 'tone 784']);
+    expect(drain(12, pearl)).toEqual([]);
+    expect(drain(16, { ...pearl, id: 'tess' })).toEqual([]);
+    expect(drain(22, loose)).toEqual(['tone 440', 'tone 880']);
+    expect(drain(44, pearl)).toEqual(['tone 494', 'tone 988']);
+    expect(drain(81, pearl)).toEqual(['tone 392', 'tone 784']);
+    drain(82, { type: 'race.started' });
+    expect(drain(83, pearl)).toEqual(['tone 392', 'tone 784']);
+    const minor = recorder('reef-5');
+    minor(0, { type: 'race.started' });
+    expect(minor(5, pearl)).toEqual(['tone 294', 'tone 587']);
+    expect(minor(16, pearl)).toEqual(['tone 349', 'tone 698']);
+  });
+
+  it('starts the Stormfront ring line on D and climbs to F in the minor key', () => {
+    const drain = recorder('cloudreach-3');
+    drain(0, { type: 'race.started' });
+    const pass = (tick: number) => drain(tick, { type: 'ring.passed', id: 'player', ring: tick });
+    expect(pass(1)).toEqual(['tone 587', 'tone 880', 'tone 1175', 'noise 1798']);
+    expect(pass(11)).toEqual(['tone 698', 'tone 1047', 'tone 1397', 'noise 2138']);
+  });
+
   it('raises the local ring chime through five pitches and resets after a gap or a new race', () => {
     const drain = recorder();
     const pass = (tick: number, ring: number) => drain(tick, { type: 'ring.passed', id: 'player', ring });
     const base = ['tone 784', 'tone 1175', 'tone 1568', 'noise 2400'];
-    const high = ['tone 1307', 'tone 1958', 'tone 2614', 'noise 4001'];
+    const high = ['tone 1319', 'tone 1976', 'tone 2637', 'noise 4036'];
     const gap = RING.boostTicks;
     expect(pass(0, 0)).toEqual(base);
     expect(drain(1, { type: 'ring.passed', id: 'tess', ring: 0 })).toEqual([]);
-    expect(pass(gap, 1)).toEqual(['tone 882', 'tone 1321', 'tone 1764', 'noise 2700']);
-    expect(pass(gap * 2, 2)).toEqual(['tone 980', 'tone 1468', 'tone 1960', 'noise 3000']);
-    expect(pass(gap * 3, 3)).toEqual(['tone 1176', 'tone 1762', 'tone 2352', 'noise 3600']);
+    expect(pass(gap, 1)).toEqual(['tone 880', 'tone 1319', 'tone 1760', 'noise 2694']);
+    expect(pass(gap * 2, 2)).toEqual(['tone 988', 'tone 1480', 'tone 1976', 'noise 3024']);
+    expect(pass(gap * 3, 3)).toEqual(['tone 1175', 'tone 1760', 'tone 2349', 'noise 3596']);
     expect(pass(gap * 4, 4)).toEqual(high);
     expect(pass(gap * 5, 5)).toEqual(high);
     expect(pass(gap * 6 + 1, 6)).toEqual(base);
@@ -447,4 +474,34 @@ describe('the adapter and the sound test', () => {
     rig.drain();
     expect(rig.calls).toEqual(['play win from 0']);
   });
+});
+
+it('distinguishes a pickup, a slot change and a knocked-out item without sounding a loss on spending', () => {
+  const inventory = (id: 'player' | 'tess'): RuntimeEvent[] => [
+    { type: 'powerup.gained', id, kind: 'jetFin', slot: 0, charges: 2 },
+    { type: 'item.selected', id, kind: 'jetFin', slot: 0 },
+    { type: 'powerup.lost', id, kind: 'jetFin', cause: 'used' },
+    { type: 'powerup.lost', id, kind: 'jetFin', cause: 'hit' },
+  ];
+  expect(heard([...inventory('tess'), ...inventory('player')], true)).toEqual([
+    'powerup.gain',
+    'item.select',
+    'powerup.lost',
+  ]);
+});
+
+it('plays the shield breaking in place of the bite it absorbed', () => {
+  const hit = { type: 'racer.hit', id: 'player', cause: 'shark', by: null } as const;
+  expect(
+    heard([hit, { type: 'shield.popped', id: 'player' }, hit, { type: 'shield.popped', id: 'tess' }], true),
+  ).toEqual(['shield.pop', 'enemy.bite']);
+});
+
+it('cuts the title music on jukebox entry and restores it on the way out', () => {
+  const rig = musicRig(() => 'race');
+  rig.drain({ type: 'scene.started', scene: 'title' });
+  rig.drain({ type: 'scene.started', scene: 'jukebox' });
+  rig.adapter.audition('reef-4');
+  rig.drain({ type: 'scene.started', scene: 'title' });
+  expect(rig.calls).toEqual(['play title from 0', 'stop', 'play reef-4 from 0', 'play title from 0']);
 });
