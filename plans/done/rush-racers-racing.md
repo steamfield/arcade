@@ -1,5 +1,7 @@
 # Plan: Rush Racers, a better race
 
+Status: done
+
 Skill: deliver. Profile: deliver. On resume, re-read shared/lane-dag.md before anything else.
 plan_graph: /Users/riley/.codex/plugins/cache/claude-essentials/ce/6.3.2/shared/scripts/plan_graph.py
 Started: 2026-12-14. Timebox: none. Landing branch: deliver/rush-racers-racing.
