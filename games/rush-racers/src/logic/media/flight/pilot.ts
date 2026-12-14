@@ -190,7 +190,14 @@ function flyToTarget(
   const wanted = { x: memory.target.x, y: traffic.kind === 'pass' ? traffic.altitude : memory.target.y };
   const point = clearOfHazards(world, racer, wanted);
   const underLeader = traffic.kind === 'pass' && traffic.flapBelow !== null && centre.y < traffic.flapBelow;
-  const vertical = underLeader ? glideStick(memory) : verticalStick(racer, memory, numbers, point.y - centre.y);
+  // Release the flat glide to duck a hazard. Even a downward turn can still aim a little up,
+  // where a full flap would carry the flyer straight back into the hazard.
+  const duck = point.y > wanted.y;
+  if (duck) memory.upHeld = false;
+  const dy = point.y - centre.y;
+  const vertical = underLeader
+    ? glideStick(memory)
+    : verticalStick(racer, memory, numbers, duck ? Math.max(0, dy) : dy);
   const horizontal = horizontalFor(racer, memory, numbers, traffic, point.x - centre.x, point === wanted);
   const free = point === wanted && traffic.kind !== 'follow' && memory.route === 'steer' && !holdingBack(memory);
   const kick = free && wantsStraightDash(world, racer, memory, tile, roll);

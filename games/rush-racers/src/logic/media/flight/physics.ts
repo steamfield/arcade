@@ -20,6 +20,8 @@ import { type FlightEnv, type FlightMotion, flightEnv, flightMotion } from './da
 const UP_THRESHOLD = -0.5;
 /** Down counts as held past this far down the stick. */
 const DOWN_THRESHOLD = 0.5;
+/** How many ticks early the next flap can be tapped. */
+const FLAP_BUFFER_TICKS = 4;
 
 /** Fresh motion state for a flyer at its start, which is its first safe spot. */
 export function createFlightMotion(body: Body): FlightMotion {
@@ -27,6 +29,7 @@ export function createFlightMotion(body: Body): FlightMotion {
     kind: 'flight',
     upWasHeld: false,
     flapCooldown: 0,
+    bufferedFlap: null,
     diving: false,
     dashWindow: 0,
     lastSafe: { x: body.x, y: body.y },
@@ -35,7 +38,7 @@ export function createFlightMotion(body: Body): FlightMotion {
 }
 
 /**
- * One tick of flight. A flap fires on a fresh Up press with the flap cooldown run out, sets
+ * One tick of flight. A fresh Up press waits up to four ticks for cooldown, then sets
  * `vy` to at most `-flapLift * jumpMulFor(racer)` and emits `racer.flapped` (never `racer.kicked`,
  * so it spends no dash charge). The dash sets `vx` to `kick * kickMul` times the racer's share of
  * `forceMul` (`forceScale`) along facing, leaves `vy`, opens the puff-popping window and emits
@@ -80,7 +83,7 @@ export function applyFlightIntent(
   cruise(body, intent.move.x, air, tuning, extra, mods, dt);
   body.vx += racer.facing * carry;
   fall(body, upHeld, downHeld, air, extra, dt);
-  if (pressed && motion.flapCooldown === 0) flap(racer, motion, extra, events);
+  if (takeFlap(racer, motion, pressed, downHeld || knockedOut)) flap(racer, motion, extra, events);
   dashOrCoolDown(racer, motion, intent.kick, tuning, extra, mods, events);
   body.vx = Math.min(tuning.maxSpeed, Math.max(-tuning.maxSpeed, body.vx));
 }
@@ -151,6 +154,7 @@ function park(racer: Racer, motion: FlightMotion): void {
   racer.body.vx = 0;
   racer.body.vy = 0;
   motion.dashWindow = 0;
+  motion.bufferedFlap = null;
   coolDownKick(racer);
 }
 
@@ -208,6 +212,23 @@ function fall(body: Body, upHeld: boolean, downHeld: boolean, air: FlightEnv, ex
   const cap = downHeld ? extra.diveMaxFall : upHeld ? extra.glideFall : extra.maxFall;
   const fastestRise = Math.min(body.vy, -extra.maxFall);
   body.vy = Math.max(fastestRise, Math.min(cap, body.vy + (pull + draft) * dt));
+}
+
+/** Consumes a fresh or buffered press on the first available tick. */
+function takeFlap(racer: Racer, motion: FlightMotion, pressed: boolean, cancelled: boolean): boolean {
+  const { invulnerable } = racer.status;
+  // Every landed hit renews protection, including a shield pop or an item lost without a stun.
+  if (cancelled || (motion.bufferedFlap && invulnerable > motion.bufferedFlap.invulnerable)) {
+    motion.bufferedFlap = null;
+  }
+  if (cancelled) return false;
+  if (motion.flapCooldown > 0) {
+    if (pressed && motion.flapCooldown <= FLAP_BUFFER_TICKS) motion.bufferedFlap = { invulnerable };
+    return false;
+  }
+  const flap = pressed || motion.bufferedFlap !== null;
+  motion.bufferedFlap = null;
+  return flap;
 }
 
 /** Sets the flyer rising at least `flapLift` times its jump multiplier, starts the flap cooldown and emits `racer.flapped`. */
