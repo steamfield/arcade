@@ -12,15 +12,17 @@ import { UNDERTOW } from './tuning.ts';
 /** Tiles along the medium's way the pull looks, matching the racers' own lookahead. */
 const LOOKAHEAD_TILES = 3;
 
-/**
- * Pulls every racer in play that is ahead of `user` (lower progress) and that `mayAttack` lets it pull: `status.undertow` becomes
- * UNDERTOW.ticks and `undertowGapTiles` the tiles of lead it had. Emits `undertow.fired {id, pulled}`
- * with the pulled racers in RACER_IDS order, even when there are none. `fireItem` spends its charge.
- */
-export function fireUndertow(world: World, user: Racer): void {
-  const pulled = activeRacers(world).filter(
-    (racer) => racer.id !== user.id && racer.progress < user.progress && mayAttack(world, user.id, racer.id),
+/** Racers ahead who are in play and open to this user's pull, in slot order. */
+export function undertowTargets(world: World, user: Racer): Racer[] {
+  return activeRacers(world).filter(
+    (racer) => racer.status.fallen === 0 && racer.progress < user.progress && mayAttack(world, user.id, racer.id),
   );
+}
+
+/** Starts a pull on each eligible racer using their current lead. An empty pull emits nothing. */
+export function fireUndertow(world: World, user: Racer): void {
+  const pulled = undertowTargets(world, user);
+  if (pulled.length === 0) return;
   for (const racer of pulled) {
     racer.status.undertow = UNDERTOW.ticks;
     racer.undertowGapTiles = user.progress - racer.progress;

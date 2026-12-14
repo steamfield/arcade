@@ -14,10 +14,13 @@ import { pickSquidTarget } from '../hazards/squid-target.ts';
 import { tileOf } from '../level/query.ts';
 import { mediumOf } from '../media/index.ts';
 import { length } from '../num.ts';
+import { burstAim } from '../powerups/bursts.ts';
 import { shotRules, shotStyleOf } from '../powerups/cannonball/index.ts';
 import { firstSlotWhere, itemAt } from '../powerups/inventory.ts';
+import { riptideLane } from '../powerups/riptides.ts';
 import { CLAM, CORAL_BREAKERS, FLASH } from '../powerups/tuning.ts';
 import { twistRules, twistStyleOf } from '../powerups/twists/index.ts';
+import { undertowTargets } from '../powerups/undertow.ts';
 import { canFire } from '../powerups/use.ts';
 import { activeRacers, centreOf, isHuman } from '../racers.ts';
 import { type PowerUpKind, type Racer, TILE, type Vec, type World } from '../types.ts';
@@ -111,7 +114,10 @@ function slotHolding(world: World, racer: Racer, kinds: readonly PowerUpKind[]):
 
 /** The first held slot that can fire now (`canFire`) and whose kind has a use this tick, or -1. */
 function slotWithUse(world: World, racer: Racer, aim: Vec): number {
-  return firstSlotWhere(racer, (item, slot) => canFire(world, racer, slot) && hasUse(world, racer, aim, item.kind));
+  return firstSlotWhere(
+    racer,
+    (item, slot) => canFire(world, racer, slot, aim) && hasUse(world, racer, aim, item.kind),
+  );
 }
 
 function hasUse(world: World, racer: Racer, aim: Vec, kind: PowerUpKind): boolean {
@@ -130,7 +136,7 @@ function hasUse(world: World, racer: Racer, aim: Vec, kind: PowerUpKind): boolea
     case 'puffer':
       return pufferHasCoral(world, racer);
     case 'jetFin':
-      return clearAhead(world, racer, aim, ITEM_USE.jetClearTiles);
+      return clearAhead(world, racer, burstAim(world, racer, aim), ITEM_USE.jetClearTiles);
     case 'cannonball': {
       const style = shotStyleOf(world);
       if (style) return shotRules(style).rivalWants(world, racer, aim);
@@ -138,16 +144,19 @@ function hasUse(world: World, racer: Racer, aim: Vec, kind: PowerUpKind): boolea
     }
     case 'homingSquid':
       return pickSquidTarget(world, racer.id, centreOf(racer), null) !== null;
-    case 'riptide':
+    case 'riptide': {
+      const lane = riptideLane(world, racer, aim);
       return (
-        clearAhead(world, racer, aim, ITEM_USE.riptideClearTiles) &&
+        lane !== null &&
+        Math.max(lane.w, lane.h) >= ITEM_USE.riptideClearTiles * TILE &&
         othersNear(world, racer, ITEM_USE.riptideBehindTiles).some((other) => other.progress > racer.progress)
       );
+    }
     case 'undertow':
       return (
         racer.place >= CLAM.undertowMinPlace &&
         undertowSparesHumans(world, racer) &&
-        activeRacers(world).some((other) => other.progress <= racer.progress - ITEM_USE.undertowLeadTiles)
+        undertowTargets(world, racer).some((other) => other.progress <= racer.progress - ITEM_USE.undertowLeadTiles)
       );
     case 'mimic':
       return world.squids.some(

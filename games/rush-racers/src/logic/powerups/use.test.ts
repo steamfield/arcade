@@ -1,3 +1,4 @@
+/** Item firing, selection and cooldown in running races. */
 import { EventLog } from '@arcade/core';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../events.ts';
@@ -460,6 +461,10 @@ describe('the other kinds', () => {
     const fired = (['homingSquid', 'riptide', 'undertow', 'mimic'] as const).map((kind) => {
       const { world, log, player } = holding([kind]);
       placeOnTile(player, 5, 4);
+      if (kind === 'undertow') {
+        player.progress = 10;
+        racerOf(world, 'tess').progress = 4;
+      }
       fireItem(world, player, 0, RIGHT);
       return eventsIn(log)
         .filter((event) => event.type !== 'item.used' && event.type !== 'powerup.lost')

@@ -57,16 +57,12 @@ export function meteorTarget(world: World, owner: Racer): Racer | null {
 
 /**
  * Marks the leader for a meteor (`meteorTarget`): pushes the shot with its shadow on the target and
- * emits `shot.launched` then `shot.warned`. With no one to mark it fizzles: `shot.ended` at the
- * owner's centre and nothing else; the charge is spent either way.
+ * emits `shot.launched` then `shot.warned`. With nobody to mark, nothing launches.
  */
 function fireMeteor(world: World, racer: Racer): void {
   const target = meteorTarget(world, racer);
+  if (!target) return;
   const owner = racer.id;
-  if (!target) {
-    world.events.emit({ type: 'shot.ended', owner, style: 'meteor', reason: 'fizzled', ...centreOf(racer) });
-    return;
-  }
   const mark = centreOf(target);
   world.shots.push({
     style: 'meteor',
