@@ -11,6 +11,7 @@ import { isDowned } from '../../status.ts';
 import type { Box, Enemy, EnemyKind, Racer, RacerId, World } from '../../types.ts';
 import { overlaps, squareAt } from '../boxes.ts';
 import { applyHit } from '../hits.ts';
+import type { CourseEnemy } from './encounters.ts';
 import { CRAB, EEL, SHARK } from './tuning.ts';
 
 /** Each kind's numbers that the touch rule reads. */
@@ -31,9 +32,10 @@ export function canTouch(enemy: Enemy): boolean {
   return enemy.kind !== 'eel' || enemy.mode === 'lunge';
 }
 
-/** Whether a touching `enemy` hurts: it can touch and isn't staggered. */
-export function isHarmful(enemy: Enemy): boolean {
-  return canTouch(enemy) && enemy.mode !== 'stagger';
+/** Recovering sharks are safe to pass. A marked shark only bites during its announced charge. */
+export function isHarmful(enemy: CourseEnemy): boolean {
+  if (enemy.kind === 'shark' && enemy.tactic && (enemy.mode === 'patrol' || enemy.mode === 'windup')) return false;
+  return canTouch(enemy) && enemy.mode !== 'stagger' && enemy.mode !== 'recover';
 }
 
 /** The square box `enemy` touches with, centred on it. */
